@@ -58,6 +58,7 @@ int main(int argc, char **argv)
             if (SDL_strcmp("--listen", argv[i]) == 0) {
                 listen = SDL_TRUE;
                 consumed = 1;
+                state->flags |= SDL_INIT_VIDEO;
             }
         }
         if (consumed <= 0) {
