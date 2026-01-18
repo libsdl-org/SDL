@@ -748,6 +748,10 @@ void SDL_Quit(void)
     SDL_AssertionsQuit();
 
     SDL_QuitPixelFormatDetails();
+    
+#ifndef SDL_AUDIO_DISABLED
+    SDL_QuitAudioResampler();
+#endif
 
     SDL_QuitCPUInfo();
 
