@@ -1370,3 +1370,5 @@
 #define SDL_BeginGPUComputePass2 SDL_BeginGPUComputePass2_REAL
 #define SDL_BeginGPUCopyPass2 SDL_BeginGPUCopyPass2_REAL
 #define SDL_GetGPUTimestampFrequency SDL_GetGPUTimestampFrequency_REAL
+#define SDL_CopyGPUTextureToBuffer SDL_CopyGPUTextureToBuffer_REAL
+#define SDL_CopyGPUBufferToTexture SDL_CopyGPUBufferToTexture_REAL

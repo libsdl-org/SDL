@@ -9740,6 +9740,70 @@ static void VULKAN_CopyTextureToTexture(
     VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, dstSubresource->parent);
 }
 
+static void VULKAN_CopyTextureToBuffer(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureRegion *source,
+    const SDL_GPUTextureCopyInfo *destination,
+    bool cycle)
+{
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+    VulkanTextureSubresource *srcSubresource;
+    VulkanBufferContainer *dstContainer = (VulkanBufferContainer *)destination->buffer;
+    VkBufferImageCopy copyDetails;
+
+    srcSubresource = VULKAN_INTERNAL_FetchTextureSubresource(
+        (VulkanTextureContainer *)source->texture,
+        source->layer,
+        source->mip_level);
+
+    VulkanBuffer *dstBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+        renderer,
+        vulkanCommandBuffer,
+        dstContainer,
+        cycle,
+        VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+    VULKAN_INTERNAL_TextureTransitionFromDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_TEXTURE_USAGE_MODE_COPY_SOURCE,
+        srcSubresource->parent);
+
+    copyDetails.imageOffset.x = source->x;
+    copyDetails.imageOffset.y = source->y;
+    copyDetails.imageOffset.z = source->z;
+    copyDetails.imageExtent.width = source->w;
+    copyDetails.imageExtent.height = source->h;
+    copyDetails.imageExtent.depth = source->d;
+    copyDetails.imageSubresource.aspectMask = srcSubresource->parent->aspectFlags;
+    copyDetails.imageSubresource.baseArrayLayer = source->layer;
+    copyDetails.imageSubresource.layerCount = 1;
+    copyDetails.imageSubresource.mipLevel = source->mip_level;
+    copyDetails.bufferOffset = destination->offset;
+    copyDetails.bufferRowLength = destination->pixels_per_row;
+    copyDetails.bufferImageHeight = destination->rows_per_layer;
+
+    renderer->vkCmdCopyImageToBuffer(
+        vulkanCommandBuffer->commandBuffer,
+        srcSubresource->parent->image,
+        VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        dstBuffer->buffer,
+        1,
+        &copyDetails);
+
+    VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_TEXTURE_USAGE_MODE_COPY_SOURCE,
+        srcSubresource);
+
+    VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, srcSubresource->parent);
+    VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, dstBuffer);
+    VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, srcSubresource->parent);
+    VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, dstBuffer);
+}
+
 static void VULKAN_CopyBufferToBuffer(
     SDL_GPUCommandBuffer *commandBuffer,
     const SDL_GPUBufferLocation *source,
@@ -9793,6 +9857,74 @@ static void VULKAN_CopyBufferToBuffer(
     VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, dstBuffer);
     VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, srcContainer->activeBuffer);
     VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, dstBuffer);
+}
+
+static void VULKAN_CopyBufferToTexture(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureCopyInfo *source,
+    const SDL_GPUTextureRegion *destination,
+    bool cycle)
+{
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+    VulkanTextureSubresource *dstSubresource;
+    VkBufferImageCopy copyDetails;
+
+    VulkanBuffer *srcBuffer = ((VulkanBufferContainer *)source->buffer)->activeBuffer;
+
+    VULKAN_INTERNAL_BufferTransitionFromDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_BUFFER_USAGE_MODE_COPY_SOURCE,
+        srcBuffer);
+
+    dstSubresource = VULKAN_INTERNAL_PrepareTextureSubresourceForWrite(
+        renderer,
+        vulkanCommandBuffer,
+        (VulkanTextureContainer *)destination->texture,
+        destination->layer,
+        destination->mip_level,
+        cycle,
+        VULKAN_TEXTURE_USAGE_MODE_COPY_DESTINATION);
+
+    copyDetails.imageExtent.width = destination->w;
+    copyDetails.imageExtent.height = destination->h;
+    copyDetails.imageExtent.depth = destination->d;
+    copyDetails.imageOffset.x = destination->x;
+    copyDetails.imageOffset.y = destination->y;
+    copyDetails.imageOffset.z = destination->z;
+    copyDetails.imageSubresource.aspectMask = dstSubresource->parent->aspectFlags;
+    copyDetails.imageSubresource.baseArrayLayer = destination->layer;
+    copyDetails.imageSubresource.layerCount = 1;
+    copyDetails.imageSubresource.mipLevel = destination->mip_level;
+    copyDetails.bufferOffset = source->offset;
+    copyDetails.bufferRowLength = source->pixels_per_row;
+    copyDetails.bufferImageHeight = source->rows_per_layer;
+
+    renderer->vkCmdCopyBufferToImage(
+        vulkanCommandBuffer->commandBuffer,
+        srcBuffer->buffer,
+        dstSubresource->parent->image,
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+        1,
+        &copyDetails);
+
+    VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_BUFFER_USAGE_MODE_COPY_SOURCE,
+        srcBuffer);
+
+    VULKAN_INTERNAL_TextureTransitionToDefaultUsage(
+        renderer,
+        vulkanCommandBuffer,
+        VULKAN_TEXTURE_USAGE_MODE_COPY_DESTINATION,
+        dstSubresource->parent);
+
+    VULKAN_INTERNAL_TrackBuffer(vulkanCommandBuffer, srcBuffer);
+    VULKAN_INTERNAL_TrackTexture(vulkanCommandBuffer, dstSubresource->parent);
+    VULKAN_INTERNAL_TrackBufferMemory(vulkanCommandBuffer, srcBuffer);
+    VULKAN_INTERNAL_TrackTextureMemory(vulkanCommandBuffer, dstSubresource->parent);
 }
 
 static void VULKAN_GenerateMipmaps(

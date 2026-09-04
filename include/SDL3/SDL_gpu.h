@@ -1507,6 +1507,33 @@ typedef struct SDL_GPUTextureTransferInfo
 } SDL_GPUTextureTransferInfo;
 
 /**
+ * A structure specifying parameters related to copying data to or from a texture.
+ *
+ * If either of `pixels_per_row` or `rows_per_layer` is zero, then data
+ * is considered to be tightly packed.
+ *
+ * **WARNING**: On some older/integrated hardware, Direct3D 12 requires
+ * texture data row pitch to be 256 byte aligned, and offsets to be aligned to
+ * 512 bytes. If they are not, SDL will make a temporary copy of the data that
+ * is properly aligned, but this adds overhead to the transfer process. Apps
+ * can avoid this by aligning their data appropriately, or using a different
+ * GPU backend than Direct3D 12.
+ *
+ * \since This struct is available since SDL 3.6.0.
+ *
+ * \sa SDL_CopyGPUTextureToBuffer
+ * \sa SDL_CopyGPUBufferToTexture
+ * \sa SDL_GPUBuffer
+ */
+typedef struct SDL_GPUTextureCopyInfo
+{
+    SDL_GPUBuffer *buffer;  /**< The buffer used in the copy operation. */
+    Uint32 offset;          /**< The starting byte of the image data in the buffer. */
+    Uint32 pixels_per_row;  /**< The number of pixels from one row to the next. */
+    Uint32 rows_per_layer;  /**< The number of rows from one layer/depth-slice to the next. */
+} SDL_GPUTextureCopyInfo;
+
+/**
  * A structure specifying a location in a transfer buffer.
  *
  * Used when transferring buffer data to or from a transfer buffer.
@@ -5058,6 +5085,26 @@ extern SDL_DECLSPEC void SDLCALL SDL_CopyGPUTextureToTexture(
     bool cycle);
 
 /**
+ * Performs a texture-to-buffer copy.
+ *
+ * This copy occurs on the GPU timeline. You may assume the copy has finished
+ * in subsequent commands.
+ *
+ * \param copy_pass a copy pass handle.
+ * \param source a source texture region.
+ * \param destination a destination buffer with image layout information.
+ * \param cycle if true, cycles the destination buffer if the destination
+ *              buffer is bound, otherwise overwrites the data.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC void SDLCALL SDL_CopyGPUTextureToBuffer(
+    SDL_GPUCopyPass *copy_pass,
+    const SDL_GPUTextureRegion *source,
+    const SDL_GPUTextureCopyInfo *destination,
+    bool cycle);
+
+/**
  * Performs a buffer-to-buffer copy.
  *
  * This copy occurs on the GPU timeline. You may assume the copy has finished
@@ -5077,6 +5124,35 @@ extern SDL_DECLSPEC void SDLCALL SDL_CopyGPUBufferToBuffer(
     const SDL_GPUBufferLocation *source,
     const SDL_GPUBufferLocation *destination,
     Uint32 size,
+    bool cycle);
+
+/**
+ * Performs a buffer-to-texture copy.
+ *
+ * This copy occurs on the GPU timeline. You may assume the copy has finished
+ * in subsequent commands.
+ *
+ * **WARNING**: On some older/integrated hardware, Direct3D 12 requires
+ * texture data row pitch to be 256 byte aligned, and offsets to be aligned to
+ * 512 bytes. If they are not, SDL will make a temporary copy of the data that
+ * is properly aligned, but this adds overhead to the transfer process. Apps
+ * can avoid this by aligning their data appropriately, or using a different
+ * GPU backend than Direct3D 12. Note that the WebGPU backend inherits
+ * Direct3D's 256-byte BPR alignment rules, and therefore also presents the
+ * same behaviour.
+ *
+ * \param copy_pass a copy pass handle.
+ * \param source a source buffer with image layout information.
+ * \param destination a destination texture region.
+ * \param cycle if true, cycles the destination texture if it is already bound,
+ *              otherwise overwrites the data.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC void SDLCALL SDL_CopyGPUBufferToTexture(
+    SDL_GPUCopyPass *copy_pass,
+    const SDL_GPUTextureCopyInfo *source,
+    const SDL_GPUTextureRegion *destination,
     bool cycle);
 
 /**

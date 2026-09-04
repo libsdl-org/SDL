@@ -1378,3 +1378,5 @@ SDL_DYNAPI_PROC(void,SDL_EndGPUOcclusionQuery,(SDL_GPURenderPass *a,Uint32 b),(a
 SDL_DYNAPI_PROC(SDL_GPUComputePass*,SDL_BeginGPUComputePass2,(SDL_GPUCommandBuffer *a,SDL_GPUComputePassInfo *b),(a,b),return)
 SDL_DYNAPI_PROC(SDL_GPUCopyPass*,SDL_BeginGPUCopyPass2,(SDL_GPUCommandBuffer *a,SDL_GPUCopyPassInfo *b),(a,b),return)
 SDL_DYNAPI_PROC(float,SDL_GetGPUTimestampFrequency,(SDL_GPUDevice *a),(a),return)
+SDL_DYNAPI_PROC(void,SDL_CopyGPUTextureToBuffer,(SDL_GPUCopyPass *a,const SDL_GPUTextureRegion *b,const SDL_GPUTextureCopyInfo *c,bool d),(a,b,c,d),)
+SDL_DYNAPI_PROC(void,SDL_CopyGPUBufferToTexture,(SDL_GPUCopyPass *a,const SDL_GPUTextureCopyInfo *b,const SDL_GPUTextureRegion *c,bool d),(a,b,c,d),)
