@@ -56,6 +56,9 @@
 
 #define ANDROID_MAX_NBUTTONS            36
 
+// Request power state resend every minute to minimize calls out to Java
+#define ANDROID_JOYSTICK_POWER_RESEND_MS (60 * 1000)
+
 // A linked list of available joysticks
 typedef struct SDL_joylist_item
 {
@@ -73,6 +76,8 @@ typedef struct SDL_joylist_item
     bool has_accelerometer;
     bool has_gyroscope;
     bool joycon_horizontal;
+    bool has_battery;
+    Uint64 power_resend;
     bool removed;
 
     struct SDL_joylist_item *next;
@@ -436,8 +441,17 @@ void Android_OnJoySensor(int device_id, int sensor_type, Uint64 sensor_timestamp
     SDL_UnlockJoysticks();
 }
 
+void Android_OnJoyPowerInfo(int device_id, int state, int percent)
+{
+    SDL_AssertJoysticksLocked();
+    SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
+    if (joystick) {
+        SDL_SendJoystickPowerInfo(joystick, (SDL_PowerState)state, percent);
+    }
+}
+
 void Android_AddJoystick(int device_id, const char *name, const char *desc, int vendor_id, int product_id, int button_mask, int naxes, int axis_mask, int nhats,
-    bool can_rumble, bool has_rgb_led, bool has_accelerometer, bool has_gyroscope, bool is_usb)
+    bool can_rumble, bool has_rgb_led, bool has_accelerometer, bool has_gyroscope, bool is_usb, bool has_battery)
 {
     SDL_joylist_item *item;
     Uint16 bus;
@@ -464,9 +478,10 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
         }
     }
 
-    if (GetJoylistItemByDeviceId(device_id)) {
-        // We already know about this device
-        // FIXME: Should we update device capabilities?
+    item = GetJoylistItemByDeviceId(device_id);
+    if (item) {
+        // We already know about this device, so just update the capabilities
+        item->has_battery = has_battery;
         goto done;
     }
 
@@ -529,6 +544,7 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
     item->has_rgb_led = has_rgb_led;
     item->has_accelerometer = has_accelerometer;
     item->has_gyroscope = has_gyroscope;
+    item->has_battery = has_battery;
 
     // This field is only used for JoyCons
     item->joycon_horizontal = !SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, false); // FIXME: Should we have a separate hint for non-HIDAPI JoyCon handling?
@@ -686,6 +702,8 @@ static bool ANDROID_JoystickOpen(SDL_Joystick *joystick, SDL_JoystickDevice *dev
     joystick->nhats = item->nhats;
     joystick->nbuttons = item->nbuttons;
     joystick->naxes = item->naxes;
+    
+    item->power_resend = 0; // Request battery state update after opening
 
     if (item->can_rumble) {
         SDL_SetBooleanProperty(SDL_GetJoystickProperties(joystick), SDL_PROP_JOYSTICK_CAP_RUMBLE_BOOLEAN, true);
@@ -753,6 +771,16 @@ static bool ANDROID_JoystickSetSensorsEnabled(SDL_Joystick *joystick, bool enabl
 
 static void ANDROID_JoystickUpdate(SDL_Joystick *joystick)
 {
+    SDL_AssertJoysticksLocked();
+    SDL_joylist_item *item = (SDL_joylist_item *)joystick->hwdata;
+    if (item && item->has_battery) {
+        Uint64 now = SDL_GetTicks();
+        if (now >= item->power_resend) {
+            Android_JNI_JoystickSendPowerInfo(item->device_id);
+            item->power_resend = now + ANDROID_JOYSTICK_POWER_RESEND_MS;
+            // No need to check if item->power_resend is 0, because we always need to resend if there's a battery
+        }
+    }
 }
 
 static void ANDROID_JoystickClose(SDL_Joystick *joystick)

@@ -134,6 +134,7 @@ int Android_JNI_GetPowerInfo(int *plugged, int *charged, int *battery, int *seco
 void Android_JNI_DetectDevices(void);
 void Android_JNI_JoystickSetLED(int device_id, int red, int green, int blue);
 void Android_JNI_JoystickSetSensorsEnabled(int device_id, bool enabled);
+void Android_JNI_JoystickSendPowerInfo(int device_id);
 #endif // !SDL_JOYSTICK_DISABLED
 
 #ifndef SDL_HAPTIC_DISABLED

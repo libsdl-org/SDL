@@ -7,6 +7,7 @@ import java.util.List;
 
 import android.annotation.SuppressLint;
 import android.content.Context;
+import android.hardware.BatteryState;
 import android.hardware.input.InputManager;
 import android.hardware.input.InputManager.InputDeviceListener;
 import android.hardware.lights.Light;
@@ -36,6 +37,11 @@ import android.view.View;
 
 public class SDLControllerManager
 {
+    public static final int SDL_POWERSTATE_UNKNOWN = 0;
+    public static final int SDL_POWERSTATE_ON_BATTERY = 1;
+    public static final int SDL_POWERSTATE_NO_BATTERY = 2;
+    public static final int SDL_POWERSTATE_CHARGING = 3;
+    public static final int SDL_POWERSTATE_CHARGED = 4;
 
     static native void nativeSetupJNI();
 
@@ -44,7 +50,7 @@ public class SDLControllerManager
                                                 int button_mask,
                                                 int naxes, int axis_mask, int nhats, boolean can_rumble, boolean has_rgb_led,
                                                 boolean has_accelerometer, boolean has_gyroscope,
-                                                boolean is_usb);
+                                                boolean is_usb, boolean has_battery);
     static native void nativeRemoveJoystick(int device_id);
     static native void nativeAddHaptic(int device_id, String name);
     static native void nativeRemoveHaptic(int device_id);
@@ -55,6 +61,7 @@ public class SDLControllerManager
     static native void onNativeHat(int device_id, int hat_id,
                                           int x, int y);
     static native void onNativeJoySensor(int device_id, int sensor_type, long sensor_timestamp, float x, float y, float z);
+    static public native void onNativePowerInfo(int device_id, int state, int percent);
 
     protected static SDLJoystickHandler mJoystickHandler;
     protected static SDLHapticHandler mHapticHandler;
@@ -119,6 +126,13 @@ public class SDLControllerManager
      */
     static void joystickSetSensorsEnabled(int device_id, boolean enabled) {
         mJoystickHandler.setSensorsEnabled(device_id, enabled);
+    }
+
+    /**
+     * This method is called by SDL using JNI.
+     */
+    static void joystickSendPowerInfo(int device_id) {
+        mJoystickHandler.sendPowerInfo(device_id);
     }
 
     /**
@@ -412,6 +426,7 @@ class SDLJoystickHandler {
         boolean has_rgb_led = false;
         boolean has_accelerometer = false;
         boolean has_gyroscope = false;
+        boolean has_battery = false;
         if (Build.VERSION.SDK_INT >= 31 /* Android 12.0 (S) */) {
             VibratorManager vibratorManager = joystickDevice.getVibratorManager();
             int[] vibrators = vibratorManager.getVibratorIds();
@@ -427,12 +442,15 @@ class SDLJoystickHandler {
             if (joystick.gyroscopeSensor != null) {
                 has_gyroscope = true;
             }
+            if (joystickDevice.getBatteryState().isPresent()) {
+                has_battery = true;
+            }
         }
 
         SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
                 getVendorId(joystickDevice), getProductId(joystickDevice),
                 getButtonMask(joystickDevice), joystick.axes.size(), getAxisMask(joystick.axes), joystick.hats.size()/2, can_rumble, has_rgb_led,
-                has_accelerometer, has_gyroscope, isUSBDevice(joystickDevice));
+                has_accelerometer, has_gyroscope, isUSBDevice(joystickDevice), has_battery);
     }
 
     void deviceRemoved(int device_id) {
@@ -592,6 +610,45 @@ class SDLJoystickHandler {
             }
         }
         return true;
+    }
+
+    private int getPowerState(InputDevice joystickDevice) {
+        BatteryState batteryState = joystickDevice.getBatteryState();
+
+        if (isUSBDevice(joystickDevice) && !batteryState.isPresent()) {
+            return SDLControllerManager.SDL_POWERSTATE_NO_BATTERY;
+        } else {
+            switch (batteryState.getStatus()) {
+                case BatteryState.STATUS_CHARGING:
+                    return SDLControllerManager.SDL_POWERSTATE_CHARGING;
+                case BatteryState.STATUS_DISCHARGING:
+                    return SDLControllerManager.SDL_POWERSTATE_ON_BATTERY;
+                case BatteryState.STATUS_NOT_CHARGING:
+                    return SDLControllerManager.SDL_POWERSTATE_NO_BATTERY; // FIXME: is this the correct value?
+                case BatteryState.STATUS_FULL:
+                    return SDLControllerManager.SDL_POWERSTATE_CHARGED;
+                default:
+                    // Keep the state as unknown
+                    break;
+            }
+        }
+        return SDLControllerManager.SDL_POWERSTATE_UNKNOWN;
+    }
+
+    private int getPowerPercent(InputDevice joystickDevice) {
+        BatteryState batteryState = joystickDevice.getBatteryState();
+        return Float.isNaN(batteryState.getCapacity()) ? -1 : (int)Math.round(batteryState.getCapacity() * 100);
+    }
+
+    void sendPowerInfo(int device_id) {
+        if (Build.VERSION.SDK_INT < 31 /* Android 12.0 (S) */) {
+            return;
+        }
+        InputDevice joystickDevice = InputDevice.getDevice(device_id);
+        if (joystickDevice == null) {
+            return;
+        }
+        SDLControllerManager.onNativePowerInfo(device_id, getPowerState(joystickDevice), getPowerPercent(joystickDevice));
     }
 
     int getAxisMask(List<InputDevice.MotionRange> ranges) {
