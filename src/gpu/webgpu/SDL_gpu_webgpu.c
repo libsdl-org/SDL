@@ -718,6 +718,7 @@ typedef struct WebGPURenderer
     bool debugMode;
     bool destroyingSelf;
     bool preferLowPower;
+    bool clipDistance;
 } WebGPURenderer;
 
 // TODO: Ooooh, I hate the windowing stuff in this backend.
@@ -1404,7 +1405,10 @@ static bool WEBGPU_INTERNAL_TextureFormatSupportsStorageAccess(WebGPURenderer *r
 static SDL_PropertiesID WEBGPU_GetDeviceProperties(
     SDL_GPUDevice *device)
 {
-    WebGPURenderer *renderer = (WebGPURenderer *)device;
+    WebGPURenderer *renderer = (WebGPURenderer *)device->driverData;
+    if (!renderer->props) {
+        renderer->props = SDL_CreateProperties();
+    }
     return renderer->props;
 }
 
@@ -1627,7 +1631,7 @@ static void WEBGPU_INTERNAL_RequestDevice(WebGPURenderer *renderer, bool *succes
 {
     WGPUDeviceDescriptor deviceDesc = WGPU_DEVICE_DESCRIPTOR_INIT;
 
-    bool clipDistance = SDL_GetBooleanProperty(renderer->props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+    bool clipDistance = renderer->clipDistance;
     Uint32 numFeaturesEnabled = 0;
     Uint32 featureCapacity = SDL_arraysize(WEBGPU_INTERNAL_RequiredFeatures) + SDL_arraysize(WEBGPU_INTERNAL_OptionalFeatures) + 1;
 
@@ -5904,7 +5908,7 @@ static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, S
 
     renderer->debugMode = debugMode;
     renderer->preferLowPower = preferLowPower;
-    renderer->props = props;
+    renderer->clipDistance = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
     renderer->bindGroupsExpireAfter = bindGroupsExpireAfter;
     renderer->pseudoMapBufferSizeThreshold = pseudoMapThreshold;
     renderer->maxFramesInFlight = 2; // Default
