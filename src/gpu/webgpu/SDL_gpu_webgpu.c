@@ -1402,13 +1402,42 @@ static bool WEBGPU_INTERNAL_TextureFormatSupportsStorageAccess(WebGPURenderer *r
     }
 };
 
+static void WEBGPU_INTERNAL_SetStringViewProperty(SDL_PropertiesID props, const char *name, WGPUStringView value)
+{
+    char *string;
+
+    if (!value.data || value.length == 0 || *value.data == '\0') {
+        return;
+    }
+
+    if (value.length == WGPU_STRLEN) {
+        SDL_SetStringProperty(props, name, value.data);
+    } else {
+        string = SDL_strndup(value.data, value.length);
+        if (string) {
+            SDL_SetStringProperty(props, name, string);
+            SDL_free(string);
+        }
+    }
+}
+
+static void WEBGPU_INTERNAL_InitDeviceProperties(WebGPURenderer *renderer)
+{
+    WGPUAdapterInfo info = WGPU_ADAPTER_INFO_INIT;
+
+    renderer->props = SDL_CreateProperties();
+
+    if (wgpuAdapterGetInfo(renderer->adapter, &info) == WGPUStatus_Success) {
+        WEBGPU_INTERNAL_SetStringViewProperty(renderer->props, SDL_PROP_GPU_DEVICE_NAME_STRING, info.device);
+        WEBGPU_INTERNAL_SetStringViewProperty(renderer->props, SDL_PROP_GPU_DEVICE_DRIVER_INFO_STRING, info.description);
+        wgpuAdapterInfoFreeMembers(info);
+    }
+}
+
 static SDL_PropertiesID WEBGPU_GetDeviceProperties(
     SDL_GPUDevice *device)
 {
     WebGPURenderer *renderer = (WebGPURenderer *)device->driverData;
-    if (!renderer->props) {
-        renderer->props = SDL_CreateProperties();
-    }
     return renderer->props;
 }
 
@@ -5951,6 +5980,7 @@ static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, S
 
     renderer->queue = wgpuDeviceGetQueue(renderer->device);
 
+    WEBGPU_INTERNAL_InitDeviceProperties(renderer);
     WEBGPU_INTERNAL_InitUniformResources(renderer);
     WEBGPU_INTERNAL_InitBlitResources(renderer);
 
