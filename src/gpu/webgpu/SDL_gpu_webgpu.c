@@ -215,7 +215,7 @@ fn main(@location(0) tex: vec2<f32>) -> @location(0) vec4<f32> {\n\
 // Also, note that while Firefox's documentation *claims* that a lot of features are unsupported,
 // I've been able to use a lot of them just fine (on Linux nonetheless), so I'm not sure what's up with that.
 
-const WGPUFeatureName WEBGPU_INTERNAL_RequiredFeatures[7] = {
+const WGPUFeatureName WEBGPU_INTERNAL_RequiredFeatures[6] = {
     // These three all have 99.98% coverage on WebGPU devices.
     WGPUFeatureName_Depth32FloatStencil8,
     WGPUFeatureName_RG11B10UfloatRenderable,
@@ -224,14 +224,15 @@ const WGPUFeatureName WEBGPU_INTERNAL_RequiredFeatures[7] = {
     WGPUFeatureName_CoreFeaturesAndLimits,
     // This one has 98%, and only because of Samsung's weird browser.
     WGPUFeatureName_DepthClipControl,
-    // This one has 95%, blame Samsung.
-    WGPUFeatureName_BGRA8UnormStorage,
     // This one has 90%.
     WGPUFeatureName_Float32Filterable,
 };
 
 // These are features which we don't *need*, but they'd be really nice to have.
-const WGPUFeatureName WEBGPU_INTERNAL_OptionalFeatures[7] = {
+const WGPUFeatureName WEBGPU_INTERNAL_OptionalFeatures[8] = {
+    // This one has 95% (allegedly).
+    WGPUFeatureName_BGRA8UnormStorage,
+
     // This one has 85%.
     WGPUFeatureName_Float32Blendable,
 
