@@ -3038,8 +3038,15 @@ static WebGPUTexture *WEBGPU_INTERNAL_CreateTexture(WebGPURenderer *renderer, co
     texture->format = createInfo->format;
     texture->usage = createInfo->usage;
     texture->sampleCount = createInfo->sample_count;
-    SDL_SetAtomicInt(&texture->referenceCount, 0);
     texture->texture = wgpuDeviceCreateTexture(renderer->device, &desc);
+
+    if (!texture->texture) {
+        SDL_SetError("Failed to create texture!");
+        SDL_free(texture);
+
+        return NULL;
+    }
+
     // -1 signals that we want a texture view for all of the layers
     texture->fullTextureView = WEBGPU_INTERNAL_CreateTextureView(renderer, texture, -1, 0);
 
