@@ -24,6 +24,7 @@
 #define SDL_sysvideo_h_
 
 #include <SDL3/SDL_vulkan.h>
+#include <SDL3/SDL_wgpu.h>
 
 #include "SDL_surface_c.h"
 
@@ -373,6 +374,13 @@ struct SDL_VideoDevice
 
     /* * * */
     /*
+     * Experimental WebGPU support
+     */
+    bool (*WGPU_CreateSurface)(SDL_VideoDevice *_this, SDL_Window *window, WGPUInstance instance, WGPUSurface *surface);
+    void (*WGPU_DestroySurface)(WGPUSurface surface);
+
+    /* * * */
+    /*
      * Event manager functions
      */
     int (*WaitEventTimeout)(SDL_VideoDevice *_this, Sint64 timeoutNS);
@@ -520,10 +528,6 @@ struct SDL_VideoDevice
 
 #ifdef SDL_VIDEO_OPENGL_EGL
     struct SDL_EGL_VideoData *egl_data;
-#endif
-
-#if defined(SDL_VIDEO_OPENGL_ES) || defined(SDL_VIDEO_OPENGL_ES2)
-    struct SDL_PrivateGLESData *gles_data;
 #endif
 
     /* * * */

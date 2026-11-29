@@ -1334,3 +1334,5 @@ _SDL_SetTrayMiscProperty
 _SDL_GetTrayMiscProperty
 _SDL_SetTrayMiscPropertyV
 _SDL_GetTrayMiscPropertyV
+_SDL_WGPU_CreateSurface
+_SDL_WGPU_DestroySurface

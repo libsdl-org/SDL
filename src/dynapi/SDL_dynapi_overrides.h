@@ -1361,3 +1361,5 @@
 #define SDL_GetTrayMiscProperty SDL_GetTrayMiscProperty_REAL
 #define SDL_SetTrayMiscPropertyV SDL_SetTrayMiscPropertyV_REAL
 #define SDL_GetTrayMiscPropertyV SDL_GetTrayMiscPropertyV_REAL
+#define SDL_WGPU_CreateSurface SDL_WGPU_CreateSurface_REAL
+#define SDL_WGPU_DestroySurface SDL_WGPU_DestroySurface_REAL
