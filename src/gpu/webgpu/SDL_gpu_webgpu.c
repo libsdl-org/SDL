@@ -17,6 +17,10 @@
 
 #ifdef SDL_GPU_WEBGPU
 
+#ifdef __EMSCRIPTEN__
+#include "emscripten.h"
+#endif
+
 #include "../SDL_sysgpu.h"
 #include "webgpu.h"
 
@@ -5936,6 +5940,17 @@ static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, S
 
     bool getAdapterSucceeded = false;
     bool getDeviceSucceeded = false;
+
+#ifdef __EMSCRIPTEN__
+    if (!emscripten_has_asyncify()) {
+        if (debugMode) {
+            SDL_assert_release(!"SDL was not linked with Asyncify! The SDLGPU WebGPU backend requires Asyncify.");
+        }
+
+        SDL_SetError("SDL was not linked with Asyncify! The SDLGPU WebGPU backend requires Asyncify.");
+        return NULL;
+    }
+#endif
 
     renderer = SDL_calloc(1, sizeof(*renderer));
 
