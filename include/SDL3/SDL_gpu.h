@@ -299,7 +299,7 @@
  * - `TextureCompressionBC` & `TextureCompressionBCSliced3D`: Required for 
  *   BC texture format support 
  * - `TextureFormatsTier1` & `TextureFormatsTier2`: Required for a lot of
- *   stuff, mostly related to texture sampling & access. It's too much to list here.
+ *   stuff, mostly related to texture sampling & access.
  *
  * Both all required and optional features will be requested automatically
  * during device creation. If debug mode is enabled, any unsupported features
