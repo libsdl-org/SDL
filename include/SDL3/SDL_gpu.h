@@ -276,30 +276,20 @@
  * WebGPU support is complicated and rapidly updating, so there's no exact
  * list. Generally speaking, if you're using a modern browser you can use
  * WebGPU.
- * 
- * The WebGPU backend requires Asyncify if built with Emscripten.
- * It also requires these WebGPU features to run:
  *
- * - `CoreFeaturesAndLimits`
- * - `Depth32FloatStencil8`
- * - `DepthClipControl`
- * - `Float32Filterable`
- * - `IndirectFirstInstance`
- * - `RG11B10UfloatRenderable`
+ * The backend requires these WebGPU features to run: - `BGRA8UnormStorage` -
+ * `CoreFeaturesAndLimits` - `Depth32FloatStencil8` - `DepthClipControl` -
+ * `Float32Filterable` - `IndirectFirstInstance` - `RG11B10UfloatRenderable`
  *
  * The backend also optionally supports some features. These features are not
  * required for the backend to run, but they are required for specific SDLGPU
- * functionality:
- *
- * - `BGRA8UnormStorage`: Required for BGRA8Unorm storage textures.
- * - `Float32Blendable`: Required for blending Float32 textures. The backend 
- *   will safely disable blending if this is unsupported. 
- * - `TextureCompressionASTC` & `TextureCompressionASTCSliced3D`: Required 
- *   for ASTC support.
- * - `TextureCompressionBC` & `TextureCompressionBCSliced3D`: Required for 
- *   BC texture format support 
- * - `TextureFormatsTier1` & `TextureFormatsTier2`: Required for a lot of
- *   stuff, mostly related to texture sampling & access.
+ * functionality: - `Float32Blendable` Required for blending Float32 textures.
+ * The backend will safely disable blending if this is unsupported. -
+ * `TextureCompressionASTC` - `TextureCompressionASTCSliced3D` Required for
+ * ASTC texture format support. - `TextureCompressionBC` -
+ * `TextureCompressionBCSliced3D` Required for BC texture format support -
+ * `TextureFormatsTier1` - `TextureFormatsTier2` Required for a lot of stuff,
+ * mostly related to texture sampling & access. It's too much to list here.
  *
  * Both all required and optional features will be requested automatically
  * during device creation. If debug mode is enabled, any unsupported features
