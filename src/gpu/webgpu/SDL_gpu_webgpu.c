@@ -18,7 +18,7 @@
 #ifdef SDL_GPU_WEBGPU
 
 #ifdef __EMSCRIPTEN__
-#include "emscripten.h"
+#include <emscripten.h>
 #endif
 
 #include "../SDL_sysgpu.h"
@@ -5935,12 +5935,6 @@ static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, S
     WebGPURenderer *renderer;
     SDL_GPUDevice *result;
 
-    Sint64 bindGroupsExpireAfter = SDL_GetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_WEBGPU_BINDGROUP_EXPIRE_AFTER_N_SUBMITS, DEFAULT_BINDGROUP_EXPIRY);
-    Sint64 pseudoMapThreshold = SDL_GetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_WEBGPU_PSEUDOMAP_BUFFERS_SMALLER_THAN, DEFAULT_PSEUDOMAP_SIZE_THRESHOLD);
-
-    bool getAdapterSucceeded = false;
-    bool getDeviceSucceeded = false;
-
 #ifdef __EMSCRIPTEN__
     if (!emscripten_has_asyncify()) {
         if (debugMode) {
@@ -5951,6 +5945,12 @@ static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, S
         return NULL;
     }
 #endif
+
+    Sint64 bindGroupsExpireAfter = SDL_GetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_WEBGPU_BINDGROUP_EXPIRE_AFTER_N_SUBMITS, DEFAULT_BINDGROUP_EXPIRY);
+    Sint64 pseudoMapThreshold = SDL_GetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_WEBGPU_PSEUDOMAP_BUFFERS_SMALLER_THAN, DEFAULT_PSEUDOMAP_SIZE_THRESHOLD);
+
+    bool getAdapterSucceeded = false;
+    bool getDeviceSucceeded = false;
 
     renderer = SDL_calloc(1, sizeof(*renderer));
 
