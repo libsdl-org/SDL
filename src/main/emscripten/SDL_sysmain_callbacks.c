@@ -96,25 +96,77 @@ static void EmscriptenInternalMainloop(void)
     }
 }
 
+static SDL_AppResult EmscriptenAppMainCallbacks(SDL_AppResult rc) {
+    if (!SDL_AddEventWatch(EmscriptenMainCallbackEventWatcher, NULL)) {
+        rc = SDL_APP_FAILURE;
+    } else {
+        SDL_AddHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, MainCallbackRateHintChanged, NULL);
+        if (!iterate_after_waitevent) {  // if we're doing waitevent, we need callback_rate_changed to stay true for the next iteration.
+            callback_rate_changed = false;
+        }
+        emscripten_set_main_loop(EmscriptenInternalMainloop, 0, 0);  // don't throw an exception since we do an orderly return.
+        if (callback_rate_increment > 0.0) {
+            emscripten_set_main_loop_timing(EM_TIMING_SETTIMEOUT, callback_rate_increment);
+        }
+    }
+    return rc;
+}
+
+static SDL_AppResult EmscriptenGenericIterateMainCallbacks(void)
+{
+    bool should_wait = iterate_after_waitevent;
+
+    if (callback_rate_changed) {
+        callback_rate_changed = false;
+        if (iterate_after_waitevent) {
+            // just go immediately for one iteration (it will do a PumpEvents),
+            // and do a full blocking wait for more events next time.
+            should_wait = false;
+        }
+    }
+
+    if (should_wait) {
+        SDL_WaitEvent(NULL);
+    }
+
+    return SDL_IterateMainCallbacks(!should_wait);
+}
+
+static SDL_AppResult EmscriptenGenericAppMainCallbacks(SDL_AppResult rc) {
+    SDL_AddHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, MainCallbackRateHintChanged, NULL);
+    Uint64 next_iteration = callback_rate_increment ? (SDL_GetTicksNS() + callback_rate_increment) : 0;
+    while ((rc = EmscriptenGenericIterateMainCallbacks()) == SDL_APP_CONTINUE) {
+        if (callback_rate_increment == 0) {
+            next_iteration = 0; // just clear the timer and run at the pace the video subsystem allows.
+        } else {
+            const Uint64 now = SDL_GetTicksNS();
+            if (next_iteration > now) {  // running faster than the limit, sleep a little.
+                SDL_DelayPrecise(next_iteration - now);
+            } else {
+                next_iteration = now;  // if running behind, reset the timer. If right on time, `next_iteration` already equals `now`.
+            }
+            next_iteration += callback_rate_increment;
+        }
+    }
+    SDL_RemoveHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, MainCallbackRateHintChanged, NULL);
+    SDL_QuitMainCallbacks(rc);
+    return rc;
+}
+
 int SDL_EnterAppMainCallbacks(int argc, char *argv[], SDL_AppInit_func appinit, SDL_AppIterate_func appiter, SDL_AppEvent_func appevent, SDL_AppQuit_func appquit)
 {
     SDL_AppResult rc = SDL_InitMainCallbacks(argc, argv, appinit, appiter, appevent, appquit);
     if (rc == SDL_APP_CONTINUE) {
-        if (!SDL_AddEventWatch(EmscriptenMainCallbackEventWatcher, NULL)) {
-            rc = SDL_APP_FAILURE;
-        } else {
-            SDL_AddHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, MainCallbackRateHintChanged, NULL);
-            if (!iterate_after_waitevent) {  // if we're doing waitevent, we need callback_rate_changed to stay true for the next iteration.
-                callback_rate_changed = false;
-            }
-            emscripten_set_main_loop(EmscriptenInternalMainloop, 0, 0);  // don't throw an exception since we do an orderly return.
-            if (callback_rate_increment > 0.0) {
-                emscripten_set_main_loop_timing(EM_TIMING_SETTIMEOUT, callback_rate_increment);
-            }
+        // you have to run a generic blocking loop on JSPI
+        // 0 = nothing, 1 = ASYNCIFY, 2 = JSPI
+        if (emscripten_has_asyncify() == 2) {
+            EmscriptenGenericAppMainCallbacks(rc);
+        }
+        else {
+            EmscriptenAppMainCallbacks(rc);
         }
     } else {
         SDL_QuitMainCallbacks(rc);
     }
     return (rc == SDL_APP_FAILURE) ? 1 : 0;
 }
-
