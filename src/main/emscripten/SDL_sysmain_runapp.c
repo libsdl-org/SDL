@@ -101,7 +101,7 @@ int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void * reserv
     emscripten_exit_with_live_runtime();
     return 0;
     #else
-    return CallSDLEmscriptenMainFunction(argc, argv, mainFunction);
+    return SDL_CallMainFunction(argc, argv, mainFunction);
     #endif
 }
 
