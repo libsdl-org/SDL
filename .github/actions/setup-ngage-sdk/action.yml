@@ -6,7 +6,7 @@ inputs:
     default: 'default'
   version:
     description: 'ngage-toolchain release tag'
-    default: 'v2.0.2'
+    default: 'v2.0.4'
 runs:
   using: 'composite'
   steps:
