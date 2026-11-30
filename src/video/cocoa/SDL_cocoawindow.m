@@ -1129,6 +1129,8 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
     if (![self isMovingOrFocusClickPending]) {
         SDL_Mouse *mouse = SDL_GetMouse();
         if (pendingWindowWarpX != FLT_MAX && pendingWindowWarpY != FLT_MAX) {
+            // Warps don't generate relative motion, and the mouse may have moved since the warp was requested
+            mouse->has_position = false;
             mouse->WarpMouseGlobal(pendingWindowWarpX, pendingWindowWarpY);
             pendingWindowWarpX = pendingWindowWarpY = FLT_MAX;
         }
