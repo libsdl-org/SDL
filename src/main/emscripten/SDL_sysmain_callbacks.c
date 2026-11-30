@@ -136,21 +136,27 @@ EM_ASYNC_JS(void, EmscriptenAwaitFrame, (), {
     await new Promise(resolve => requestAnimationFrame(resolve));
 });
 
+EM_ASYNC_JS(void, EmscriptenAwaitTimeout, (int ms), {
+    await new Promise(resolve => setTimeout(resolve, ms));
+});
+
 static SDL_AppResult EmscriptenGenericAppMainCallbacks(SDL_AppResult rc) {
     SDL_AddHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, MainCallbackRateHintChanged, NULL);
-    Uint64 next_iteration = callback_rate_increment ? (SDL_GetTicksNS() + callback_rate_increment) : 0;
+    Uint64 next_iteration = callback_rate_increment ? (SDL_GetTicksNS() + callback_rate_increment * 1000) : 0;
     while ((rc = EmscriptenGenericIterateMainCallbacks()) == SDL_APP_CONTINUE) {
         if (callback_rate_increment == 0) {
             next_iteration = 0;
             EmscriptenAwaitFrame();
         } else {
-            const Uint64 now = SDL_GetTicksNS();
+            Uint64 now = SDL_GetTicksNS();
             if (next_iteration > now) {  // running faster than the limit, sleep a little.
-                SDL_DelayPrecise(next_iteration - now);
+                EmscriptenAwaitTimeout(SDL_NS_TO_MS(next_iteration - now));
+                now = SDL_GetTicksNS();
             } else {
                 next_iteration = now;  // if running behind, reset the timer. If right on time, `next_iteration` already equals `now`.
             }
-            next_iteration += callback_rate_increment;
+
+            next_iteration += SDL_MS_TO_NS(callback_rate_increment);
         }
     }
     SDL_RemoveHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, MainCallbackRateHintChanged, NULL);
