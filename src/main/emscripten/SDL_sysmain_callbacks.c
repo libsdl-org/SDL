@@ -132,12 +132,17 @@ static SDL_AppResult EmscriptenGenericIterateMainCallbacks(void)
     return SDL_IterateMainCallbacks(!should_wait);
 }
 
+EM_ASYNC_JS(void, EmscriptenAwaitFrame, (), {
+    await new Promise(resolve => requestAnimationFrame(resolve));
+});
+
 static SDL_AppResult EmscriptenGenericAppMainCallbacks(SDL_AppResult rc) {
     SDL_AddHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, MainCallbackRateHintChanged, NULL);
     Uint64 next_iteration = callback_rate_increment ? (SDL_GetTicksNS() + callback_rate_increment) : 0;
     while ((rc = EmscriptenGenericIterateMainCallbacks()) == SDL_APP_CONTINUE) {
         if (callback_rate_increment == 0) {
-            next_iteration = 0; // just clear the timer and run at the pace the video subsystem allows.
+            next_iteration = 0;
+            EmscriptenAwaitFrame();
         } else {
             const Uint64 now = SDL_GetTicksNS();
             if (next_iteration > now) {  // running faster than the limit, sleep a little.
