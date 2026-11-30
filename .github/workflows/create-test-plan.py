@@ -550,6 +550,7 @@ def spec_to_job(spec: JobSpec, key: str, trackmem_symbol_names: bool, ctest_args
                 if spec.dawn_webgpu:
                     job.cmake_arguments.append("-DDawn_DIR=${Dawn_DIR}")
                     job.dawn_platform = "ubuntu-latest"
+                    job.cmake_arguments.append("-DSDL_WEBGPU=ON")
             job.ccache = True
             if trackmem_symbol_names:
                 # older libunwind is slow
