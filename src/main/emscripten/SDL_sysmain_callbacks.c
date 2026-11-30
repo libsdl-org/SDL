@@ -170,9 +170,9 @@ int SDL_EnterAppMainCallbacks(int argc, char *argv[], SDL_AppInit_func appinit, 
         // you have to run a generic blocking loop on JSPI
         // 0 = nothing, 1 = ASYNCIFY, 2 = JSPI
         if (emscripten_has_asyncify() == 2) {
-            EmscriptenGenericAppMainCallbacks(rc);
+            rc = EmscriptenGenericAppMainCallbacks(rc);
         } else {
-            EmscriptenAppMainCallbacks(rc);
+            rc = EmscriptenAppMainCallbacks(rc);
         }
     } else {
         SDL_QuitMainCallbacks(rc);
