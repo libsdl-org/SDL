@@ -151,7 +151,6 @@ static SDL_AppResult EmscriptenGenericAppMainCallbacks(SDL_AppResult rc) {
             Uint64 now = SDL_GetTicksNS();
             if (next_iteration > now) {  // running faster than the limit, sleep a little.
                 EmscriptenAwaitTimeout(SDL_NS_TO_MS(next_iteration - now));
-                now = SDL_GetTicksNS();
             } else {
                 next_iteration = now;  // if running behind, reset the timer. If right on time, `next_iteration` already equals `now`.
             }
@@ -172,8 +171,7 @@ int SDL_EnterAppMainCallbacks(int argc, char *argv[], SDL_AppInit_func appinit, 
         // 0 = nothing, 1 = ASYNCIFY, 2 = JSPI
         if (emscripten_has_asyncify() == 2) {
             EmscriptenGenericAppMainCallbacks(rc);
-        }
-        else {
+        } else {
             EmscriptenAppMainCallbacks(rc);
         }
     } else {
