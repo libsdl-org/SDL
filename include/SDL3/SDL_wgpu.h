@@ -49,13 +49,13 @@ WGPU_OBJECT_ATTRIBUTE(WGPUInstance)
 
 /**
  * Create a new WebGPU surface.
+ *
  * This will not configure the surface.
  *
  * \param window the window which the surface will attach itself to.
  * \param instance a WebGPU instance.
  * \param surface a pointer to a WGPUSurface handle to output the newly
  *                created WebGPU surface.
- *
  * \returns true on success or false on failure; call SDL_GetError() for more
  *          information.
  *
