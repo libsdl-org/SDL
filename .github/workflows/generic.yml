@@ -96,9 +96,8 @@ jobs:
           sdk: ${{ matrix.platform.msvc-vcvars-sdk }}
       - name: 'Set up Google Dawn SDK'
         uses: ./.github/actions/setup-dawn
-        if: ${{ matrix.platform.dawn-platform != '' }}
+        if: ${{ matrix.platform.setup-dawn }}
         with:
-          platform: ${{ matrix.platform.dawn-platform }}
           shell: ${{ matrix.platform.shell }}
       - name: 'Set up Nokia N-Gage SDK'
         uses: ./.github/actions/setup-ngage-sdk
