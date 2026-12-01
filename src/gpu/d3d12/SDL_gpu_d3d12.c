@@ -4719,6 +4719,7 @@ static void D3D12_BindGraphicsPipeline(
     d3d12CommandBuffer->needFragmentSamplerBind = true;
     d3d12CommandBuffer->needFragmentStorageTextureBind = true;
     d3d12CommandBuffer->needFragmentStorageBufferBind = true;
+    d3d12CommandBuffer->needVertexBufferBind = true;
 
     for (i = 0; i < MAX_UNIFORM_BUFFERS_PER_STAGE; i += 1) {
         d3d12CommandBuffer->needVertexUniformBufferBind[i] = true;
