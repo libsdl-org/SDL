@@ -8065,7 +8065,7 @@ static void VULKAN_INTERNAL_PushUniformData(
 
 static void VULKAN_BeginRenderPass(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPUBeginRenderPassInfo *beginRenderPassInfo)
+    const SDL_GPURenderPassInfo *beginRenderPassInfo)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
@@ -9681,7 +9681,7 @@ static void VULKAN_Blit(
         targetInfo.cycle = info->cycle;
         VULKAN_BeginRenderPass(
             commandBuffer,
-            &(SDL_GPUBeginRenderPassInfo){
+            &(SDL_GPURenderPassInfo){
                 .color_target_infos = &targetInfo,
                 .num_color_targets = 1
             });

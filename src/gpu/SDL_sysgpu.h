@@ -791,7 +791,7 @@ struct SDL_GPUDevice
 
     void (*BeginRenderPass)(
         SDL_GPUCommandBuffer *command_buffer,
-        const SDL_GPUBeginRenderPassInfo *begin_render_pass_info);
+        const SDL_GPURenderPassInfo *begin_render_pass_info);
 
     void (*BindGraphicsPipeline)(
         SDL_GPUCommandBuffer *commandBuffer,

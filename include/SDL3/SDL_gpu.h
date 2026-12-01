@@ -2333,7 +2333,7 @@ typedef struct SDL_GPUStorageTextureReadWriteBinding
  * \sa SDL_GPUBuffer
  * \sa SDL_BeginGPURenderPass2
  */
-typedef struct SDL_GPUBeginRenderPassInfo
+typedef struct SDL_GPURenderPassInfo
 {
     const SDL_GPUColorTargetInfo *color_target_infos;                                          /**< An array of texture subresources with corresponding clear values and load/store ops. May be NULL.  */
     Uint32 num_color_targets;                                                                  /**< The number of color targets in the color_target_infos array. */
@@ -2347,7 +2347,7 @@ typedef struct SDL_GPUBeginRenderPassInfo
     const SDL_GPUStorageBufferReadWriteBinding *readwrite_fragment_storage_buffer_bindings;    /**< An array of read-write buffer bindings for use in the fragment shader. May be NULL. */
     Uint32 num_readwrite_fragment_storage_buffer_bindings;                                     /**< The number of read-write buffer bindings in the readwrite_fragment_storage_buffer_bindings array. */
     SDL_GPUBuffer *occlusion_buffer;                                                           /**< A buffer where occlusion query results can be written. May be NULL. */
-} SDL_GPUBeginRenderPassInfo;
+} SDL_GPURenderPassInfo;
 
 /* Functions */
 
@@ -4175,7 +4175,7 @@ extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass(
  */
 extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass2(
     SDL_GPUCommandBuffer *command_buffer,
-    const SDL_GPUBeginRenderPassInfo *begin_render_pass_info);
+    const SDL_GPURenderPassInfo *begin_render_pass_info);
 
 /**
  * Binds a graphics pipeline on a render pass to be used in rendering.

@@ -1862,7 +1862,7 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
 {
     return SDL_BeginGPURenderPass2(
         command_buffer,
-        &(SDL_GPUBeginRenderPassInfo){
+        &(SDL_GPURenderPassInfo){
             .color_target_infos = color_target_infos,
             .num_color_targets = num_color_targets,
             .depth_stencil_target_info = &(SDL_GPUDepthStencilTargetInfo2){
@@ -1882,7 +1882,7 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
 
 SDL_GPURenderPass *SDL_BeginGPURenderPass2(
     SDL_GPUCommandBuffer *command_buffer,
-    const SDL_GPUBeginRenderPassInfo *begin_render_pass_info)
+    const SDL_GPURenderPassInfo *begin_render_pass_info)
 {
     CommandBufferCommonHeader *commandBufferHeader;
 
