@@ -2645,7 +2645,9 @@ bool Cocoa_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properti
         }
 #endif // SDL_VIDEO_OPENGL_EGL
 #endif // SDL_VIDEO_OPENGL_ES2
-        [nswindow setContentView:nsview];
+        if ((window->flags & SDL_WINDOW_EXTERNAL) == 0) {
+            [nswindow setContentView:nsview];
+        }
 
         if (!SetupWindowData(_this, window, nswindow, nsview)) {
             return false;
