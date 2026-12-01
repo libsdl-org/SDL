@@ -23,9 +23,6 @@
 
 #ifdef SDL_GPU_VULKAN
 
-// Needed for VK_KHR_portability_subset
-#define VK_ENABLE_BETA_EXTENSIONS
-
 #define VK_NO_PROTOTYPES
 #include "../../video/khronos/vulkan/vulkan.h"
 
@@ -62,8 +59,6 @@ typedef struct VulkanExtensions
 
     // Core since 1.2, but requires annoying paperwork to implement
     Uint8 KHR_driver_properties;
-    // Only required for special implementations (i.e. MoltenVK)
-    Uint8 KHR_portability_subset;
     // Only required to detect devices using Dozen D3D12 driver
     Uint8 MSFT_layered_driver;
     // Only required for decoding HDR ASTC textures
@@ -151,7 +146,7 @@ static VkFormat SDLToVK_TextureFormat[] = {
     VK_FORMAT_R8G8B8A8_SRGB,               // R8G8B8A8_UNORM_SRGB
     VK_FORMAT_B8G8R8A8_SRGB,               // B8G8R8A8_UNORM_SRGB
     VK_FORMAT_BC1_RGBA_SRGB_BLOCK,         // BC1_UNORM_SRGB
-    VK_FORMAT_BC2_SRGB_BLOCK,              // BC3_UNORM_SRGB
+    VK_FORMAT_BC2_SRGB_BLOCK,              // BC2_UNORM_SRGB
     VK_FORMAT_BC3_SRGB_BLOCK,              // BC3_UNORM_SRGB
     VK_FORMAT_BC7_SRGB_BLOCK,              // BC7_UNORM_SRGB
     VK_FORMAT_D16_UNORM,                   // D16_UNORM
@@ -1154,7 +1149,6 @@ struct VulkanRenderer
     bool supportsDebugUtils;
     bool supportsColorspace;
     bool supportsPhysicalDeviceProperties2;
-    bool supportsPortabilityEnumeration;
     bool supportsFillModeNonSolid;
     bool supportsMultiDrawIndirect;
 
@@ -7387,8 +7381,8 @@ static VulkanFramebuffer *VULKAN_INTERNAL_FetchFramebuffer(
             VulkanTextureContainer *resolveTextureContainer = (VulkanTextureContainer *)colorTargetInfos[i].resolve_texture;
             VulkanTextureSubresource *resolveSubresource = VULKAN_INTERNAL_FetchTextureSubresource(
                 resolveTextureContainer,
-                colorTargetInfos[i].layer_or_depth_plane,
-                colorTargetInfos[i].mip_level);
+                colorTargetInfos[i].resolve_layer,
+                colorTargetInfos[i].resolve_mip_level);
 
             key.resolveAttachmentViews[key.numResolveAttachments] = resolveSubresource->renderTargetViews[0];
             key.numResolveAttachments += 1;
@@ -11270,7 +11264,7 @@ static inline Uint8 CheckDeviceExtensions(
         supports->ext = 1;                   \
     }
         CHECK(KHR_swapchain)
-        else CHECK(KHR_maintenance1) else CHECK(KHR_driver_properties) else CHECK(KHR_portability_subset) else CHECK(MSFT_layered_driver) else CHECK(EXT_texture_compression_astc_hdr)
+        else CHECK(KHR_maintenance1) else CHECK(KHR_driver_properties) else CHECK(MSFT_layered_driver) else CHECK(EXT_texture_compression_astc_hdr)
 #undef CHECK
     }
 
@@ -11284,7 +11278,6 @@ static inline Uint32 GetDeviceExtensionCount(VulkanExtensions *supports)
         supports->KHR_swapchain +
         supports->KHR_maintenance1 +
         supports->KHR_driver_properties +
-        supports->KHR_portability_subset +
         supports->MSFT_layered_driver +
         supports->EXT_texture_compression_astc_hdr);
 }
@@ -11301,7 +11294,6 @@ static inline void CreateDeviceExtensionArray(
     CHECK(KHR_swapchain)
     CHECK(KHR_maintenance1)
     CHECK(KHR_driver_properties)
-    CHECK(KHR_portability_subset)
     CHECK(MSFT_layered_driver)
     CHECK(EXT_texture_compression_astc_hdr)
 #undef CHECK
@@ -11327,7 +11319,6 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
     bool *supportsDebugUtils,
     bool *supportsColorspace,
     bool *supportsPhysicalDeviceProperties2,
-    bool *supportsPortabilityEnumeration,
     int *firstUnsupportedExtensionIndex)
 {
     Uint32 extensionCount, i;
@@ -11371,12 +11362,6 @@ static Uint8 VULKAN_INTERNAL_CheckInstanceExtensions(
     // Only needed for KHR_driver_properties!
     *supportsPhysicalDeviceProperties2 = SupportsInstanceExtension(
         VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME,
-        availableExtensions,
-        extensionCount);
-
-    // Only needed for MoltenVK!
-    *supportsPortabilityEnumeration = SupportsInstanceExtension(
-        VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME,
         availableExtensions,
         extensionCount);
 
@@ -11989,13 +11974,12 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
      * VK_KHR_get_physical_device_properties2
      * VK_EXT_swapchain_colorspace
      * VK_EXT_debug_utils
-     * VK_KHR_portability_enumeration
      *
      * Plus additional opt-in extensions.
      */
     instanceExtensionNames = SDL_stack_alloc(
         const char *,
-        instanceExtensionCount + 4 + extraInstanceExtensionCount);
+        instanceExtensionCount + 3 + extraInstanceExtensionCount);
     const char** nextInstanceExtensionNamePtr = instanceExtensionNames;
     SDL_memcpy((void *)nextInstanceExtensionNamePtr, originalInstanceExtensionNames, instanceExtensionCount * sizeof(const char *));
     nextInstanceExtensionNamePtr += instanceExtensionCount;
@@ -12012,7 +11996,6 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
             &renderer->supportsDebugUtils,
             &renderer->supportsColorspace,
             &renderer->supportsPhysicalDeviceProperties2,
-            &renderer->supportsPortabilityEnumeration,
             &firstUnsupportedExtensionIndex)) {
         if (renderer->debugMode) {
             SDL_LogError(SDL_LOG_CATEGORY_GPU,
@@ -12046,12 +12029,6 @@ static Uint8 VULKAN_INTERNAL_CreateInstance(VulkanRenderer *renderer, VulkanFeat
         // Append KHR_physical_device_properties2 extension
         *nextInstanceExtensionNamePtr++ = VK_KHR_GET_PHYSICAL_DEVICE_PROPERTIES_2_EXTENSION_NAME;
         instanceExtensionCount++;
-    }
-
-    if (renderer->supportsPortabilityEnumeration) {
-        *nextInstanceExtensionNamePtr++ = VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME;
-        instanceExtensionCount++;
-        createFlags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
     }
 
     createInfo.sType = VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO;
@@ -12565,7 +12542,6 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
     VkResult vulkanResult;
     VkDeviceCreateInfo deviceCreateInfo;
     VkPhysicalDeviceFeatures haveDeviceFeatures;
-    VkPhysicalDevicePortabilitySubsetFeaturesKHR portabilityFeatures;
     const char **deviceExtensions;
     Uint32 extensionCount, i;
 
@@ -12601,28 +12577,7 @@ static Uint8 VULKAN_INTERNAL_CreateLogicalDevice(
     // creating the logical device
 
     deviceCreateInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
-    if (renderer->supports.KHR_portability_subset) {
-        portabilityFeatures.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PORTABILITY_SUBSET_FEATURES_KHR;
-        portabilityFeatures.pNext = NULL;
-        portabilityFeatures.constantAlphaColorBlendFactors = VK_FALSE;
-        portabilityFeatures.events = VK_FALSE;
-        portabilityFeatures.imageViewFormatReinterpretation = VK_FALSE;
-        portabilityFeatures.imageViewFormatSwizzle = VK_TRUE;
-        portabilityFeatures.imageView2DOn3DImage = VK_FALSE;
-        portabilityFeatures.multisampleArrayImage = VK_FALSE;
-        portabilityFeatures.mutableComparisonSamplers = VK_FALSE;
-        portabilityFeatures.pointPolygons = VK_FALSE;
-        portabilityFeatures.samplerMipLodBias = VK_FALSE; // Technically should be true, but eh
-        portabilityFeatures.separateStencilMaskRef = VK_FALSE;
-        portabilityFeatures.shaderSampleRateInterpolationFunctions = VK_FALSE;
-        portabilityFeatures.tessellationIsolines = VK_FALSE;
-        portabilityFeatures.tessellationPointMode = VK_FALSE;
-        portabilityFeatures.triangleFans = VK_FALSE;
-        portabilityFeatures.vertexAttributeAccessBeyondStride = VK_FALSE;
-        deviceCreateInfo.pNext = &portabilityFeatures;
-    } else {
-        deviceCreateInfo.pNext = NULL;
-    }
+    deviceCreateInfo.pNext = NULL;
     deviceCreateInfo.flags = 0;
     deviceCreateInfo.queueCreateInfoCount = 1;
     deviceCreateInfo.pQueueCreateInfos = &queueCreateInfo;

@@ -1824,8 +1824,6 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 
             data->last_modal_width = windowpos->cx;
             data->last_modal_height = windowpos->cy;
-
-            returnCode = 0;
         }
         break;
 

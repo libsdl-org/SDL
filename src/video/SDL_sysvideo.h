@@ -24,6 +24,7 @@
 #define SDL_sysvideo_h_
 
 #include <SDL3/SDL_vulkan.h>
+#include <SDL3/SDL_wgpu.h>
 
 #include "SDL_surface_c.h"
 
@@ -373,6 +374,13 @@ struct SDL_VideoDevice
 
     /* * * */
     /*
+     * Experimental WebGPU support
+     */
+    bool (*WGPU_CreateSurface)(SDL_VideoDevice *_this, SDL_Window *window, WGPUInstance instance, WGPUSurface *surface);
+    void (*WGPU_DestroySurface)(WGPUSurface surface);
+
+    /* * * */
+    /*
      * Event manager functions
      */
     int (*WaitEventTimeout)(SDL_VideoDevice *_this, Sint64 timeoutNS);
@@ -561,7 +569,6 @@ extern VideoBootStrap VIVANTE_bootstrap;
 extern VideoBootStrap Emscripten_bootstrap;
 extern VideoBootStrap OFFSCREEN_bootstrap;
 extern VideoBootStrap QNX_bootstrap;
-extern VideoBootStrap OPENVR_bootstrap;
 extern VideoBootStrap DOSVESA_bootstrap;
 
 extern bool SDL_UninitializedVideo(void);

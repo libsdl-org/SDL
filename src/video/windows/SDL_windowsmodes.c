@@ -562,6 +562,19 @@ static void WIN_GetHDRProperties(SDL_VideoDevice *_this, HMONITOR hMonitor, floa
 }
 #endif // HAVE_DXGI1_6_H
 
+static void WIN_ScaleDesktopMode(const MONITORINFOEXW *info, SDL_DisplayMode *mode)
+{
+    // These are in DPI scaled coordinates
+    const int w = info->rcMonitor.right - info->rcMonitor.left;
+    const int h = info->rcMonitor.bottom - info->rcMonitor.top;
+
+    if (w > 0 && h > 0 && mode->w > w && mode->h > h) {
+        // Set the desktop mode to the scaled size for DPI unaware applications
+        mode->w = w;
+        mode->h = h;
+    }
+}
+
 static void WIN_AddDisplay(SDL_VideoDevice *_this, HMONITOR hMonitor, const MONITORINFOEXW *info, int *display_index)
 {
     int i, index = *display_index;
@@ -583,6 +596,7 @@ static void WIN_AddDisplay(SDL_VideoDevice *_this, HMONITOR hMonitor, const MONI
     if (!found) {
         return;
     }
+    WIN_ScaleDesktopMode(info, &mode);
 
     // Prevent adding duplicate displays. Do this after we know the display is
     // ready to be added to allow any displays that we can't fully query to be
@@ -790,6 +804,7 @@ bool WIN_GetDisplayUsableBounds(SDL_VideoDevice *_this, SDL_VideoDisplay *displa
 bool WIN_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay *display)
 {
     SDL_DisplayData *data = display->internal;
+    const SDL_DisplayModeData *desktop_data = (const SDL_DisplayModeData *)display->desktop_mode.internal;
     void *dxgi_output;
     DWORD i;
     SDL_DisplayMode mode;
@@ -805,6 +820,15 @@ bool WIN_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay *display)
             // We don't support palettized modes now
             SDL_free(mode.internal);
             continue;
+        }
+        if (desktop_data &&
+            mode.w == (int)desktop_data->DeviceMode.dmPelsWidth &&
+            mode.h == (int)desktop_data->DeviceMode.dmPelsHeight) {
+            // Modes at the desktop resolution use the scaled desktop mode size.
+            // Windows sets the scale to 100% for other resolutions, so those
+            // don't need scaling.
+            mode.w = display->desktop_mode.w;
+            mode.h = display->desktop_mode.h;
         }
         if (mode.format != SDL_PIXELFORMAT_UNKNOWN) {
             if (!SDL_AddFullscreenDisplayMode(display, &mode)) {
