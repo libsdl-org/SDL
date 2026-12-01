@@ -235,6 +235,7 @@ int main(int argc, char *argv[])
     done = 0;
 #ifdef SDL_PLATFORM_EMSCRIPTEN
     (void)done;
+    (void)lazy_redraw;
     emscripten_set_main_loop(loop, 0, 1);
 #else
     while (!done) {
