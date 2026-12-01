@@ -56,7 +56,7 @@
 
 #define ANDROID_MAX_NBUTTONS            36
 
-// Request power state resend every minute to minimize calls out to Java
+// Poll the battery state once a minute to minimize calls out to Java
 #define ANDROID_JOYSTICK_POWER_RESEND_MS (60 * 1000)
 
 // A linked list of available joysticks
@@ -76,7 +76,8 @@ typedef struct SDL_joylist_item
     bool has_accelerometer;
     bool has_gyroscope;
     bool joycon_horizontal;
-    bool has_battery;
+    bool is_usb;
+    SDL_PowerState battery_state;
     Uint64 power_resend;
     bool removed;
 
@@ -412,7 +413,7 @@ void Android_OnJoySensor(int device_id, int sensor_type, Uint64 sensor_timestamp
             data[0] = -y;
             data[1] = z;
             data[2] = -x;
-            
+
             if (item->joycon_horizontal) {
                 // Swap the axes for mini-gamepad mode for JoyCons
                 if (item->product_id == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_LEFT) {
@@ -443,15 +444,24 @@ void Android_OnJoySensor(int device_id, int sensor_type, Uint64 sensor_timestamp
 
 void Android_OnJoyPowerInfo(int device_id, int state, int percent)
 {
-    SDL_AssertJoysticksLocked();
-    SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
-    if (joystick) {
-        SDL_SendJoystickPowerInfo(joystick, (SDL_PowerState)state, percent);
+    SDL_LockJoysticks();
+    SDL_joylist_item *item = GetJoylistItemByDeviceId(device_id);
+    if (item) {
+        if (state == SDL_POWERSTATE_NO_BATTERY && !item->is_usb) {
+            // This is a Bluetooth controller that we can't read
+            state = SDL_POWERSTATE_UNKNOWN;
+        }
+        item->battery_state = (SDL_PowerState)state;
+
+        if (item->joystick) {
+            SDL_SendJoystickPowerInfo(item->joystick, item->battery_state, percent);
+        }
     }
+    SDL_UnlockJoysticks();
 }
 
 void Android_AddJoystick(int device_id, const char *name, const char *desc, int vendor_id, int product_id, int button_mask, int naxes, int axis_mask, int nhats,
-    bool can_rumble, bool has_rgb_led, bool has_accelerometer, bool has_gyroscope, bool is_usb, bool has_battery)
+    bool can_rumble, bool has_rgb_led, bool has_accelerometer, bool has_gyroscope, bool is_usb)
 {
     SDL_joylist_item *item;
     Uint16 bus;
@@ -478,10 +488,9 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
         }
     }
 
-    item = GetJoylistItemByDeviceId(device_id);
-    if (item) {
-        // We already know about this device, so just update the capabilities
-        item->has_battery = has_battery;
+    if (GetJoylistItemByDeviceId(device_id)) {
+        // We already know about this device
+        // FIXME: Should we update device capabilities?
         goto done;
     }
 
@@ -519,6 +528,7 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
     }
 
     SDL_zerop(item);
+    item->is_usb = is_usb;
     item->guid = guid;
     item->device_id = device_id;
     item->vendor_id = vendor_id;
@@ -544,7 +554,6 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
     item->has_rgb_led = has_rgb_led;
     item->has_accelerometer = has_accelerometer;
     item->has_gyroscope = has_gyroscope;
-    item->has_battery = has_battery;
 
     // This field is only used for JoyCons
     item->joycon_horizontal = !SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, false); // FIXME: Should we have a separate hint for non-HIDAPI JoyCon handling?
@@ -702,7 +711,7 @@ static bool ANDROID_JoystickOpen(SDL_Joystick *joystick, SDL_JoystickDevice *dev
     joystick->nhats = item->nhats;
     joystick->nbuttons = item->nbuttons;
     joystick->naxes = item->naxes;
-    
+
     item->power_resend = 0; // Request battery state update after opening
 
     if (item->can_rumble) {
@@ -773,12 +782,16 @@ static void ANDROID_JoystickUpdate(SDL_Joystick *joystick)
 {
     SDL_AssertJoysticksLocked();
     SDL_joylist_item *item = (SDL_joylist_item *)joystick->hwdata;
-    if (item && item->has_battery) {
-        Uint64 now = SDL_GetTicks();
-        if (now >= item->power_resend) {
-            Android_JNI_JoystickSendPowerInfo(item->device_id);
-            item->power_resend = now + ANDROID_JOYSTICK_POWER_RESEND_MS;
-            // No need to check if item->power_resend is 0, because we always need to resend if there's a battery
+    if (item) {
+        if (item->battery_state != SDL_POWERSTATE_UNKNOWN &&
+            item->battery_state != SDL_POWERSTATE_NO_BATTERY) {
+            Uint64 now = SDL_GetTicks();
+            if (now >= item->power_resend) {
+                Android_JNI_JoystickSendPowerInfo(item->device_id);
+                item->power_resend = now + ANDROID_JOYSTICK_POWER_RESEND_MS;
+            }
+        } else if (joystick->battery_state != item->battery_state) {
+            SDL_SendJoystickPowerInfo(joystick, item->battery_state, -1);
         }
     }
 }
