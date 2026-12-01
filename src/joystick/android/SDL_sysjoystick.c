@@ -72,6 +72,7 @@ typedef struct SDL_joylist_item
     bool has_rgb_led;
     bool has_accelerometer;
     bool has_gyroscope;
+    bool joycon_horizontal;
     bool removed;
 
     struct SDL_joylist_item *next;
@@ -406,6 +407,17 @@ void Android_OnJoySensor(int device_id, int sensor_type, Uint64 sensor_timestamp
             data[0] = -y;
             data[1] = z;
             data[2] = -x;
+            
+            if (item->joycon_horizontal) {
+                // Swap the axes for mini-gamepad mode for JoyCons
+                if (item->product_id == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_LEFT) {
+                    data[0] = -x;
+                    data[2] = y;
+                } else if (item->product_id == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_RIGHT) {
+                    data[0] = x;
+                    data[2] = -y;
+                }
+            }
 
             if (sensor == SDL_SENSOR_GYRO) {
                 // The values are experimentally 3x what they should be
@@ -517,6 +529,10 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
     item->has_rgb_led = has_rgb_led;
     item->has_accelerometer = has_accelerometer;
     item->has_gyroscope = has_gyroscope;
+
+    // This field is only used for JoyCons
+    item->joycon_horizontal = !SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, false); // FIXME: Should we have a separate hint for non-HIDAPI JoyCon handling?
+
     item->instance_id = SDL_GetNextObjectID();
     if (!SDL_joylist_tail) {
         SDL_joylist = SDL_joylist_tail = item;
