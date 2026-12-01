@@ -806,6 +806,22 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
     return [NSCursor invisibleCursor];
 }
 
+void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
+{
+    NSWindow *nswindow = data.nswindow;
+    NSRect rect = [nswindow contentRectForFrameRect:[nswindow frame]];
+    ConvertNSRect(&rect);
+
+    int x = (int)rect.origin.x;
+    int y = (int)rect.origin.y;
+
+    ScheduleContextUpdates(data);
+
+    // Get the parent-relative coordinates for child windows.
+    SDL_GlobalToRelativeForWindow(data.window, x, y, &x, &y);
+    SDL_SendWindowEvent(data.window, SDL_EVENT_WINDOW_MOVED, x, y);
+}
+
 @implementation SDL3Cocoa_WindowListener
 
 - (void)listen:(SDL_CocoaWindowData *)data
@@ -1224,25 +1240,12 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
 
 - (void)windowDidMove:(NSNotification *)aNotification
 {
-    int x, y;
-    SDL_Window *window = _data.window;
-    NSWindow *nswindow = _data.nswindow;
-    NSRect rect = [nswindow contentRectForFrameRect:[nswindow frame]];
-    ConvertNSRect(&rect);
-
     if (inFullscreenTransition || b_inModeTransition) {
         // We'll take care of this at the end of the transition
         return;
     }
 
-    x = (int)rect.origin.x;
-    y = (int)rect.origin.y;
-
-    ScheduleContextUpdates(_data);
-
-    // Get the parent-relative coordinates for child windows.
-    SDL_GlobalToRelativeForWindow(window, x, y, &x, &y);
-    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, x, y);
+    Cocoa_UpdateWindowPosition(_data);
 }
 
 - (NSSize)windowWillResize:(NSWindow *)sender toSize:(NSSize)frameSize
