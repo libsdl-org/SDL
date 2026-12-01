@@ -25,7 +25,6 @@
 #include "../SDL_sysjoystick.h"
 #include "SDL_hidapijoystick_c.h"
 #include "SDL_hidapi_rumble.h"
-#include "../SDL_joystick_c.h"
 
 #ifdef SDL_JOYSTICK_HIDAPI_STEAM_HORI
 
