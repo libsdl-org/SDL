@@ -1368,6 +1368,19 @@ typedef enum SDL_GPUSamplerAddressMode
 } SDL_GPUSamplerAddressMode;
 
 /**
+ * Specifies the kind of occlusion query to perform.
+ *
+ * \since This enum is available since SDL 3.6.0.
+ *
+ * \sa SDL_BeginOcclusionQuery
+ */
+typedef enum SDL_GPUOcclusionQueryType
+{
+    SDL_GPU_OCCLUSION_QUERY_BINARY,
+    SDL_GPU_OCCLUSION_QUERY_PRECISE
+} SDL_GPUOcclusionQueryType;
+
+/**
  * Specifies the timing that will be used to present swapchain textures to the
  * OS.
  *
@@ -2333,7 +2346,7 @@ typedef struct SDL_GPUBeginRenderPassInfo
     Uint32 num_readwrite_fragment_storage_texture_bindings;                                    /**< The number of read-write texture bindings in the readwrite_fragment_storage_texture_bindings. */
     const SDL_GPUStorageBufferReadWriteBinding *readwrite_fragment_storage_buffer_bindings;    /**< An array of read-write buffer bindings for use in the fragment shader. May be NULL. */
     Uint32 num_readwrite_fragment_storage_buffer_bindings;                                     /**< The number of read-write buffer bindings in the readwrite_fragment_storage_buffer_bindings array. */
-    const SDL_GPUBuffer *occlusion_buffer;                                                     /**< A buffer where occlusion query results can be written. May be NULL. */
+    SDL_GPUBuffer *occlusion_buffer;                                                           /**< A buffer where occlusion query results can be written. May be NULL. */
 } SDL_GPUBeginRenderPassInfo;
 
 /* Functions */
@@ -4524,6 +4537,38 @@ extern SDL_DECLSPEC void SDLCALL SDL_DrawGPUIndexedPrimitivesIndirect(
     SDL_GPUBuffer *buffer,
     Uint32 offset,
     Uint32 draw_count);
+
+/**
+ * Begins an occlusion query during a render pass.
+ *
+ * \param render_pass a render pass handle.
+ * \param type the type of occlusion query to perform.
+ * \param offset a location in bytes relative to the start of the render pass's occlusion buffer.
+ *               The result will be stored at this location. Must be a multiple of 8.
+ *
+ * \since This function is available since SDL 3.6.0.
+ *
+ * \sa SDL_EndOcclusionQuery
+ */
+extern SDL_DECLSPEC void SDLCALL SDL_BeginOcclusionQuery(
+    SDL_GPURenderPass *render_pass,
+    SDL_GPUOcclusionQueryType type,
+    Uint32 offset);
+
+/**
+ * Ends an occlusion query.
+ *
+ * \param render_pass a render pass handle.
+ * \param offset a location in bytes relative to the start of the render pass's occlusion buffer.
+ *               This offset must have been previously provided to SDL_BeginOcclusionQuery.
+ *
+ * \since This function is available since SDL 3.6.0.
+ *
+ * \sa SDL_BeginOcclusionQuery
+ */
+extern SDL_DECLSPEC void SDLCALL SDL_EndOcclusionQuery(
+    SDL_GPURenderPass *render_pass,
+    Uint32 offset);
 
 /**
  * Ends the given render pass.

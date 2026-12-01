@@ -72,6 +72,7 @@ typedef struct VulkanExtensions
 #define LARGE_ALLOCATION_INCREMENT    67108864 // 64  MiB
 #define MAX_UBO_SECTION_SIZE          4096     // 4   KiB
 #define DESCRIPTOR_POOL_SIZE          128
+#define OCCLUSION_QUERY_POOL_SIZE     128
 #define WINDOW_PROPERTY_DATA          "SDL.internal.gpu.vulkan.data"
 
 #define IDENTITY_SWIZZLE               \
@@ -941,6 +942,12 @@ typedef struct FramebufferHashTableKey
 
 // Command structures
 
+typedef struct VulkanOcclusionQuery
+{
+    Uint32 index;  // in terms of query pool
+    Uint32 offset; // in bytes
+} VulkanOcclusionQuery;
+
 typedef struct VulkanFencePool
 {
     SDL_Mutex *lock;
@@ -1109,6 +1116,11 @@ typedef struct VulkanCommandBuffer
 
     bool swapchainRequested;
     bool isDefrag; // Whether this CB was created for defragging
+
+    VkQueryPool occlusionQueryPool;
+    SDL_GPUBuffer *occlusionBuffer; // optionally set by BeginRenderPass
+    VulkanOcclusionQuery occlusionQueries[OCCLUSION_QUERY_POOL_SIZE * 8];
+    Uint32 occlusionQueryCount;
 } VulkanCommandBuffer;
 
 struct VulkanCommandPool
@@ -8071,7 +8083,7 @@ static void VULKAN_BeginRenderPass(
     Uint32 numReadWriteFragmentStorageTextureBindings = beginRenderPassInfo->num_readwrite_fragment_storage_texture_bindings;
     const SDL_GPUStorageBufferReadWriteBinding *readWriteFragmentStorageBufferBindings = beginRenderPassInfo->readwrite_fragment_storage_buffer_bindings;
     Uint32 numReadWriteFragmentStorageBufferBindings = beginRenderPassInfo->num_readwrite_fragment_storage_buffer_bindings;
-    const SDL_GPUBuffer *occlusionBuffer = beginRenderPassInfo->occlusion_buffer;
+    SDL_GPUBuffer *occlusionBuffer = beginRenderPassInfo->occlusion_buffer;
 
     Uint32 w, h;
     VkClearValue *clearValues;
@@ -8300,7 +8312,7 @@ static void VULKAN_BeginRenderPass(
     }
     vulkanCommandBuffer->readWriteFragmentStorageBufferCount = numReadWriteFragmentStorageBufferBindings;
 
-    // TODO: occlusion buffer setup
+    vulkanCommandBuffer->occlusionBuffer = occlusionBuffer;
 
     VkRenderPassBeginInfo renderPassBeginInfo;
     renderPassBeginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -8481,6 +8493,40 @@ static void VULKAN_EndRenderPass(
     renderer->vkCmdEndRenderPass(
         vulkanCommandBuffer->commandBuffer);
 
+    // Copy occlusion query results
+
+    if (vulkanCommandBuffer->occlusionBuffer != NULL) {
+        VulkanBuffer *occlusionBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            (VulkanBufferContainer*)vulkanCommandBuffer->occlusionBuffer,
+            false,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+        for (i = 0; i < vulkanCommandBuffer->occlusionQueryCount; i += 1) {
+            renderer->vkCmdCopyQueryPoolResults(
+                vulkanCommandBuffer->commandBuffer,
+                vulkanCommandBuffer->occlusionQueryPool,
+                vulkanCommandBuffer->occlusionQueries[i].index,
+                1,
+                occlusionBuffer->buffer,
+                vulkanCommandBuffer->occlusionQueries[i].offset,
+                8,
+                VK_QUERY_RESULT_64_BIT);
+        }
+
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
+            occlusionBuffer);
+
+        vulkanCommandBuffer->occlusionBuffer = NULL;
+        vulkanCommandBuffer->occlusionQueryCount = 0;
+    }
+
+    // Memory barriers
+
     for (i = 0; i < vulkanCommandBuffer->colorAttachmentSubresourceCount; i += 1) {
         VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
             renderer,
@@ -8544,6 +8590,8 @@ static void VULKAN_EndRenderPass(
     }
     vulkanCommandBuffer->readWriteFragmentStorageBufferCount = 0;
 
+    // Reset bind state
+
     vulkanCommandBuffer->currentGraphicsPipeline = NULL;
 
     vulkanCommandBuffer->vertexResourceDescriptorSet = VK_NULL_HANDLE;
@@ -8551,7 +8599,6 @@ static void VULKAN_EndRenderPass(
     vulkanCommandBuffer->fragmentResourceDescriptorSet = VK_NULL_HANDLE;
     vulkanCommandBuffer->fragmentUniformDescriptorSet = VK_NULL_HANDLE;
 
-    // Reset bind state
     SDL_zeroa(vulkanCommandBuffer->colorAttachmentSubresources);
     SDL_zeroa(vulkanCommandBuffer->resolveAttachmentSubresources);
     vulkanCommandBuffer->depthStencilAttachmentSubresource = NULL;
@@ -9730,7 +9777,27 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
     VkCommandBufferAllocateInfo allocateInfo;
     VkResult vulkanResult;
     VkCommandBuffer commandBufferHandle;
+    VkQueryPool occlusionQueryPool;
     VulkanCommandBuffer *commandBuffer;
+
+    VkQueryPoolCreateInfo vkQueryPoolCreateInfo;
+    vkQueryPoolCreateInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+    vkQueryPoolCreateInfo.pNext = NULL;
+    vkQueryPoolCreateInfo.flags = 0;
+    vkQueryPoolCreateInfo.pipelineStatistics = 0;
+    vkQueryPoolCreateInfo.queryCount = OCCLUSION_QUERY_POOL_SIZE;
+    vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_OCCLUSION;
+
+    VkResult result = renderer->vkCreateQueryPool(
+        renderer->logicalDevice,
+        &vkQueryPoolCreateInfo,
+        NULL,
+        &occlusionQueryPool);
+
+    if (result != VK_SUCCESS) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create query pool when allocating command buffer!");
+        return false;
+    }
 
     vulkanCommandPool->inactiveCommandBufferCapacity += 1;
 
@@ -9848,6 +9915,8 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
         commandBuffer->usedUniformBufferCapacity * sizeof(VulkanUniformBuffer *));
 
     commandBuffer->swapchainRequested = false;
+
+    commandBuffer->occlusionQueryPool = occlusionQueryPool;
 
     // Pool it!
 
