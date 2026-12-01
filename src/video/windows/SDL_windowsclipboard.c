@@ -342,6 +342,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         } else if (IsClipboardFormatAvailable(CF_TEXT)) {
             if (WIN_OpenClipboard(_this)) {
@@ -361,6 +363,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         }
         if (!text) {
@@ -379,6 +383,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         } else if (IsClipboardFormatAvailable(CF_DIB)) {
             if (WIN_OpenClipboard(_this)) {
@@ -389,6 +395,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         }
 
@@ -413,6 +421,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         }
 
