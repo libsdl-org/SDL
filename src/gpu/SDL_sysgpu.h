@@ -790,10 +790,15 @@ struct SDL_GPUDevice
     // Render Pass
 
     void (*BeginRenderPass)(
-        SDL_GPUCommandBuffer *commandBuffer,
-        const SDL_GPUColorTargetInfo *colorTargetInfos,
-        Uint32 numColorTargets,
-        const SDL_GPUDepthStencilTargetInfo *depthStencilTargetInfo);
+        SDL_GPUCommandBuffer *command_buffer,
+        const SDL_GPUColorTargetInfo *color_target_infos,
+        Uint32 num_color_targets,
+        const SDL_GPUDepthStencilTargetInfo2 *depth_stencil_target_info,
+        const SDL_GPUStorageTextureReadWriteBinding *storage_texture_bindings,
+        Uint32 num_storage_texture_bindings,
+        const SDL_GPUStorageBufferReadWriteBinding *storage_buffer_bindings,
+        Uint32 num_storage_buffer_bindings,
+        const SDL_GPUBuffer *occlusion_buffer);
 
     void (*BindGraphicsPipeline)(
         SDL_GPUCommandBuffer *commandBuffer,

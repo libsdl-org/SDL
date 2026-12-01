@@ -205,7 +205,7 @@
 #define COPYPASS_DEVICE \
     ((CommandBufferCommonHeader *)COPYPASS_COMMAND_BUFFER)->device
 
-static bool TextureFormatIsComputeWritable[] = {
+static bool TextureFormatIsStorageWritable[] = {
     false, // INVALID
     false, // A8_UNORM
     true,  // R8_UNORM
@@ -952,9 +952,11 @@ bool SDL_GPUTextureSupportsFormat(
         CHECK_TEXTUREFORMAT_ENUM_INVALID(format, false);
     }
 
-    if ((usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) ||
+    if ((usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE) ||
+        (usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE) ||
+        (usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) ||
         (usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE)) {
-        if (!TextureFormatIsComputeWritable[format]) {
+        if (!TextureFormatIsStorageWritable[format]) {
             return false;
         }
     }
@@ -1293,8 +1295,11 @@ SDL_GPUTexture *SDL_CreateGPUTexture(
             failed = true;
         }
         if (createinfo->sample_count > SDL_GPU_SAMPLECOUNT_1 &&
-            (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE)) {
-            SDL_assert_release(!"For multisample textures: usage cannot contain COMPUTE_STORAGE_WRITE flag");
+            ((createinfo->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE) ||
+             (createinfo->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE) ||
+             (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) ||
+             (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE))) {
+            SDL_assert_release(!"For multisample textures: usage cannot contain any write flag");
             failed = true;
         }
         if (IsDepthFormat(createinfo->format) && (createinfo->usage & ~(SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER))) {
@@ -1822,6 +1827,29 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
     Uint32 num_color_targets,
     const SDL_GPUDepthStencilTargetInfo *depth_stencil_target_info)
 {
+    return SDL_BeginGPURenderPass2(
+        command_buffer,
+        color_target_infos,
+        num_color_targets,
+        depth_stencil_target_info,
+        NULL,
+        0,
+        NULL,
+        0,
+        NULL);
+}
+
+SDL_GPURenderPass *SDL_BeginGPURenderPass2(
+    SDL_GPUCommandBuffer *command_buffer,
+    const SDL_GPUColorTargetInfo *color_target_infos,
+    Uint32 num_color_targets,
+    const SDL_GPUDepthStencilTargetInfo2 *depth_stencil_target_info,
+    const SDL_GPUStorageTextureReadWriteBinding *storage_texture_bindings,
+    Uint32 num_storage_texture_bindings,
+    const SDL_GPUStorageBufferReadWriteBinding *storage_buffer_bindings,
+    Uint32 num_storage_buffer_bindings,
+    const SDL_GPUBuffer *occlusion_buffer)
+{
     CommandBufferCommonHeader *commandBufferHeader;
 
     CHECK_PARAM(command_buffer == NULL) {
@@ -1835,6 +1863,16 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
 
     CHECK_PARAM(num_color_targets > MAX_COLOR_TARGET_BINDINGS) {
         SDL_SetError("num_color_targets exceeds MAX_COLOR_TARGET_BINDINGS");
+        return NULL;
+    }
+
+    CHECK_PARAM(num_storage_texture_bindings > MAX_STORAGE_TEXTURES_PER_STAGE) {
+        SDL_SetError("num_storage_texture_bindings exceeds MAX_STORAGE_TEXTURES_PER_STAGE");
+        return NULL;
+    }
+
+    CHECK_PARAM(num_storage_buffer_bindings > MAX_STORAGE_BUFFERS_PER_STAGE) {
+        SDL_SetError("num_storage_buffer_bindings exceeds MAX_STORAGE_BUFFERS_PER_STAGE");
         return NULL;
     }
 
@@ -1918,11 +1956,18 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
         }
     }
 
+    // TODO: validate that storage bindings contain write flags
+
     COMMAND_BUFFER_DEVICE->BeginRenderPass(
         command_buffer,
         color_target_infos,
         num_color_targets,
-        depth_stencil_target_info);
+        depth_stencil_target_info,
+        storage_texture_bindings,
+        num_storage_texture_bindings,
+        storage_buffer_bindings,
+        num_storage_buffer_bindings,
+        occlusion_buffer);
 
     commandBufferHeader = (CommandBufferCommonHeader *)command_buffer;
 
