@@ -41,6 +41,17 @@ static SDL_Window *FindSDLWindowForNSWindow(NSWindow *win)
     return sdlwindow;
 }
 
+static void RecalculateWindowPositions(SDL_Window *window)
+{
+    SDL_CocoaWindowData *_data = (__bridge SDL_CocoaWindowData *)window->internal;
+	Cocoa_UpdateWindowPosition(_data);
+
+    // Update child window positions in descending order.
+    for (SDL_Window *c = window->first_child; c; c = c->next_sibling) {
+        RecalculateWindowPositions(c);
+    }
+}
+
 @interface SDL3Application : NSApplication
 
 - (void)terminate:(id)sender;
@@ -293,6 +304,14 @@ static void Cocoa_DispatchEvent(NSEvent *theEvent)
     SDL_VideoDevice *device = SDL_GetVideoDevice();
     if (device) {
         Cocoa_UpdateDisplays(device);
+
+		// Recalculate the window positions relative to the new screen geometry.
+		for (SDL_Window *w = device->windows; w; w = w->next) {
+		    // Topmost parents only; children will be updated in descending order.
+		    if (!w->parent) {
+		        RecalculateWindowPositions(w);
+		    }
+		}
     }
 }
 
