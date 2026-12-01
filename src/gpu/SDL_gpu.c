@@ -1007,13 +1007,13 @@ SDL_GPUComputePipeline *SDL_CreateGPUComputePipeline(
             SDL_assert_release(!"Incompatible shader format for GPU backend");
             return NULL;
         }
-        if (createinfo->num_readwrite_storage_textures > MAX_COMPUTE_WRITE_TEXTURES) {
-            SDL_COMPILE_TIME_ASSERT(compute_write_textures, MAX_COMPUTE_WRITE_TEXTURES == 8);
+        if (createinfo->num_readwrite_storage_textures > MAX_STORAGE_WRITE_TEXTURES) {
+            SDL_COMPILE_TIME_ASSERT(compute_write_textures, MAX_STORAGE_WRITE_TEXTURES == 8);
             SDL_assert_release(!"Compute pipeline write-only texture count cannot be higher than 8!");
             return NULL;
         }
-        if (createinfo->num_readwrite_storage_buffers > MAX_COMPUTE_WRITE_BUFFERS) {
-            SDL_COMPILE_TIME_ASSERT(compute_write_buffers, MAX_COMPUTE_WRITE_BUFFERS == 8);
+        if (createinfo->num_readwrite_storage_buffers > MAX_STORAGE_WRITE_BUFFERS) {
+            SDL_COMPILE_TIME_ASSERT(compute_write_buffers, MAX_STORAGE_WRITE_BUFFERS == 8);
             SDL_assert_release(!"Compute pipeline write-only buffer count cannot be higher than 8!");
             return NULL;
         }
@@ -1214,6 +1214,29 @@ SDL_GPUShader *SDL_CreateGPUShader(
     SDL_GPUDevice *device,
     const SDL_GPUShaderCreateInfo *createinfo)
 {
+    return SDL_CreateGPUShader2(
+        device,
+        &(SDL_GPUShaderCreateInfo2){
+            .code_size = createinfo->code_size,
+            .code = createinfo->code,
+            .entrypoint = createinfo->entrypoint,
+            .format = createinfo->format,
+            .stage = createinfo->stage,
+            .num_samplers = createinfo->num_samplers,
+            .num_readonly_storage_textures = createinfo->num_storage_textures,
+            .num_readonly_storage_buffers = createinfo->num_storage_buffers,
+            .num_readwrite_storage_textures = 0,
+            .num_readwrite_storage_buffers = 0,
+            .num_uniform_buffers = createinfo->num_uniform_buffers,
+            .debug_name = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_SHADER_CREATE_NAME_STRING, NULL),
+            .props = createinfo->props
+        });
+}
+
+SDL_GPUShader *SDL_CreateGPUShader2(
+    SDL_GPUDevice *device,
+    const SDL_GPUShaderCreateInfo2 *createinfo)
+{
     CHECK_DEVICE_MAGIC(device, NULL);
 
     CHECK_PARAM(createinfo == NULL) {
@@ -1235,14 +1258,24 @@ SDL_GPUShader *SDL_CreateGPUShader(
             SDL_assert_release(!"Shader sampler count cannot be higher than 16!");
             return NULL;
         }
-        if (createinfo->num_storage_textures > MAX_STORAGE_TEXTURES_PER_STAGE) {
-            SDL_COMPILE_TIME_ASSERT(shader_storage_textures, MAX_STORAGE_TEXTURES_PER_STAGE == 8);
-            SDL_assert_release(!"Shader storage texture count cannot be higher than 8!");
+        if (createinfo->num_readonly_storage_textures > MAX_STORAGE_TEXTURES_PER_STAGE) {
+            SDL_COMPILE_TIME_ASSERT(shader_readonly_storage_textures, MAX_STORAGE_TEXTURES_PER_STAGE == 8);
+            SDL_assert_release(!"Shader readonly storage texture count cannot be higher than 8!");
             return NULL;
         }
-        if (createinfo->num_storage_buffers > MAX_STORAGE_BUFFERS_PER_STAGE) {
-            SDL_COMPILE_TIME_ASSERT(shader_storage_buffers, MAX_STORAGE_BUFFERS_PER_STAGE == 8);
-            SDL_assert_release(!"Shader storage buffer count cannot be higher than 8!");
+        if (createinfo->num_readonly_storage_buffers > MAX_STORAGE_BUFFERS_PER_STAGE) {
+            SDL_COMPILE_TIME_ASSERT(shader_readonly_storage_buffers, MAX_STORAGE_BUFFERS_PER_STAGE == 8);
+            SDL_assert_release(!"Shader readonly storage buffer count cannot be higher than 8!");
+            return NULL;
+        }
+        if (createinfo->num_readwrite_storage_textures > MAX_STORAGE_WRITE_TEXTURES) {
+            SDL_COMPILE_TIME_ASSERT(shader_readwrite_storage_textures, MAX_STORAGE_WRITE_TEXTURES == 8);
+            SDL_assert_release(!"Shader read-write storage texture count cannot be higher than 8!")   ;
+            return NULL;
+        }
+        if (createinfo->num_readwrite_storage_buffers > MAX_STORAGE_WRITE_BUFFERS) {
+            SDL_COMPILE_TIME_ASSERT(shader_readwrite_storage_buffers, MAX_STORAGE_WRITE_BUFFERS == 8);
+            SDL_assert_release(!"Shader read-write storage buffer count cannot be higher than 8!");
             return NULL;
         }
         if (createinfo->num_uniform_buffers > MAX_UNIFORM_BUFFERS_PER_STAGE) {
@@ -1829,26 +1862,27 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
 {
     return SDL_BeginGPURenderPass2(
         command_buffer,
-        color_target_infos,
-        num_color_targets,
-        depth_stencil_target_info,
-        NULL,
-        0,
-        NULL,
-        0,
-        NULL);
+        &(SDL_GPUBeginRenderPassInfo){
+            .color_target_infos = color_target_infos,
+            .num_color_targets = num_color_targets,
+            .depth_stencil_target_info = &(SDL_GPUDepthStencilTargetInfo2){
+                .texture = depth_stencil_target_info->texture,
+                .clear_depth = depth_stencil_target_info->clear_depth,
+                .load_op = depth_stencil_target_info->load_op,
+                .store_op = depth_stencil_target_info->store_op,
+                .stencil_load_op = depth_stencil_target_info->stencil_load_op,
+                .stencil_store_op = depth_stencil_target_info->stencil_store_op,
+                .cycle = depth_stencil_target_info->cycle,
+                .clear_stencil = depth_stencil_target_info->clear_stencil,
+                .mip_level = depth_stencil_target_info->mip_level,
+                .layer = depth_stencil_target_info->layer
+            }
+        });
 }
 
 SDL_GPURenderPass *SDL_BeginGPURenderPass2(
     SDL_GPUCommandBuffer *command_buffer,
-    const SDL_GPUColorTargetInfo *color_target_infos,
-    Uint32 num_color_targets,
-    const SDL_GPUDepthStencilTargetInfo2 *depth_stencil_target_info,
-    const SDL_GPUStorageTextureReadWriteBinding *storage_texture_bindings,
-    Uint32 num_storage_texture_bindings,
-    const SDL_GPUStorageBufferReadWriteBinding *storage_buffer_bindings,
-    Uint32 num_storage_buffer_bindings,
-    const SDL_GPUBuffer *occlusion_buffer)
+    const SDL_GPUBeginRenderPassInfo *begin_render_pass_info)
 {
     CommandBufferCommonHeader *commandBufferHeader;
 
@@ -1856,23 +1890,38 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
         SDL_InvalidParamError("command_buffer");
         return NULL;
     }
-    CHECK_PARAM(color_target_infos == NULL && num_color_targets > 0) {
-        SDL_InvalidParamError("color_target_infos");
+    CHECK_PARAM(begin_render_pass_info == NULL) {
+        SDL_InvalidParamError("command_buffer");
         return NULL;
     }
 
-    CHECK_PARAM(num_color_targets > MAX_COLOR_TARGET_BINDINGS) {
-        SDL_SetError("num_color_targets exceeds MAX_COLOR_TARGET_BINDINGS");
+    if (begin_render_pass_info->color_target_infos == NULL && begin_render_pass_info->num_color_targets > 0) {
+        SDL_assert_release(!"num_color_targets exceeds MAX_COLOR_TARGET_BINDINGS");
         return NULL;
     }
 
-    CHECK_PARAM(num_storage_texture_bindings > MAX_STORAGE_TEXTURES_PER_STAGE) {
-        SDL_SetError("num_storage_texture_bindings exceeds MAX_STORAGE_TEXTURES_PER_STAGE");
+    if (begin_render_pass_info->num_color_targets > MAX_COLOR_TARGET_BINDINGS) {
+        SDL_assert_release(!"num_color_targets exceeds MAX_COLOR_TARGET_BINDINGS");
         return NULL;
     }
 
-    CHECK_PARAM(num_storage_buffer_bindings > MAX_STORAGE_BUFFERS_PER_STAGE) {
-        SDL_SetError("num_storage_buffer_bindings exceeds MAX_STORAGE_BUFFERS_PER_STAGE");
+    if (begin_render_pass_info->num_readwrite_vertex_storage_texture_bindings > MAX_STORAGE_WRITE_TEXTURES) {
+        SDL_assert_release(!"num_readwrite_vertex_storage_texture_bindings exceeds MAX_STORAGE_WRITE_TEXTURES");
+        return NULL;
+    }
+
+    if (begin_render_pass_info->num_readwrite_vertex_storage_buffer_bindings > MAX_STORAGE_WRITE_BUFFERS) {
+        SDL_assert_release(!"num_readwrite_vertex_storage_buffer_bindings exceeds MAX_STORAGE_WRITE_BUFFERS");
+        return NULL;
+    }
+
+    if (begin_render_pass_info->num_readwrite_fragment_storage_texture_bindings > MAX_STORAGE_WRITE_TEXTURES) {
+        SDL_assert_release(!"num_readwrite_fragment_storage_texture_bindings exceeds MAX_STORAGE_WRITE_TEXTURES");
+        return NULL;
+    }
+
+    if (begin_render_pass_info->num_readwrite_fragment_storage_buffer_bindings > MAX_STORAGE_WRITE_BUFFERS) {
+        SDL_assert_release(!"num_readwrite_fragment_storage_buffer_bindings exceeds MAX_STORAGE_WRITE_BUFFERS");
         return NULL;
     }
 
@@ -1880,20 +1929,20 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
         CHECK_COMMAND_BUFFER_RETURN_NULL
         CHECK_ANY_PASS_IN_PROGRESS("Cannot begin render pass during another pass!", NULL);
 
-        for (Uint32 i = 0; i < num_color_targets; i += 1) {
-            TextureCommonHeader *textureHeader = (TextureCommonHeader *)color_target_infos[i].texture;
+        for (Uint32 i = 0; i < begin_render_pass_info->num_color_targets; i += 1) {
+            TextureCommonHeader *textureHeader = (TextureCommonHeader *)begin_render_pass_info->color_target_infos[i].texture;
 
-            if (color_target_infos[i].cycle && color_target_infos[i].load_op == SDL_GPU_LOADOP_LOAD) {
+            if (begin_render_pass_info->color_target_infos[i].cycle && begin_render_pass_info->color_target_infos[i].load_op == SDL_GPU_LOADOP_LOAD) {
                 SDL_assert_release(!"Cannot cycle color target when load op is LOAD!");
                 return NULL;
             }
 
-            if (color_target_infos[i].store_op == SDL_GPU_STOREOP_RESOLVE || color_target_infos[i].store_op == SDL_GPU_STOREOP_RESOLVE_AND_STORE) {
-                if (color_target_infos[i].resolve_texture == NULL) {
+            if (begin_render_pass_info->color_target_infos[i].store_op == SDL_GPU_STOREOP_RESOLVE || begin_render_pass_info->color_target_infos[i].store_op == SDL_GPU_STOREOP_RESOLVE_AND_STORE) {
+                if (begin_render_pass_info->color_target_infos[i].resolve_texture == NULL) {
                     SDL_assert_release(!"Store op is RESOLVE or RESOLVE_AND_STORE but resolve_texture is NULL!");
                     return NULL;
                 } else {
-                    TextureCommonHeader *resolveTextureHeader = (TextureCommonHeader *)color_target_infos[i].resolve_texture;
+                    TextureCommonHeader *resolveTextureHeader = (TextureCommonHeader *)begin_render_pass_info->color_target_infos[i].resolve_texture;
                     if (textureHeader->info.sample_count == SDL_GPU_SAMPLECOUNT_1) {
                         SDL_assert_release(!"Store op is RESOLVE or RESOLVE_AND_STORE but texture is not multisample!");
                         return NULL;
@@ -1917,19 +1966,19 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
                 }
             }
 
-            if (color_target_infos[i].layer_or_depth_plane >= textureHeader->info.layer_count_or_depth) {
+            if (begin_render_pass_info->color_target_infos[i].layer_or_depth_plane >= textureHeader->info.layer_count_or_depth) {
                 SDL_assert_release(!"Color target layer index must be less than the texture's layer count!");
                 return NULL;
             }
 
-            if (color_target_infos[i].mip_level >= textureHeader->info.num_levels) {
+            if (begin_render_pass_info->color_target_infos[i].mip_level >= textureHeader->info.num_levels) {
                 SDL_assert_release(!"Color target mip level must be less than the texture's level count!");
                 return NULL;
             }
         }
 
-        if (depth_stencil_target_info != NULL) {
-            TextureCommonHeader *textureHeader = (TextureCommonHeader *)depth_stencil_target_info->texture;
+        if (begin_render_pass_info->depth_stencil_target_info != NULL) {
+            TextureCommonHeader *textureHeader = (TextureCommonHeader *)begin_render_pass_info->depth_stencil_target_info->texture;
 
             if (!(textureHeader->info.usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
                 SDL_assert_release(!"Depth target must have been created with the DEPTH_STENCIL_TARGET usage flag!");
@@ -1941,15 +1990,15 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
                 return NULL;
             }
 
-            if (depth_stencil_target_info->cycle && (depth_stencil_target_info->load_op == SDL_GPU_LOADOP_LOAD || depth_stencil_target_info->stencil_load_op == SDL_GPU_LOADOP_LOAD)) {
+            if (begin_render_pass_info->depth_stencil_target_info->cycle && (begin_render_pass_info->depth_stencil_target_info->load_op == SDL_GPU_LOADOP_LOAD || begin_render_pass_info->depth_stencil_target_info->stencil_load_op == SDL_GPU_LOADOP_LOAD)) {
                 SDL_assert_release(!"Cannot cycle depth target when load op or stencil load op is LOAD!");
                 return NULL;
             }
 
-            if (depth_stencil_target_info->store_op == SDL_GPU_STOREOP_RESOLVE ||
-                depth_stencil_target_info->stencil_store_op == SDL_GPU_STOREOP_RESOLVE ||
-                depth_stencil_target_info->store_op == SDL_GPU_STOREOP_RESOLVE_AND_STORE ||
-                depth_stencil_target_info->stencil_store_op == SDL_GPU_STOREOP_RESOLVE_AND_STORE) {
+            if (begin_render_pass_info->depth_stencil_target_info->store_op == SDL_GPU_STOREOP_RESOLVE ||
+                begin_render_pass_info->depth_stencil_target_info->stencil_store_op == SDL_GPU_STOREOP_RESOLVE ||
+                begin_render_pass_info->depth_stencil_target_info->store_op == SDL_GPU_STOREOP_RESOLVE_AND_STORE ||
+                begin_render_pass_info->depth_stencil_target_info->stencil_store_op == SDL_GPU_STOREOP_RESOLVE_AND_STORE) {
                 SDL_assert_release(!"RESOLVE store ops are not supported for depth-stencil targets!");
                 return NULL;
             }
@@ -1960,14 +2009,7 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
 
     COMMAND_BUFFER_DEVICE->BeginRenderPass(
         command_buffer,
-        color_target_infos,
-        num_color_targets,
-        depth_stencil_target_info,
-        storage_texture_bindings,
-        num_storage_texture_bindings,
-        storage_buffer_bindings,
-        num_storage_buffer_bindings,
-        occlusion_buffer);
+        begin_render_pass_info);
 
     commandBufferHeader = (CommandBufferCommonHeader *)command_buffer;
 
@@ -1976,18 +2018,18 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
         commandBufferHeader->render_pass.max_viewport_width = SDL_MAX_UINT32;
         commandBufferHeader->render_pass.max_viewport_height = SDL_MAX_UINT32;
 
-        for (Uint32 i = 0; i < num_color_targets; i += 1) {
-            commandBufferHeader->render_pass.color_targets[i] = color_target_infos[i].texture;
+        for (Uint32 i = 0; i < begin_render_pass_info->num_color_targets; i += 1) {
+            commandBufferHeader->render_pass.color_targets[i] = begin_render_pass_info->color_target_infos[i].texture;
 
-            TextureCommonHeader *textureHeader = (TextureCommonHeader *)color_target_infos[i].texture;
+            TextureCommonHeader *textureHeader = (TextureCommonHeader *)begin_render_pass_info->color_target_infos[i].texture;
             commandBufferHeader->render_pass.max_viewport_width = SDL_min(commandBufferHeader->render_pass.max_viewport_width, textureHeader->info.width);
             commandBufferHeader->render_pass.max_viewport_height = SDL_min(commandBufferHeader->render_pass.max_viewport_height, textureHeader->info.height);
         }
-        commandBufferHeader->render_pass.num_color_targets = num_color_targets;
-        if (depth_stencil_target_info != NULL) {
-            commandBufferHeader->render_pass.depth_stencil_target = depth_stencil_target_info->texture;
+        commandBufferHeader->render_pass.num_color_targets = begin_render_pass_info->num_color_targets;
+        if (begin_render_pass_info->depth_stencil_target_info != NULL) {
+            commandBufferHeader->render_pass.depth_stencil_target = begin_render_pass_info->depth_stencil_target_info->texture;
 
-            TextureCommonHeader *textureHeader = (TextureCommonHeader *)depth_stencil_target_info->texture;
+            TextureCommonHeader *textureHeader = (TextureCommonHeader *)begin_render_pass_info->depth_stencil_target_info->texture;
             commandBufferHeader->render_pass.max_viewport_width = SDL_min(commandBufferHeader->render_pass.max_viewport_width, textureHeader->info.width);
             commandBufferHeader->render_pass.max_viewport_height = SDL_min(commandBufferHeader->render_pass.max_viewport_height, textureHeader->info.height);
         } else {
@@ -2577,11 +2619,11 @@ SDL_GPUComputePass *SDL_BeginGPUComputePass(
         SDL_InvalidParamError("storage_buffer_bindings");
         return NULL;
     }
-    CHECK_PARAM(num_storage_texture_bindings > MAX_COMPUTE_WRITE_TEXTURES) {
+    CHECK_PARAM(num_storage_texture_bindings > MAX_STORAGE_WRITE_TEXTURES) {
         SDL_InvalidParamError("num_storage_texture_bindings");
         return NULL;
     }
-    CHECK_PARAM(num_storage_buffer_bindings > MAX_COMPUTE_WRITE_BUFFERS) {
+    CHECK_PARAM(num_storage_buffer_bindings > MAX_STORAGE_WRITE_BUFFERS) {
         SDL_InvalidParamError("num_storage_buffer_bindings");
         return NULL;
     }

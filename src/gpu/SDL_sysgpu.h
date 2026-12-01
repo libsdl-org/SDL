@@ -32,8 +32,8 @@
 #define MAX_STORAGE_TEXTURES_PER_STAGE 8
 #define MAX_STORAGE_BUFFERS_PER_STAGE  8
 #define MAX_UNIFORM_BUFFERS_PER_STAGE  4
-#define MAX_COMPUTE_WRITE_TEXTURES     8
-#define MAX_COMPUTE_WRITE_BUFFERS      8
+#define MAX_STORAGE_WRITE_TEXTURES     8
+#define MAX_STORAGE_WRITE_BUFFERS      8
 #define UNIFORM_BUFFER_SIZE            32768
 #define MAX_VERTEX_BUFFERS             16
 #define MAX_VERTEX_ATTRIBUTES          16
@@ -59,8 +59,8 @@ typedef struct ComputePass
     bool sampler_bound[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     bool read_only_storage_texture_bound[MAX_STORAGE_TEXTURES_PER_STAGE];
     bool read_only_storage_buffer_bound[MAX_STORAGE_BUFFERS_PER_STAGE];
-    bool read_write_storage_texture_bound[MAX_COMPUTE_WRITE_TEXTURES];
-    bool read_write_storage_buffer_bound[MAX_COMPUTE_WRITE_BUFFERS];
+    bool read_write_storage_texture_bound[MAX_STORAGE_WRITE_TEXTURES];
+    bool read_write_storage_buffer_bound[MAX_STORAGE_WRITE_BUFFERS];
 } ComputePass;
 
 typedef struct RenderPass
@@ -698,7 +698,7 @@ struct SDL_GPUDevice
 
     SDL_GPUShader *(*CreateShader)(
         SDL_GPURenderer *driverData,
-        const SDL_GPUShaderCreateInfo *createinfo);
+        const SDL_GPUShaderCreateInfo2 *createinfo);
 
     SDL_GPUTexture *(*CreateTexture)(
         SDL_GPURenderer *driverData,
@@ -791,14 +791,7 @@ struct SDL_GPUDevice
 
     void (*BeginRenderPass)(
         SDL_GPUCommandBuffer *command_buffer,
-        const SDL_GPUColorTargetInfo *color_target_infos,
-        Uint32 num_color_targets,
-        const SDL_GPUDepthStencilTargetInfo2 *depth_stencil_target_info,
-        const SDL_GPUStorageTextureReadWriteBinding *storage_texture_bindings,
-        Uint32 num_storage_texture_bindings,
-        const SDL_GPUStorageBufferReadWriteBinding *storage_buffer_bindings,
-        Uint32 num_storage_buffer_bindings,
-        const SDL_GPUBuffer *occlusion_buffer);
+        const SDL_GPUBeginRenderPassInfo *begin_render_pass_info);
 
     void (*BindGraphicsPipeline)(
         SDL_GPUCommandBuffer *commandBuffer,
