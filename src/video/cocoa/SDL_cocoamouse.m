@@ -661,6 +661,12 @@ static bool Cocoa_SetRelativeMouseMode(bool enabled)
                 (float)(window->x + (window->w / 2)),
                 (float)(window->y + (window->h / 2)));
             Cocoa_HandleMouseWarp(point.x, point.y);
+
+            SDL_MouseData *mousedriverdata = (SDL_MouseData *)mouse->internal;
+            if (mousedriverdata) {
+                mousedriverdata->justEnabledRelative = true;
+            }
+
             CGWarpMouseCursorPosition(point);
         }
         DLog("Turning on.");
@@ -864,6 +870,11 @@ void Cocoa_HandleMouseEvent(SDL_VideoDevice *_this, NSEvent *event)
 
     seenWarp = data->seenWarp;
     data->seenWarp = NO;
+
+    if (data->justEnabledRelative) {
+        data->justEnabledRelative = false;
+        return;  // dump the first event back.
+    }
 
     location = [NSEvent mouseLocation];
     lastMoveX = data->lastMoveX;
