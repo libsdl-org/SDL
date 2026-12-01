@@ -779,6 +779,18 @@ static void Emscripten_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window
 
 static bool Emscripten_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *icon)
 {
+    if (!icon) {
+        // Remove the favicon we set, if any
+        MAIN_THREAD_EM_ASM({
+            var link = document.querySelector("link[rel~='icon']");
+            if (link && link.href && link.href.startsWith('blob:')) {
+                URL.revokeObjectURL(link.href);
+                link.parentNode.removeChild(link);
+            }
+        });
+        return true;
+    }
+
     // Create dynamic memory stream for PNG encoding
     SDL_IOStream *stream = SDL_IOFromDynamicMem();
     if (!stream) {

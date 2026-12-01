@@ -2691,6 +2691,12 @@ void Cocoa_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window)
 bool Cocoa_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *icon)
 {
     @autoreleasepool {
+        if (!icon) {
+            // Go back to the application bundle icon
+            [NSApp setApplicationIconImage:nil];
+            return true;
+        }
+
         NSImage *nsimage = Cocoa_CreateImage(icon);
 
         if (nsimage) {

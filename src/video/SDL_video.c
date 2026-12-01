@@ -3026,16 +3026,16 @@ bool SDL_SetWindowIcon(SDL_Window *window, SDL_Surface *icon)
 {
     CHECK_WINDOW_MAGIC(window, false);
 
-    CHECK_PARAM(!icon) {
-        return SDL_InvalidParamError("icon");
-    }
-
     SDL_DestroySurface(window->icon);
 
-    // Convert the icon into ARGB8888
-    window->icon = SDL_ConvertSurface(icon, SDL_PIXELFORMAT_ARGB8888);
-    if (!window->icon) {
-        return false;
+    if (icon) {
+        // Convert the icon into ARGB8888
+        window->icon = SDL_ConvertSurface(icon, SDL_PIXELFORMAT_ARGB8888);
+        if (!window->icon) {
+            return false;
+        }
+    } else {
+        window->icon = NULL;
     }
 
     if (!_this->SetWindowIcon) {

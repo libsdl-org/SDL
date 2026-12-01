@@ -1121,6 +1121,9 @@ bool X11_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *
         if (caught_x11_error) {
             result = SDL_SetError("An error occurred while trying to set the window's icon");
         }
+    } else {
+        // Let the window manager use the default icon
+        X11_XDeleteProperty(display, data->xwindow, _NET_WM_ICON);
     }
 
     X11_XFlush(display);

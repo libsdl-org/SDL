@@ -903,6 +903,17 @@ bool WIN_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *
     bool isstack;
     bool result = true;
 
+    if (!icon) {
+        // Go back to the window class icon
+        SendMessage(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)NULL);
+        SendMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM)NULL);
+        if (data->hicon) {
+            DestroyIcon(data->hicon);
+            data->hicon = NULL;
+        }
+        return true;
+    }
+
     // Create temporary buffer for ICONIMAGE structure
     SDL_COMPILE_TIME_ASSERT(WIN_SetWindowIcon_uses_BITMAPINFOHEADER_to_prepare_an_ICONIMAGE, sizeof(BITMAPINFOHEADER) == 40);
     mask_len = (icon->h * (icon->w + 7) / 8);

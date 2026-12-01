@@ -1852,7 +1852,8 @@ extern SDL_DECLSPEC const char * SDLCALL SDL_GetWindowTitle(SDL_Window *window);
  * used instead.
  *
  * \param window the window to change.
- * \param icon an SDL_Surface structure containing the icon for the window.
+ * \param icon an SDL_Surface structure containing the icon for the window,
+ *             or NULL to restore the default icon.
  * \returns true on success or false on failure; call SDL_GetError() for more
  *          information.
  *
