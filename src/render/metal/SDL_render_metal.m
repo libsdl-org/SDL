@@ -1684,14 +1684,25 @@ static bool SetDrawState(SDL_Renderer *renderer, const SDL_RenderCommand *cmd, c
             METAL_GetOutputSize(renderer, &output.w, &output.h);
         }
 
-        SDL_GetRectIntersection(&output, &clip, &clip);
-
-        MTLScissorRect mtlrect;
-        mtlrect.x = clip.x;
-        mtlrect.y = clip.y;
-        mtlrect.width = clip.w;
-        mtlrect.height = clip.h;
-        [data.mtlcmdencoder setScissorRect:mtlrect];
+        if (SDL_GetRectIntersection(&output, &clip, &clip)) {
+            MTLScissorRect mtlrect;
+            mtlrect.x = clip.x;
+            mtlrect.y = clip.y;
+            mtlrect.width = clip.w;
+            mtlrect.height = clip.h;
+            [data.mtlcmdencoder setScissorRect:mtlrect];
+        } else {
+            // No intersection: SDL_GetRectIntersection leaves clip with
+            // non-positive (possibly negative) extents. Forwarding those to
+            // setScissorRect wraps them to huge NSUInteger values and trips
+            // Metal validation, so use an empty rect instead.
+            MTLScissorRect mtlrect;
+            mtlrect.x = 0;
+            mtlrect.y = 0;
+            mtlrect.width = 0;
+            mtlrect.height = 0;
+            [data.mtlcmdencoder setScissorRect:mtlrect];
+        }
 
         statecache->cliprect_dirty = false;
     }
