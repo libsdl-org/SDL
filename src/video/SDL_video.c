@@ -296,6 +296,11 @@ static Uint32 SDL_DefaultGraphicsBackends(SDL_VideoDevice *_this)
         return SDL_WINDOW_METAL;
     }
 #endif
+#ifdef SDL_VIDEO_DRIVER_RPI
+    if (SDL_strcmp(_this->name, "rpi") == 0) {
+        return SDL_WINDOW_OPENGL;
+    }
+#endif
     return 0;
 }
 
