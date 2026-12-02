@@ -3563,8 +3563,8 @@ bool Wayland_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surfa
         return SDL_SetError("wayland: cannot set icon; required xdg_toplevel_icon_v1 protocol not supported");
     }
 
-    struct xdg_toplevel *toplevel = GetToplevelForWindow(wind);
-    if (!toplevel) {
+    // Only toplevel window types can have icons set.
+    if (wind->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_XDG_TOPLEVEL && wind->shell_surface_type != WAYLAND_SHELL_SURFACE_TYPE_LIBDECOR) {
         return SDL_SetError("wayland: icons can only be set on toplevel windows");
     }
 
@@ -3665,7 +3665,10 @@ bool Wayland_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surfa
         SDL_free(images);
     }
 
-    xdg_toplevel_icon_manager_v1_set_icon(_this->internal->xdg_toplevel_icon_manager_v1, toplevel, wind->xdg_toplevel_icon_v1);
+    struct xdg_toplevel *toplevel = GetToplevelForWindow(wind);
+    if (toplevel) {
+        xdg_toplevel_icon_manager_v1_set_icon(_this->internal->xdg_toplevel_icon_manager_v1, toplevel, wind->xdg_toplevel_icon_v1);
+    }
 
     return true;
 
