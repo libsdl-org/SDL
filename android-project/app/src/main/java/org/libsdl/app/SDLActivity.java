@@ -230,6 +230,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
     /** If shared libraries (e.g. SDL or the native application) could not be loaded. */
     public static boolean mBrokenLibraries = true;
 
+    /** The orientation declared in the manifest, used when SDL_HINT_ORIENTATIONS isn't set. */
+    protected int mManifestOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+
     // Main components
     protected static SDLActivity mSingleton;
     protected static SDLSurface mSurface;
@@ -382,6 +385,12 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         Log.v(TAG, "Model: " + Build.MODEL);
         Log.v(TAG, "onCreate()");
         super.onCreate(savedInstanceState);
+
+        try {
+            mManifestOrientation = getPackageManager().getActivityInfo(getComponentName(), 0).screenOrientation;
+        } catch (Exception e) {
+            mManifestOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        }
 
         if (Build.VERSION.SDK_INT >= 30 /* Android 11 (R) */) {
             getWindow().setDecorFitsSystemWindows(false);
@@ -1305,7 +1314,10 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
         /* No valid hint, nothing is explicitly allowed */
         if (!is_portrait_allowed && !is_landscape_allowed) {
-            if (resizable) {
+            if (mManifestOrientation != ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) {
+                /* Use the orientation the application declared in its manifest */
+                req = mManifestOrientation;
+            } else if (resizable) {
                 /* All orientations are allowed, respecting user orientation lock setting */
                 req = ActivityInfo.SCREEN_ORIENTATION_FULL_USER;
             } else {
