@@ -35,6 +35,16 @@
 
 // EGL implementation of SDL OpenGL ES support
 
+// True if the swap-tear hint was set externally.
+static bool swap_tear_hint_set;
+
+static void Wayland_GLES_SwapTearHintCallback(void *userdata, const char *name, const char *oldValue, const char *newValue)
+{
+    if (newValue) {
+        swap_tear_hint_set = true;
+    }
+}
+
 void Wayland_GLES_SetDefaultProfileConfig(SDL_VideoDevice *_this)
 {
     _this->gl_config.egl_platform = EGL_PLATFORM_WAYLAND_KHR;
@@ -43,6 +53,8 @@ void Wayland_GLES_SetDefaultProfileConfig(SDL_VideoDevice *_this)
 bool Wayland_GLES_LoadLibrary(SDL_VideoDevice *_this, const char *path)
 {
     SDL_VideoData *data = _this->internal;
+
+    SDL_AddHintCallback(SDL_HINT_VIDEO_EGL_SWAP_TEARING_HINT, Wayland_GLES_SwapTearHintCallback, NULL);
 
     const bool result = SDL_EGL_LoadLibrary(_this, path, (NativeDisplayType)data->display);
 
@@ -92,19 +104,26 @@ bool Wayland_GLES_SetSwapInterval(SDL_VideoDevice *_this, int interval)
     }
 
     // !!! FIXME: technically, this should be per-context, right?
-    _this->egl_data->egl_swapinterval = interval;
-    _this->egl_data->eglSwapInterval(_this->egl_data->egl_display, 0);
-    return true;
-}
 
-bool Wayland_GLES_GetSwapInterval(SDL_VideoDevice *_this, int *interval)
-{
-    if (!_this->egl_data) {
-        return SDL_SetError("EGL not initialized");
+    // Don't override the hint if it was set externally.
+    if (!swap_tear_hint_set) {
+        if (interval != 0) {
+            // When throttled, SDL handles EGL presentation using the Wayland frame callback, and tearing should be avoided.
+            SDL_SetHint(SDL_HINT_VIDEO_EGL_SWAP_TEARING_HINT, "vsync");
+        } else {
+            // Allow tearing when unthrottled to match the default.
+            SDL_SetHint(SDL_HINT_VIDEO_EGL_SWAP_TEARING_HINT, "async");
+        }
+
+        // Clear the flag since the hint was set locally.
+        swap_tear_hint_set = false;
     }
 
-    *interval =_this->egl_data->egl_swapinterval;
-    return true;
+    const bool ret = SDL_EGL_SetSwapInterval(_this, 0);
+    if (ret) {
+        _this->egl_data->egl_swapinterval = interval;
+    }
+    return ret;
 }
 
 bool Wayland_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
@@ -117,7 +136,6 @@ bool Wayland_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
      * way for an end user to show the window, unlike other situations (i.e.
      * the window is minimized, behind another window, etc.).
      *
-     * FIXME: Request EGL_WAYLAND_swap_buffers_with_timeout.
      * -flibit
      */
     if (data->shell_surface_status != WAYLAND_SHELL_SURFACE_STATUS_SHOWN &&
@@ -165,9 +183,8 @@ bool Wayland_GLES_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GL
         result = SDL_EGL_MakeCurrent(_this, NULL, NULL);
     }
 
+    Wayland_GLES_SetSwapInterval(_this, _this->egl_data->egl_swapinterval);
     WAYLAND_wl_display_flush(_this->internal->display);
-
-    _this->egl_data->eglSwapInterval(_this->egl_data->egl_display, 0); // see comments on Wayland_GLES_SetSwapInterval.
 
     return result;
 }
