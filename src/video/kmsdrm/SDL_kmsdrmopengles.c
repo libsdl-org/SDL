@@ -123,10 +123,10 @@ static bool KMSDRM_GLES_SwapWindowFenced(SDL_VideoDevice *_this, SDL_Window * wi
     SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
     KMSDRM_FBInfo *fb;
     KMSDRM_PlaneInfo info;
-    const bool modesetting = windata->egl_surface_dirty;
+    bool modesetting = false;
 
-    if (modesetting) {
-        KMSDRM_CreateSurfaces(_this, window);
+    if (windata->egl_surface_dirty) {
+        modesetting = KMSDRM_UpdateSurfaces(_this, window);
     }
 
     SDL_zero(info);
@@ -292,10 +292,10 @@ static bool KMSDRM_GLES_SwapWindowDoubleBuffered(SDL_VideoDevice *_this, SDL_Win
     SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
     KMSDRM_FBInfo *fb;
     KMSDRM_PlaneInfo info;
-    const bool modesetting = windata->egl_surface_dirty;
+    bool modesetting = false;
 
-    if (modesetting) {
-        KMSDRM_CreateSurfaces(_this, window);
+    if (windata->egl_surface_dirty) {
+        modesetting = KMSDRM_UpdateSurfaces(_this, window);
     }
 
     SDL_zero(info);
@@ -403,7 +403,7 @@ static bool KMSDRM_GLES_SwapWindowLegacy(SDL_VideoDevice *_this, SDL_Window *win
 
     // Recreate the GBM / EGL surfaces if the display mode has changed
     if (windata->egl_surface_dirty) {
-        KMSDRM_CreateSurfaces(_this, window);
+        KMSDRM_UpdateSurfaces(_this, window);
     }
 
     /* Wait for confirmation that the next front buffer has been flipped, at which
