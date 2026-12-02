@@ -1226,7 +1226,11 @@ static void handle_xdg_toplevel_configure(void *data, struct xdg_toplevel *xdg_t
 
                     // Clamp the window to the toplevel bounds, if any are set.
                     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE && wind->toplevel_bounds.width) {
-                        width = SDL_min(wind->toplevel_bounds.width, width);
+                        if (!wind->scale_to_display) {
+                            width = SDL_min(wind->toplevel_bounds.width, width);
+                        } else {
+                            width = SDL_min(PointToPixel(window, wind->toplevel_bounds.width), width);
+                        }
                     }
                 } else {
                     width = window->windowed.w;
@@ -1259,7 +1263,11 @@ static void handle_xdg_toplevel_configure(void *data, struct xdg_toplevel *xdg_t
 
                     // Clamp the window to the toplevel bounds, if any are set.
                     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE && wind->toplevel_bounds.height) {
-                        height = SDL_min(wind->toplevel_bounds.height, height);
+                        if (!wind->scale_to_display) {
+                            height = SDL_min(wind->toplevel_bounds.height, height);
+                        } else {
+                            height = SDL_min(PointToPixel(window, wind->toplevel_bounds.height), height);
+                        }
                     }
                 } else {
                     height = window->windowed.h;
@@ -1683,7 +1691,11 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
 
                     // Clamp the window to the toplevel bounds, if any are set.
                     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE && wind->toplevel_bounds.width) {
-                        width = SDL_min(wind->toplevel_bounds.width, width);
+                        if (!wind->scale_to_display) {
+                            width = SDL_min(wind->toplevel_bounds.width, width);
+                        } else {
+                            width = SDL_min(PointToPixel(window, wind->toplevel_bounds.width), width);
+                        }
                     }
                 } else {
                     width = window->windowed.w;
@@ -1723,7 +1735,11 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
 
                     // Clamp the window to the toplevel bounds, if any are set.
                     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_CONFIGURE && wind->toplevel_bounds.height) {
-                        height = SDL_min(wind->toplevel_bounds.height, height);
+                        if (!wind->scale_to_display) {
+                            height = SDL_min(wind->toplevel_bounds.height, height);
+                        } else {
+                            height = SDL_min(PointToPixel(window, wind->toplevel_bounds.height), height);
+                        }
                     }
                 } else {
                     height = window->windowed.h;
