@@ -51,7 +51,7 @@ public class SDLControllerManager
                                                 int button_mask,
                                                 int naxes, int axis_mask, int nhats, boolean can_rumble, boolean has_rgb_led,
                                                 boolean has_accelerometer, boolean has_gyroscope,
-                                                boolean is_usb);
+                                                boolean is_usb, boolean has_touchpad);
     static native void nativeRemoveJoystick(int device_id);
     static native void nativeAddHaptic(int device_id, String name);
     static native void nativeRemoveHaptic(int device_id);
@@ -63,6 +63,7 @@ public class SDLControllerManager
                                           int x, int y);
     static native void onNativeJoySensor(int device_id, int sensor_type, long sensor_timestamp, float x, float y, float z);
     static native void onNativePowerInfo(int device_id, int state, int percent);
+    static native void onNativeJoyTouchpadPress(int device_id, boolean pressed);
 
     protected static SDLJoystickHandler mJoystickHandler;
     protected static SDLHapticHandler mHapticHandler;
@@ -106,6 +107,10 @@ public class SDLControllerManager
     // Joystick glue code, just a series of stubs that redirect to the SDLJoystickHandler instance
     static public boolean handleJoystickMotionEvent(MotionEvent event) {
         return mJoystickHandler != null && mJoystickHandler.handleMotionEvent(event);
+    }
+
+    static public boolean handleJoystickTouchMotionEvent(MotionEvent event) {
+        return mJoystickHandler != null && mJoystickHandler.handleTouchMotionEvent(event);
     }
 
     /**
@@ -427,6 +432,7 @@ class SDLJoystickHandler {
         boolean has_rgb_led = false;
         boolean has_accelerometer = false;
         boolean has_gyroscope = false;
+        boolean has_touchpad = false;
         if (Build.VERSION.SDK_INT >= 31 /* Android 12.0 (S) */) {
             VibratorManager vibratorManager = joystickDevice.getVibratorManager();
             int[] vibrators = vibratorManager.getVibratorIds();
@@ -447,7 +453,7 @@ class SDLJoystickHandler {
         SDLControllerManager.nativeAddJoystick(joystick.device_id, joystick.name, joystick.desc,
                 getVendorId(joystickDevice), getProductId(joystickDevice),
                 getButtonMask(joystickDevice), joystick.axes.size(), getAxisMask(joystick.axes), joystick.hats.size()/2, can_rumble, has_rgb_led,
-                has_accelerometer, has_gyroscope, isUSBDevice(joystickDevice));
+                has_accelerometer, has_gyroscope, isUSBDevice(joystickDevice), has_touchpad);
 
         // The device has settled, so let SDL know whether it has a battery
         sendPowerInfo(joystick.device_id);
@@ -510,6 +516,23 @@ class SDLJoystickHandler {
             }
         }
         return true;
+    }
+
+    boolean handleTouchMotionEvent(MotionEvent event) {
+        int actionPointerIndex = event.getActionIndex();
+        int action = event.getActionMasked();
+        if (event.getToolType(actionPointerIndex) == MotionEvent.TOOL_TYPE_FINGER) {
+            SDLJoystick joystick = getJoystick(event.getDeviceId());
+            if (joystick != null) {
+                if (action == MotionEvent.ACTION_DOWN) {
+                    SDLControllerManager.onNativeJoyTouchpadPress(joystick.device_id, true);
+                } else if (action == MotionEvent.ACTION_UP) {
+                    SDLControllerManager.onNativeJoyTouchpadPress(joystick.device_id, false);
+                }
+                return true;
+            }
+        }
+        return false;
     }
 
     // Linux splits HID devices with several top level collections into separate input devices, adding

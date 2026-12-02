@@ -359,6 +359,10 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
         int i = 0;
         float x,y,p;
 
+        if (SDLControllerManager.isDeviceSDLJoystick(event.getDeviceId()) && SDLControllerManager.handleJoystickTouchMotionEvent(event)) {
+            return true;
+        }
+
         if (action == MotionEvent.ACTION_POINTER_UP || action == MotionEvent.ACTION_POINTER_DOWN)
             i = event.getActionIndex();
 

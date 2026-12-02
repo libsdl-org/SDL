@@ -79,6 +79,8 @@ typedef struct SDL_joylist_item
     bool is_usb;
     SDL_PowerState battery_state;
     Uint64 power_resend;
+    bool has_touchpad;
+    int touchpad_button;
     bool removed;
 
     struct SDL_joylist_item *next;
@@ -460,8 +462,19 @@ void Android_OnJoyPowerInfo(int device_id, int state, int percent)
     SDL_UnlockJoysticks();
 }
 
+void Android_OnJoyTouchpadPress(int device_id, bool pressed)
+{
+    Uint64 timestamp = SDL_GetTicksNS();
+    SDL_LockJoysticks();
+    SDL_joylist_item *item = GetJoylistItemByDeviceId(device_id);
+    if (item && item->joystick && item->has_touchpad) {
+        SDL_SendJoystickButton(timestamp, item->joystick, item->touchpad_button, pressed);
+    }
+    SDL_UnlockJoysticks();
+}
+
 void Android_AddJoystick(int device_id, const char *name, const char *desc, int vendor_id, int product_id, int button_mask, int naxes, int axis_mask, int nhats,
-    bool can_rumble, bool has_rgb_led, bool has_accelerometer, bool has_gyroscope, bool is_usb)
+    bool can_rumble, bool has_rgb_led, bool has_accelerometer, bool has_gyroscope, bool is_usb, bool has_touchpad)
 {
     SDL_joylist_item *item;
     Uint16 bus;
@@ -547,6 +560,10 @@ void Android_AddJoystick(int device_id, const char *name, const char *desc, int 
                 item->nbuttons = i + 1;
             }
         }
+    }
+    if (has_touchpad) {
+        item->has_touchpad = true;
+        item->touchpad_button = item->nbuttons++;
     }
     item->naxes = naxes;
     item->nhats = nhats;
