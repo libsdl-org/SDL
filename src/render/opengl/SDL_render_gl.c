@@ -1779,6 +1779,13 @@ static bool GL_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, SDL_Pr
     bool non_power_of_two_supported = false;
     bool bgra_supported = false;
 
+#ifdef SDL_VIDEO_DRIVER_RPI
+    // The Raspberry Pi firmware graphics stack only has OpenGL ES, fail before recreating the window
+    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "rpi") == 0) {
+        return SDL_SetError("OpenGL is not supported by the rpi video driver");
+    }
+#endif
+
     SDL_SetupRendererColorspace(renderer, create_props);
 
     if (renderer->output_colorspace != SDL_COLORSPACE_SRGB) {
