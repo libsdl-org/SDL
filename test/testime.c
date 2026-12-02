@@ -18,6 +18,7 @@
  * An example of IME support with TrueType fonts is available in the SDL_ttf example code:
  * https://github.com/libsdl-org/SDL_ttf/blob/main/examples/editbox.h
  */
+#define SDL_MAIN_USE_CALLBACKS 1
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_test_font.h>
@@ -941,13 +942,12 @@ static void Redraw(void)
     }
 }
 
-int main(int argc, char *argv[])
+static char *fontname = NULL;
+
+SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
 {
     bool render_composition = false;
     bool render_candidates = false;
-    int i, done;
-    SDL_Event event;
-    char *fontname = NULL;
 
     /* Initialize test framework */
     state = SDLTest_CommonCreateState(argv, SDL_INIT_VIDEO);
@@ -956,7 +956,7 @@ int main(int argc, char *argv[])
     }
 
     /* Parse commandline */
-    for (i = 1; i < argc;) {
+    for (int i = 1; i < argc;) {
         int consumed;
 
         consumed = SDLTest_CommonArg(state, i);
@@ -1008,7 +1008,7 @@ int main(int argc, char *argv[])
     SDL_Log("Using font: %s", fontname);
 
     /* Initialize window state */
-    for (i = 0; i < state->num_windows; ++i) {
+    for (int i = 0; i < state->num_windows; ++i) {
         WindowState *ctx = &windowstate[i];
         SDL_Window *window = state->windows[i];
         SDL_Renderer *renderer = state->renderers[i];
@@ -1038,167 +1038,175 @@ int main(int argc, char *argv[])
                                                 SDL_BLENDFACTOR_ZERO,
                                                 SDL_BLENDFACTOR_ONE,
                                                 SDL_BLENDOPERATION_ADD);
+    return SDL_APP_CONTINUE;
+}
 
-    /* Main render loop */
-    done = 0;
-    while (!done) {
-        /* Check for events */
-        while (SDL_PollEvent(&event)) {
-            SDLTest_CommonEvent(state, &event, &done);
-            switch (event.type) {
-            case SDL_EVENT_MOUSE_BUTTON_UP: {
-                SDL_FPoint point;
-                WindowState *ctx = GetWindowStateForWindowID(event.button.windowID);
-                if (!ctx) {
-                    break;
-                }
+SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
+{
+    int done = 0;
 
-                SDL_ConvertEventToRenderCoordinates(ctx->renderer, &event);
-                point.x = event.button.x;
-                point.y = event.button.y;
-                if (SDL_PointInRectFloat(&point, &ctx->settings_rect)) {
-                    ToggleSettings(ctx);
-                } else if (ctx->settings_visible) {
-                    ClickSettings(ctx, point.x, point.y);
-                } else {
-                    if (SDL_TextInputActive(ctx->window)) {
-                        SDL_Log("Disabling text input\n");
-                        SDL_StopTextInput(ctx->window);
-                    } else {
-                        SDL_Log("Enabling text input\n");
-                        SDL_StartTextInputWithProperties(ctx->window, ctx->text_settings);
-                    }
-                }
-                break;
-            }
-            case SDL_EVENT_KEY_DOWN: {
-                WindowState *ctx = GetWindowStateForWindowID(event.key.windowID);
-                if (!ctx) {
-                    break;
-                }
-
-                switch (event.key.key) {
-                case SDLK_RETURN:
-                    ctx->text[0] = 0x00;
-                    break;
-                case SDLK_BACKSPACE:
-                    /* Only delete text if not in editing mode. */
-                    if (!ctx->markedText[0]) {
-                        size_t textlen = SDL_strlen(ctx->text);
-
-                        do {
-                            if (textlen == 0) {
-                                break;
-                            }
-                            if (!(ctx->text[textlen - 1] & 0x80)) {
-                                /* One byte */
-                                ctx->text[textlen - 1] = 0x00;
-                                break;
-                            }
-                            if ((ctx->text[textlen - 1] & 0xC0) == 0x80) {
-                                /* Byte from the multibyte sequence */
-                                ctx->text[textlen - 1] = 0x00;
-                                textlen--;
-                            }
-                            if ((ctx->text[textlen - 1] & 0xC0) == 0xC0) {
-                                /* First byte of multibyte sequence */
-                                ctx->text[textlen - 1] = 0x00;
-                                break;
-                            }
-                        } while (1);
-                    }
-                    break;
-                default:
-                    if ((event.key.mod & SDL_KMOD_CTRL) && (event.key.key >= SDLK_KP_1 && event.key.key <= SDLK_KP_9)) {
-                        int index = (event.key.key - SDLK_KP_1);
-                        if (index < state->num_windows) {
-                            SDL_Window *window = state->windows[index];
-                            ctx = &windowstate[index];
-                            if (SDL_TextInputActive(window)) {
-                                SDL_Log("Disabling text input for window %d\n", 1 + index);
-                                SDL_StopTextInput(window);
-                            } else {
-                                SDL_Log("Enabling text input for window %d\n", 1 + index);
-                                SDL_StartTextInput(window);
-                                SDL_StartTextInputWithProperties(window, ctx->text_settings);
-                            }
-                        }
-                    }
-                    break;
-                }
-
-                if (done) {
-                    break;
-                }
-
-                SDL_Log("Keyboard: scancode 0x%08X = %s, keycode 0x%08" SDL_PRIX32 " = %s",
-                        event.key.scancode,
-                        SDL_GetScancodeName(event.key.scancode),
-                        SDL_static_cast(Uint32, event.key.key),
-                        SDL_GetKeyName(event.key.key));
-                break;
-            }
-            case SDL_EVENT_TEXT_INPUT: {
-                WindowState *ctx = GetWindowStateForWindowID(event.text.windowID);
-                if (!ctx) {
-                    break;
-                }
-
-                if (event.text.text[0] == '\0' || event.text.text[0] == '\n' || ctx->markedRect.w < 0) {
-                    break;
-                }
-
-                SDL_Log("Keyboard: text input \"%s\"", event.text.text);
-
-                if (SDL_strlen(ctx->text) + SDL_strlen(event.text.text) < sizeof(ctx->text)) {
-                    SDL_strlcat(ctx->text, event.text.text, sizeof(ctx->text));
-                }
-
-                SDL_Log("text inputted: %s", ctx->text);
-
-                /* After text inputted, we can clear up markedText because it */
-                /* is committed */
-                ctx->markedText[0] = 0;
-                break;
-            }
-            case SDL_EVENT_TEXT_EDITING: {
-                WindowState *ctx = GetWindowStateForWindowID(event.edit.windowID);
-                if (!ctx) {
-                    break;
-                }
-
-                SDL_Log("text editing \"%s\", selected range (%" SDL_PRIs32 ", %" SDL_PRIs32 ")",
-                        event.edit.text, event.edit.start, event.edit.length);
-
-                SDL_strlcpy(ctx->markedText, event.edit.text, sizeof(ctx->markedText));
-                ctx->cursor = event.edit.start;
-                ctx->cursor_length = event.edit.length;
-                break;
-            }
-            case SDL_EVENT_TEXT_EDITING_CANDIDATES: {
-                WindowState *ctx = GetWindowStateForWindowID(event.edit.windowID);
-                if (!ctx) {
-                    break;
-                }
-
-                SDL_Log("text candidates:");
-                for (i = 0; i < event.edit_candidates.num_candidates; ++i) {
-                    SDL_Log("%c%s", i == event.edit_candidates.selected_candidate ? '>' : ' ', event.edit_candidates.candidates[i]);
-                }
-
-                ClearCandidates(ctx);
-                SaveCandidates(ctx, &event);
-                break;
-            }
-            default:
-                break;
-            }
+    SDLTest_CommonEvent(state, event, &done);
+    switch (event->type) {
+    case SDL_EVENT_MOUSE_BUTTON_UP: {
+        SDL_FPoint point;
+        WindowState *ctx = GetWindowStateForWindowID(event->button.windowID);
+        if (!ctx) {
+            break;
         }
 
-        Redraw();
+        SDL_ConvertEventToRenderCoordinates(ctx->renderer, event);
+        point.x = event->button.x;
+        point.y = event->button.y;
+        if (SDL_PointInRectFloat(&point, &ctx->settings_rect)) {
+            ToggleSettings(ctx);
+        } else if (ctx->settings_visible) {
+            ClickSettings(ctx, point.x, point.y);
+        } else {
+            if (SDL_TextInputActive(ctx->window)) {
+                SDL_Log("Disabling text input\n");
+                SDL_StopTextInput(ctx->window);
+            } else {
+                SDL_Log("Enabling text input\n");
+                SDL_StartTextInputWithProperties(ctx->window, ctx->text_settings);
+            }
+        }
+        break;
     }
+    case SDL_EVENT_KEY_DOWN: {
+        WindowState *ctx = GetWindowStateForWindowID(event->key.windowID);
+        if (!ctx) {
+            break;
+        }
+
+        switch (event->key.key) {
+        case SDLK_RETURN:
+            ctx->text[0] = 0x00;
+            break;
+        case SDLK_BACKSPACE:
+            /* Only delete text if not in editing mode. */
+            if (!ctx->markedText[0]) {
+                size_t textlen = SDL_strlen(ctx->text);
+
+                do {
+                    if (textlen == 0) {
+                        break;
+                    }
+                    if (!(ctx->text[textlen - 1] & 0x80)) {
+                        /* One byte */
+                        ctx->text[textlen - 1] = 0x00;
+                        break;
+                    }
+                    if ((ctx->text[textlen - 1] & 0xC0) == 0x80) {
+                        /* Byte from the multibyte sequence */
+                        ctx->text[textlen - 1] = 0x00;
+                        textlen--;
+                    }
+                    if ((ctx->text[textlen - 1] & 0xC0) == 0xC0) {
+                        /* First byte of multibyte sequence */
+                        ctx->text[textlen - 1] = 0x00;
+                        break;
+                    }
+                } while (1);
+            }
+            break;
+        default:
+            if ((event->key.mod & SDL_KMOD_CTRL) && (event->key.key >= SDLK_KP_1 && event->key.key <= SDLK_KP_9)) {
+                int index = (event->key.key - SDLK_KP_1);
+                if (index < state->num_windows) {
+                    SDL_Window *window = state->windows[index];
+                    ctx = &windowstate[index];
+                    if (SDL_TextInputActive(window)) {
+                        SDL_Log("Disabling text input for window %d\n", 1 + index);
+                        SDL_StopTextInput(window);
+                    } else {
+                        SDL_Log("Enabling text input for window %d\n", 1 + index);
+                        SDL_StartTextInput(window);
+                        SDL_StartTextInputWithProperties(window, ctx->text_settings);
+                    }
+                }
+            }
+            break;
+        }
+
+        if (done) {
+            break;
+        }
+
+        SDL_Log("Keyboard: scancode 0x%08X = %s, keycode 0x%08" SDL_PRIX32 " = %s",
+                event->key.scancode,
+                SDL_GetScancodeName(event->key.scancode),
+                SDL_static_cast(Uint32, event->key.key),
+                SDL_GetKeyName(event->key.key));
+        break;
+    }
+    case SDL_EVENT_TEXT_INPUT: {
+        WindowState *ctx = GetWindowStateForWindowID(event->text.windowID);
+        if (!ctx) {
+            break;
+        }
+
+        if (event->text.text[0] == '\0' || event->text.text[0] == '\n' || ctx->markedRect.w < 0) {
+            break;
+        }
+
+        SDL_Log("Keyboard: text input \"%s\"", event->text.text);
+
+        if (SDL_strlen(ctx->text) + SDL_strlen(event->text.text) < sizeof(ctx->text)) {
+            SDL_strlcat(ctx->text, event->text.text, sizeof(ctx->text));
+        }
+
+        SDL_Log("text inputted: %s", ctx->text);
+
+        /* After text inputted, we can clear up markedText because it */
+        /* is committed */
+        ctx->markedText[0] = 0;
+        break;
+    }
+    case SDL_EVENT_TEXT_EDITING: {
+        WindowState *ctx = GetWindowStateForWindowID(event->edit.windowID);
+        if (!ctx) {
+            break;
+        }
+
+        SDL_Log("text editing \"%s\", selected range (%" SDL_PRIs32 ", %" SDL_PRIs32 ")",
+                event->edit.text, event->edit.start, event->edit.length);
+
+        SDL_strlcpy(ctx->markedText, event->edit.text, sizeof(ctx->markedText));
+        ctx->cursor = event->edit.start;
+        ctx->cursor_length = event->edit.length;
+        break;
+    }
+    case SDL_EVENT_TEXT_EDITING_CANDIDATES: {
+        WindowState *ctx = GetWindowStateForWindowID(event->edit.windowID);
+        if (!ctx) {
+            break;
+        }
+
+        SDL_Log("text candidates:");
+        for (int i = 0; i < event->edit_candidates.num_candidates; ++i) {
+            SDL_Log("%c%s", i == event->edit_candidates.selected_candidate ? '>' : ' ', event->edit_candidates.candidates[i]);
+        }
+
+        ClearCandidates(ctx);
+        SaveCandidates(ctx, event);
+        break;
+    }
+    default:
+        break;
+    }
+
+    return done ? SDL_APP_SUCCESS : SDL_APP_CONTINUE;
+}
+
+SDL_AppResult SDL_AppIterate(void *appstate)
+{
+    Redraw();
+    return SDL_APP_CONTINUE;
+}
+
+void SDL_AppQuit(void *appstate, SDL_AppResult result)
+{
     SDL_free(fontname);
     CleanupVideo();
     SDLTest_CommonQuit(state);
-    return 0;
 }
