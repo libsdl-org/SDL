@@ -77,4 +77,5 @@
     void hapticRun(int, float, int);
     void hapticRumble(int, float, float, int);
     void hapticStop(int);
+    void joystickSendPowerInfo(int);
 }
