@@ -1898,6 +1898,24 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
     return result;
 }
 
+// Called from SwapWindow when the surfaces have been marked dirty.
+// Returns true if the surfaces were recreated and a modeset is needed.
+bool KMSDRM_UpdateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    SDL_WindowData *windata = window->internal;
+    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
+    drmModeModeInfo mode;
+
+    KMSDRM_GetModeToSet(window, &mode);
+    if (windata->gs && SDL_memcmp(&mode, &dispdata->mode, sizeof(mode)) == 0) {
+        windata->egl_surface_dirty = false;
+        return false;
+    }
+
+    KMSDRM_CreateSurfaces(_this, window);
+    return true;
+}
+
 #ifdef SDL_INPUT_LINUXEV
 static void KMSDRM_ReleaseVT(void *userdata)
 {
