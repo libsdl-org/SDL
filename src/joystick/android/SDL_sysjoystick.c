@@ -272,7 +272,7 @@ static SDL_Joystick *GetJoystickByDeviceId(int device_id)
     return NULL;
 }
 
-bool Android_OnPadDown(int device_id, int keycode, int scancode)
+bool Android_OnJoyButton(int device_id, int keycode, int scancode, bool down)
 {
     Uint64 timestamp = SDL_GetTicksNS();
     int button = keycode_to_SDL(keycode);
@@ -283,11 +283,11 @@ bool Android_OnPadDown(int device_id, int keycode, int scancode)
         SDL_LockJoysticks();
         SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
         if (joystick) {
-            SDL_SendJoystickButton(timestamp, joystick, button, true);
+            SDL_SendJoystickButton(timestamp, joystick, button, down);
             SDL_UnlockJoysticks();
         } else {
             SDL_UnlockJoysticks();
-            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, keycode, button_to_scancode(button), true);
+            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, keycode, button_to_scancode(button), down);
         }
         return true;
     }
@@ -295,30 +295,7 @@ bool Android_OnPadDown(int device_id, int keycode, int scancode)
     return false;
 }
 
-bool Android_OnPadUp(int device_id, int keycode, int scancode)
-{
-    Uint64 timestamp = SDL_GetTicksNS();
-    int button = keycode_to_SDL(keycode);
-    if (button < 0) {
-        button = scancode_to_SDL(scancode);
-    }
-    if (button >= 0) {
-        SDL_LockJoysticks();
-        SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
-        if (joystick) {
-            SDL_SendJoystickButton(timestamp, joystick, button, false);
-            SDL_UnlockJoysticks();
-        } else {
-            SDL_UnlockJoysticks();
-            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, keycode, button_to_scancode(button), false);
-        }
-        return true;
-    }
-
-    return false;
-}
-
-bool Android_OnJoy(int device_id, int axis, float value)
+void Android_OnJoyAxis(int device_id, int axis, float value)
 {
     Uint64 timestamp = SDL_GetTicksNS();
 
@@ -329,11 +306,9 @@ bool Android_OnJoy(int device_id, int axis, float value)
         SDL_SendJoystickAxis(timestamp, joystick, axis, (Sint16)(32767. * value));
     }
     SDL_UnlockJoysticks();
-
-    return true;
 }
 
-bool Android_OnHat(int device_id, int hat_id, int x, int y)
+void Android_OnJoyHat(int device_id, int hat_id, int x, int y)
 {
     Uint64 timestamp = SDL_GetTicksNS();
     const int DPAD_UP_MASK = (1 << SDL_GAMEPAD_BUTTON_DPAD_UP);
@@ -342,7 +317,6 @@ bool Android_OnHat(int device_id, int hat_id, int x, int y)
     const int DPAD_RIGHT_MASK = (1 << SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
 
     if (x >= -1 && x <= 1 && y >= -1 && y <= 1) {
-
         SDL_LockJoysticks();
         SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
         if (joystick) {
@@ -363,29 +337,22 @@ bool Android_OnHat(int device_id, int hat_id, int x, int y)
             dpad_delta = (dpad_state ^ item->dpad_state);
             if (dpad_delta) {
                 if (dpad_delta & DPAD_UP_MASK) {
-                    bool down = ((dpad_state & DPAD_UP_MASK) != 0);
-                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_UP, down);
+                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_UP, (dpad_state & DPAD_UP_MASK) != 0);
                 }
                 if (dpad_delta & DPAD_DOWN_MASK) {
-                    bool down = ((dpad_state & DPAD_DOWN_MASK) != 0);
-                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_DOWN, down);
+                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_DOWN, (dpad_state & DPAD_DOWN_MASK) != 0);
                 }
                 if (dpad_delta & DPAD_LEFT_MASK) {
-                    bool down = ((dpad_state & DPAD_LEFT_MASK) != 0);
-                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_LEFT, down);
+                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_LEFT, (dpad_state & DPAD_LEFT_MASK) != 0);
                 }
                 if (dpad_delta & DPAD_RIGHT_MASK) {
-                    bool down = ((dpad_state & DPAD_RIGHT_MASK) != 0);
-                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, down);
+                    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_DPAD_RIGHT, (dpad_state & DPAD_RIGHT_MASK) != 0);
                 }
                 item->dpad_state = dpad_state;
             }
         }
         SDL_UnlockJoysticks();
-        return true;
     }
-
-    return false;
 }
 
 void Android_OnJoySensor(int device_id, int sensor_type, Uint64 sensor_timestamp, float x, float y, float z)

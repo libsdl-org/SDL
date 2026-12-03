@@ -55,13 +55,10 @@ public class SDLControllerManager
     static native void nativeRemoveJoystick(int device_id);
     static native void nativeAddHaptic(int device_id, String name);
     static native void nativeRemoveHaptic(int device_id);
-    static public native boolean onNativePadDown(int device_id, int keycode, int scancode);
-    static public native boolean onNativePadUp(int device_id, int keycode, int scancode);
-    static native void onNativeJoy(int device_id, int axis,
-                                          float value);
-    static native void onNativeHat(int device_id, int hat_id,
-                                          int x, int y);
-    static native void onNativeJoySensor(int device_id, int sensor_type, long sensor_timestamp, float x, float y, float z);
+    static public native boolean onNativeButton(int device_id, int keycode, int scancode, boolean down);
+    static native void onNativeAxis(int device_id, int axis, float value);
+    static native void onNativeHat(int device_id, int hat_id, int x, int y);
+    static native void onNativeSensor(int device_id, int sensor_type, long sensor_timestamp, float x, float y, float z);
     static native void onNativePowerInfo(int device_id, int state, int percent);
 
     protected static SDLJoystickHandler mJoystickHandler;
@@ -500,7 +497,7 @@ class SDLJoystickHandler {
                     InputDevice.MotionRange range = joystick.axes.get(i);
                     /* Normalize the value to -1...1 */
                     float value = (event.getAxisValue(range.getAxis(), actionPointerIndex) - range.getMin()) / range.getRange() * 2.0f - 1.0f;
-                    SDLControllerManager.onNativeJoy(joystick.device_id, i, value);
+                    SDLControllerManager.onNativeAxis(joystick.device_id, i, value);
                 }
                 for (int i = 0; i < joystick.hats.size() / 2; i++) {
                     int hatX = Math.round(event.getAxisValue(joystick.hats.get(2 * i).getAxis(), actionPointerIndex));
@@ -1349,6 +1346,6 @@ class SDLJoySensorListener implements SensorEventListener {
 
     @Override
     public void onSensorChanged(SensorEvent event) {
-        SDLControllerManager.onNativeJoySensor(device_id, event.sensor.getType(), event.timestamp, event.values[0], event.values[1], event.values[2]);
+        SDLControllerManager.onNativeSensor(device_id, event.sensor.getType(), event.timestamp, event.values[0], event.values[1], event.values[2]);
     }
 }

@@ -1703,11 +1703,11 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         if (SDL.isControllerManagerReady() && SDLControllerManager.isDeviceSDLJoystick(device)) {
             // Note that we process events with specific key codes here
             if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (SDLControllerManager.onNativePadDown(deviceId, keyCode, event.getScanCode())) {
+                if (SDLControllerManager.onNativeButton(deviceId, keyCode, event.getScanCode(), true)) {
                     return true;
                 }
             } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                if (SDLControllerManager.onNativePadUp(deviceId, keyCode, event.getScanCode())) {
+                if (SDLControllerManager.onNativeButton(deviceId, keyCode, event.getScanCode(), false)) {
                     return true;
                 }
             }
