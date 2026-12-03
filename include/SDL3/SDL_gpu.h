@@ -2292,6 +2292,8 @@ typedef struct SDL_GPUTextureSamplerBinding
  * \since This struct is available since SDL 3.2.0.
  *
  * \sa SDL_BeginGPUComputePass
+ * \sa SDL_BeginGPUComputePass2
+ * \sa SDL_BeginGPURenderPass2
  */
 typedef struct SDL_GPUStorageBufferReadWriteBinding
 {
@@ -2309,6 +2311,8 @@ typedef struct SDL_GPUStorageBufferReadWriteBinding
  * \since This struct is available since SDL 3.2.0.
  *
  * \sa SDL_BeginGPUComputePass
+ * \sa SDL_BeginGPUComputePass2
+ * \sa SDL_BeginGPURenderPass2
  */
 typedef struct SDL_GPUStorageTextureReadWriteBinding
 {
@@ -2330,9 +2334,9 @@ typedef struct SDL_GPUStorageTextureReadWriteBinding
  */
 typedef struct SDL_GPUTimestampInfo
 {
-    SDL_GPUBuffer *timestamp_buffer;            /**< The buffer that timestamps will write to. */
-    Uint32 render_pass_start_timestamp_offset;  /**< The offset in the buffer where the render pass start timestamp will be written. */
-    Uint32 render_pass_end_timestamp_offset;    /**< The offset in the buffer where the render pass end timestamp will be written.   */
+    SDL_GPUBuffer *timestamp_buffer;     /**< The buffer that timestamps will write to. */
+    Uint32 pass_start_timestamp_offset;  /**< The offset in the buffer where the render pass start timestamp will be written. */
+    Uint32 pass_end_timestamp_offset;    /**< The offset in the buffer where the render pass end timestamp will be written.   */
 } SDL_GPUTimestampInfo;
 
 /**
@@ -2363,7 +2367,42 @@ typedef struct SDL_GPURenderPassInfo
     Uint32 num_readwrite_fragment_storage_buffer_bindings;                                     /**< The number of read-write buffer bindings in the readwrite_fragment_storage_buffer_bindings array. */
     SDL_GPUBuffer *occlusion_buffer;                                                           /**< A buffer where occlusion query results can be written. May be NULL. */
     const SDL_GPUTimestampInfo *timestamp_info;                                                /**< A buffer and indices where timestamp information can be written. May be NULL. */
+    SDL_PropertiesID props;                                                                    /**< A properties ID for extensions. Should be 0 if no extensions are needed. */
 } SDL_GPURenderPassInfo;
+
+/**
+ * A structure specifying the parameters of a compute pass.
+ *
+ * \since This struct is available since SDL 3.6.0.
+ *
+ * \sa SDL_GPUStorageTextureReadWriteBinding
+ * \sa SDL_GPUStorageBufferReadWriteBinding
+ * \sa SDL_GPUTimestampInfo
+ * \sa SDL_BeginGPUComputePass2
+ */
+typedef struct SDL_GPUComputePassInfo
+{
+    const SDL_GPUStorageTextureReadWriteBinding *readwrite_storage_texture_bindings;  /**< An array of read-write texture bindings. May be NULL.  */
+    Uint32 num_readwrite_storage_texture_bindings;                                    /**< The number of read-write texture bindings. */
+    const SDL_GPUStorageBufferReadWriteBinding *readwrite_storage_buffer_bindings;    /**< An array of read-write buffer bindings. May be NULL. */
+    Uint32 num_readwrite_storage_buffer_bindings;                                     /**< The number of read-write buffer bindings. */
+    const SDL_GPUTimestampInfo *timestamp_info;                                       /**< A buffer and offsets where timestamp information can be written. May be NULL. */
+    SDL_PropertiesID props;                                                           /**< A properties ID for extensions. Should be 0 if no extensions are needed. */
+} SDL_GPUComputePassInfo;
+
+/**
+ * A structure specifying the parameters of a copy pass.
+ *
+ * \since This struct is available since SDL 3.6.0.
+ *
+ * \sa SDL_GPUTimestampInfo
+ * \sa SDL_BeginGPUCopyPass2
+ */
+typedef struct SDL_GPUCopyPassInfo
+{
+    const SDL_GPUTimestampInfo *timestamp_info;  /**< A buffer and offsets where timestamp information can be written. May be NULL. */
+    SDL_PropertiesID props;                      /**< A properties ID for extensions. Should be 0 if no extensions are needed. */
+} SDL_GPUCopyPassInfo;
 
 /* Functions */
 
@@ -3671,7 +3710,9 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader2(
  * \sa SDL_UploadToGPUTexture
  * \sa SDL_DownloadFromGPUTexture
  * \sa SDL_BeginGPURenderPass
+ * \sa SDL_BeginGPURenderPass2
  * \sa SDL_BeginGPUComputePass
+ * \sa SDL_BeginGPUComputePass2
  * \sa SDL_BindGPUVertexSamplers
  * \sa SDL_BindGPUVertexStorageTextures
  * \sa SDL_BindGPUFragmentSamplers
@@ -4646,6 +4687,39 @@ extern SDL_DECLSPEC SDL_GPUComputePass * SDLCALL SDL_BeginGPUComputePass(
     Uint32 num_storage_buffer_bindings);
 
 /**
+ * Begins a compute pass on a command buffer.
+ *
+ * A compute pass is defined by a set of texture subresources and buffers that
+ * may be written to by compute pipelines. These textures and buffers must
+ * have been created with the COMPUTE_STORAGE_WRITE bit or the
+ * COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE bit. If you do not create a texture
+ * with COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE, you must not read from the
+ * texture in the compute pass. All operations related to compute pipelines
+ * must take place inside of a compute pass. You must not begin another
+ * compute pass, or a render pass or copy pass before ending the compute pass.
+ *
+ * A VERY IMPORTANT NOTE - Reads and writes in compute passes are NOT
+ * implicitly synchronized. This means you may cause data races by both
+ * reading and writing a resource region in a compute pass, or by writing
+ * multiple times to a resource region. If your compute work depends on
+ * reading the completed output from a previous dispatch, you MUST end the
+ * current compute pass and begin a new one before you can safely access the
+ * data. Otherwise you will receive unexpected results. Reading and writing a
+ * texture in the same compute pass is only supported by specific texture
+ * formats. Make sure you check the format support!
+ *
+ * \param command_buffer a command buffer.
+ * \param compute_pass_info a struct describing the state of the compute pass.
+ *
+ * \returns a compute pass handle.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC SDL_GPUComputePass * SDLCALL SDL_BeginGPUComputePass2(
+    SDL_GPUCommandBuffer *command_buffer,
+    SDL_GPUComputePassInfo *compute_pass_info);
+
+/**
  * Binds a compute pipeline on a command buffer for use in compute dispatch.
  *
  * \param compute_pass a compute pass handle.
@@ -4854,6 +4928,24 @@ extern SDL_DECLSPEC void SDLCALL SDL_UnmapGPUTransferBuffer(
  */
 extern SDL_DECLSPEC SDL_GPUCopyPass * SDLCALL SDL_BeginGPUCopyPass(
     SDL_GPUCommandBuffer *command_buffer);
+
+/**
+ * Begins a copy pass on a command buffer.
+ *
+ * All operations related to copying to or from buffers or textures take place
+ * inside a copy pass. You must not begin another copy pass, or a render pass
+ * or compute pass before ending the copy pass.
+ *
+ * \param command_buffer a command buffer.
+ * \param copy_pass_info a struct describing the state of the copy pass.
+ *
+ * \returns a copy pass handle.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC SDL_GPUCopyPass * SDLCALL SDL_BeginGPUCopyPass2(
+    SDL_GPUCommandBuffer *command_buffer,
+    SDL_GPUCopyPassInfo *copy_pass_info);
 
 /**
  * Uploads data from a transfer buffer to a texture.
