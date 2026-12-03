@@ -1123,6 +1123,8 @@ typedef struct VulkanCommandBuffer
 
     VkQueryPool timestampQueryPool;
     SDL_GPUBuffer *timestampBuffer; // optionally set by BeginRenderPass
+    Uint32 renderPassStartTimestampOffset;
+    Uint32 renderPassEndTimestampOffset;
 } VulkanCommandBuffer;
 
 struct VulkanCommandPool
@@ -8318,6 +8320,8 @@ static void VULKAN_BeginRenderPass(
 
     if (beginRenderPassInfo->timestamp_info != NULL) {
         vulkanCommandBuffer->timestampBuffer = beginRenderPassInfo->timestamp_info->timestamp_buffer;
+        vulkanCommandBuffer->renderPassStartTimestampOffset = beginRenderPassInfo->timestamp_info->render_pass_start_timestamp_offset;
+        vulkanCommandBuffer->renderPassEndTimestampOffset = beginRenderPassInfo->timestamp_info->render_pass_end_timestamp_offset;
     }
 
     VkRenderPassBeginInfo renderPassBeginInfo;
@@ -8373,6 +8377,16 @@ static void VULKAN_BeginRenderPass(
     VULKAN_INTERNAL_SetCurrentStencilReference(
         vulkanCommandBuffer,
         0);
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        // Timestamp begin
+        // This is written when all previous commands have been reached
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            vulkanCommandBuffer->timestampQueryPool,
+            0);
+    }
 }
 
 static void VULKAN_BindGraphicsPipeline(
@@ -8528,39 +8542,12 @@ static void VULKAN_EndRenderPass(
     Uint32 i;
 
     if (vulkanCommandBuffer->timestampBuffer != NULL) {
-        // TODO: does this actually do what we want? pipelining probably makes this meaningless.
-
-        // Vertex timestamp begin
-        // This is written when all previous commands have reached the vertex shader
+        // This is written when all previous commands have been reached
         renderer->vkCmdWriteTimestamp(
             vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
             vulkanCommandBuffer->timestampQueryPool,
-            VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
-            0);
-
-        // Vertex timestamp end
-        // This is written when all previous commands have gone past the vertex shader
-        renderer->vkCmdWriteTimestamp(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->timestampQueryPool,
-            VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT,
-            1);
-
-        // Fragment timestamp begin
-        // This is written when all previous commands have reached the fragment shader
-        renderer->vkCmdWriteTimestamp(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->timestampQueryPool,
-            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
-            2);
-
-        // Fragment timestamp end
-        // This is written when all previous commands have gone past the fragment shader
-        renderer->vkCmdWriteTimestamp(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->timestampQueryPool,
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
-            3);
+            1); // FIXME: this needs to be the multiview value, see https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdWriteTimestamp.html#_description
     }
 
     renderer->vkCmdEndRenderPass(
@@ -8596,6 +8583,45 @@ static void VULKAN_EndRenderPass(
 
         vulkanCommandBuffer->occlusionBuffer = NULL;
         vulkanCommandBuffer->occlusionQueryCount = 0;
+    }
+
+    // Copy timestamp results
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        VulkanBuffer *timestampBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            (VulkanBufferContainer*)vulkanCommandBuffer->timestampBuffer,
+            false,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->renderPassStartTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            1, // FIXME: this needs to be the multiview value, see https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdWriteTimestamp.html#_description
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->renderPassEndTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT);
+
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
+            timestampBuffer);
+
+        vulkanCommandBuffer->timestampBuffer = NULL;
     }
 
     // Memory barriers
@@ -9850,7 +9876,7 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
     VkCommandBufferAllocateInfo allocateInfo;
     VkResult vulkanResult;
     VkCommandBuffer commandBufferHandle;
-    VkQueryPool occlusionQueryPool;
+    VkQueryPool occlusionQueryPool, timestampQueryPool;
     VulkanCommandBuffer *commandBuffer;
 
     VkQueryPoolCreateInfo vkQueryPoolCreateInfo;
@@ -9868,7 +9894,21 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
         &occlusionQueryPool);
 
     if (result != VK_SUCCESS) {
-        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create query pool when allocating command buffer!");
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create occlusion query pool when allocating command buffer!");
+        return false;
+    }
+
+    vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+    vkQueryPoolCreateInfo.queryCount = 32; // Max multiview count is 16 and we write beginning and end of renderpass
+
+    result = renderer->vkCreateQueryPool(
+        renderer->logicalDevice,
+        &vkQueryPoolCreateInfo,
+        NULL,
+        &timestampQueryPool);
+
+    if (result != VK_SUCCESS) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp query pool when allocating command buffer!");
         return false;
     }
 
@@ -9990,6 +10030,7 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
     commandBuffer->swapchainRequested = false;
 
     commandBuffer->occlusionQueryPool = occlusionQueryPool;
+    commandBuffer->timestampQueryPool = timestampQueryPool;
 
     // Pool it!
 

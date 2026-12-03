@@ -2330,11 +2330,9 @@ typedef struct SDL_GPUStorageTextureReadWriteBinding
  */
 typedef struct SDL_GPUTimestampInfo
 {
-    SDL_GPUBuffer *timestamp_buffer;              /**< The buffer that timestamps will write to. */
-    Uint32 vertex_stage_start_timestamp_index;    /**< The index in the buffer where the vertex stage start timestamp will be written. */
-    Uint32 vertex_stage_end_timestamp_index;      /**< The index in the buffer where the vertex stage end timestamp will be written. */
-    Uint32 fragment_stage_start_timestamp_index;  /**< The index in the buffer where the fragment stage start timestamp will be written. */
-    Uint32 fragment_stage_end_timestamp_index;    /**< The index in the buffer where the fragment stage end timestamp will be written. */
+    SDL_GPUBuffer *timestamp_buffer;            /**< The buffer that timestamps will write to. */
+    Uint32 render_pass_start_timestamp_offset;  /**< The offset in the buffer where the render pass start timestamp will be written. */
+    Uint32 render_pass_end_timestamp_offset;    /**< The offset in the buffer where the render pass end timestamp will be written.   */
 } SDL_GPUTimestampInfo;
 
 /**
