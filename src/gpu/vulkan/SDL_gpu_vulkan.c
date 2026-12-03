@@ -2568,9 +2568,9 @@ static void VULKAN_INTERNAL_TrackUniformBuffer(
  * These indicate the current usage of that resource on the command buffer.
  * The transition from one usage mode to another indicates how the barrier should be constructed.
  *
- * For buffer reads, read usage modes can be combined. 
+ * For buffer reads, read usage modes can be combined.
  * This can be a useful shortcut in certain cases, like when reading GLTF data.
- * 
+ *
  * Pipeline barriers cannot be inserted during a render pass, but they can be inserted
  * during a compute or copy pass.
  *
@@ -2873,13 +2873,13 @@ static VulkanBufferUsageModeFlags VULKAN_INTERNAL_DefaultBufferUsageMode(
 
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_VERTEX) {
         flags |= VULKAN_BUFFER_USAGE_MODE_VERTEX_READ;
-    } 
+    }
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_INDEX) {
         flags |= VULKAN_BUFFER_USAGE_MODE_INDEX_READ;
     }
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_INDIRECT) {
         flags |= VULKAN_BUFFER_USAGE_MODE_INDIRECT;
-    } 
+    }
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) {
         flags |= VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ;
     }
@@ -2890,7 +2890,7 @@ static VulkanBufferUsageModeFlags VULKAN_INTERNAL_DefaultBufferUsageMode(
     // If no read flags are set, read-write can be the default.
     if (!flags && buffer->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE) {
         flags = VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE;
-    } 
+    }
 
     if (!flags) {
         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Buffer has no default usage mode!");
@@ -4797,7 +4797,12 @@ static Uint32 VULKAN_INTERNAL_CreateSwapchain(
     swapchainCreateInfo.presentMode = SDLToVK_PresentMode[windowData->presentMode];
     swapchainCreateInfo.clipped = VK_TRUE;
     // The old swapchain could belong to a surface that no longer exists due to app switching.
-    swapchainCreateInfo.oldSwapchain = windowData->needsSurfaceRecreate ? (VkSwapchainKHR)0 : windowData->swapchain;
+    if (windowData->needsSurfaceRecreate) {
+        swapchainCreateInfo.oldSwapchain = (VkSwapchainKHR)0;
+        VULKAN_INTERNAL_DestroySwapchain(renderer, windowData);
+    } else {
+        swapchainCreateInfo.oldSwapchain = windowData->swapchain;
+    }
     vulkanResult = renderer->vkCreateSwapchainKHR(
         renderer->logicalDevice,
         &swapchainCreateInfo,
@@ -10150,20 +10155,28 @@ static bool VULKAN_INTERNAL_AcquireSwapchainTexture(
     }
 
     if (windowData->needsSurfaceRecreate) {
+        // Need to destroy swapchain before surface
+        if (!VULKAN_Wait((SDL_GPURenderer *)renderer)) {
+            return false;
+        }
+        VULKAN_INTERNAL_DestroySwapchain(renderer, windowData);
+        windowData->needsSwapchainRecreate = true;
         SDL_VideoDevice *videoDevice = SDL_GetVideoDevice();
         SDL_assert(videoDevice);
         SDL_assert(videoDevice->Vulkan_CreateSurface);
         renderer->vkDestroySurfaceKHR(
-                renderer->instance,
-                windowData->surface,
-                NULL);
+            renderer->instance,
+            windowData->surface,
+            NULL);
+        windowData->surface = VK_NULL_HANDLE;
         if (!videoDevice->Vulkan_CreateSurface(
                 videoDevice,
                 windowData->window,
                 renderer->instance,
                 NULL, // FIXME: VAllocationCallbacks
                 &windowData->surface)) {
-            SET_STRING_ERROR_AND_RETURN("Failed to recreate Vulkan surface!", false);
+            // If can't create a surface yet, return true with no texture
+            SET_STRING_ERROR_AND_RETURN("Failed to recreate Vulkan surface!", true);
         }
     }
 
