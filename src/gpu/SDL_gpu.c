@@ -2560,6 +2560,36 @@ void SDL_DrawGPUIndexedPrimitivesIndirect(
         draw_count);
 }
 
+void SDL_BeginGPUOcclusionQuery(
+    SDL_GPURenderPass *render_pass,
+    SDL_GPUOcclusionQueryType type,
+    Uint32 offset)
+{
+    CHECK_PARAM(render_pass == NULL) {
+        SDL_InvalidParamError("render_pass");
+        return;
+    }
+
+    RENDERPASS_DEVICE->BeginOcclusionQuery(
+        RENDERPASS_COMMAND_BUFFER,
+        type,
+        offset);
+}
+
+void SDL_EndGPUOcclusionQuery(
+    SDL_GPURenderPass *render_pass,
+    Uint32 offset)
+{
+    CHECK_PARAM(render_pass == NULL) {
+        SDL_InvalidParamError("render_pass");
+        return;
+    }
+
+    RENDERPASS_DEVICE->EndOcclusionQuery(
+        RENDERPASS_COMMAND_BUFFER,
+        offset);
+}
+
 void SDL_EndGPURenderPass(
     SDL_GPURenderPass *render_pass)
 {

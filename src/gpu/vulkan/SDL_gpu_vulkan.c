@@ -1119,7 +1119,7 @@ typedef struct VulkanCommandBuffer
 
     VkQueryPool occlusionQueryPool;
     SDL_GPUBuffer *occlusionBuffer; // optionally set by BeginRenderPass
-    VulkanOcclusionQuery occlusionQueries[OCCLUSION_QUERY_POOL_SIZE * 8];
+    Uint32 occlusionQueryOffsets[OCCLUSION_QUERY_POOL_SIZE * 8];
     Uint32 occlusionQueryCount;
 } VulkanCommandBuffer;
 
@@ -8483,6 +8483,37 @@ static void VULKAN_PushFragmentUniformData(
         length);
 }
 
+static void VULKAN_BeginOcclusionQuery(
+    SDL_GPUCommandBuffer *commandBuffer,
+    SDL_GPUOcclusionQueryType type,
+    Uint32 offset)
+{
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+
+    vulkanCommandBuffer->occlusionQueryOffsets[vulkanCommandBuffer->occlusionQueryCount] = offset;
+    vulkanCommandBuffer->occlusionQueryCount += 1;
+
+    renderer->vkCmdBeginQuery(
+        vulkanCommandBuffer->commandBuffer,
+        vulkanCommandBuffer->occlusionQueryPool,
+        offset / 8,
+        type == SDL_GPU_OCCLUSION_QUERY_PRECISE ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+}
+
+static void VULKAN_EndOcclusionQuery(
+    SDL_GPUCommandBuffer *commandBuffer,
+    Uint32 offset)
+{
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+
+    renderer->vkCmdEndQuery(
+        vulkanCommandBuffer->commandBuffer,
+        vulkanCommandBuffer->occlusionQueryPool,
+        offset / 8);
+}
+
 static void VULKAN_EndRenderPass(
     SDL_GPUCommandBuffer *commandBuffer)
 {
@@ -8507,10 +8538,10 @@ static void VULKAN_EndRenderPass(
             renderer->vkCmdCopyQueryPoolResults(
                 vulkanCommandBuffer->commandBuffer,
                 vulkanCommandBuffer->occlusionQueryPool,
-                vulkanCommandBuffer->occlusionQueries[i].index,
+                vulkanCommandBuffer->occlusionQueryOffsets[i] / 8,
                 1,
                 occlusionBuffer->buffer,
-                vulkanCommandBuffer->occlusionQueries[i].offset,
+                vulkanCommandBuffer->occlusionQueryOffsets[i],
                 8,
                 VK_QUERY_RESULT_64_BIT);
         }

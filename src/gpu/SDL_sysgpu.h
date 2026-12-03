@@ -899,6 +899,15 @@ struct SDL_GPUDevice
         Uint32 offset,
         Uint32 drawCount);
 
+    void (*BeginOcclusionQuery)(
+        SDL_GPUCommandBuffer *commandBuffer,
+        SDL_GPUOcclusionQueryType type,
+        Uint32 offset);
+
+    void (*EndOcclusionQuery)(
+        SDL_GPUCommandBuffer *commandBuffer,
+        Uint32 offset);
+
     void (*EndRenderPass)(
         SDL_GPUCommandBuffer *commandBuffer);
 
@@ -1176,6 +1185,8 @@ struct SDL_GPUDevice
     ASSIGN_DRIVER_FUNC(DrawPrimitives, name)                \
     ASSIGN_DRIVER_FUNC(DrawPrimitivesIndirect, name)        \
     ASSIGN_DRIVER_FUNC(DrawIndexedPrimitivesIndirect, name) \
+    ASSIGN_DRIVER_FUNC(BeginOcclusionQuery, name)           \
+    ASSIGN_DRIVER_FUNC(EndOcclusionQuery, name)             \
     ASSIGN_DRIVER_FUNC(EndRenderPass, name)                 \
     ASSIGN_DRIVER_FUNC(BeginComputePass, name)              \
     ASSIGN_DRIVER_FUNC(BindComputePipeline, name)           \

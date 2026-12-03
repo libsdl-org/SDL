@@ -1372,7 +1372,7 @@ typedef enum SDL_GPUSamplerAddressMode
  *
  * \since This enum is available since SDL 3.6.0.
  *
- * \sa SDL_BeginOcclusionQuery
+ * \sa SDL_BeginGPUOcclusionQuery
  */
 typedef enum SDL_GPUOcclusionQueryType
 {
@@ -4548,9 +4548,9 @@ extern SDL_DECLSPEC void SDLCALL SDL_DrawGPUIndexedPrimitivesIndirect(
  *
  * \since This function is available since SDL 3.6.0.
  *
- * \sa SDL_EndOcclusionQuery
+ * \sa SDL_EndGPUOcclusionQuery
  */
-extern SDL_DECLSPEC void SDLCALL SDL_BeginOcclusionQuery(
+extern SDL_DECLSPEC void SDLCALL SDL_BeginGPUOcclusionQuery(
     SDL_GPURenderPass *render_pass,
     SDL_GPUOcclusionQueryType type,
     Uint32 offset);
@@ -4560,13 +4560,13 @@ extern SDL_DECLSPEC void SDLCALL SDL_BeginOcclusionQuery(
  *
  * \param render_pass a render pass handle.
  * \param offset a location in bytes relative to the start of the render pass's occlusion buffer.
- *               This offset must have been previously provided to SDL_BeginOcclusionQuery.
+ *               This offset must have been previously provided to SDL_BeginGPUOcclusionQuery.
  *
  * \since This function is available since SDL 3.6.0.
  *
- * \sa SDL_BeginOcclusionQuery
+ * \sa SDL_BeginGPUOcclusionQuery
  */
-extern SDL_DECLSPEC void SDLCALL SDL_EndOcclusionQuery(
+extern SDL_DECLSPEC void SDLCALL SDL_EndGPUOcclusionQuery(
     SDL_GPURenderPass *render_pass,
     Uint32 offset);
 
