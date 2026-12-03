@@ -902,6 +902,7 @@ SDL_JoystickDevice *SDL_CreateJoystickDevice(SDL_JoystickDriver *driver, size_t 
     device->driver = driver;
     device->player_index = -1;
     device->steam_virtual_gamepad_slot = -1;
+    device->system_guide_button = -1;
     return device;
 }
 
@@ -1037,16 +1038,15 @@ static bool SDL_DevicesMatch(SDL_JoystickDevice *a, SDL_JoystickDevice *b)
     return false;
 }
 
-static bool SDL_DeviceHidden(SDL_JoystickDevice *device, SDL_JoystickDevice *devices)
+static SDL_JoystickDevice *SDL_DeviceHidden(SDL_JoystickDevice *device, SDL_JoystickDevice *devices)
 {
     // Check to see whether this device is hidden by a higher priority driver
-    while (devices->driver != device->driver) {
-        if (SDL_DevicesMatch(device, devices)) {
-            return true;
+    for (SDL_JoystickDevice *candidate = devices; candidate->driver != device->driver; candidate = candidate->next) {
+        if (SDL_DevicesMatch(device, candidate)) {
+            return candidate;
         }
-        devices = devices->next;
     }
-    return false;
+    return NULL;
 }
 
 static SDL_JoystickDevice *SDL_RemoveHiddenDevices(SDL_JoystickDevice *devices)
@@ -1055,8 +1055,15 @@ static SDL_JoystickDevice *SDL_RemoveHiddenDevices(SDL_JoystickDevice *devices)
     SDL_JoystickDevice *prev = NULL;
     while (device) {
         SDL_JoystickDevice *next = device->next;
-
-        if (SDL_DeviceHidden(device, devices)) {
+        SDL_JoystickDevice *hiding = SDL_DeviceHidden(device, devices);
+        if (hiding) {
+#if defined(SDL_JOYSTICK_HIDAPI) && defined(SDL_JOYSTICK_MFI)
+            if (hiding->driver == &SDL_HIDAPI_JoystickDriver &&
+                device->driver == &SDL_IOS_JoystickDriver) {
+                // The existing device hid a GCController and the system is managing the guide button
+                hiding->system_guide_button = SDL_GAMEPAD_BUTTON_GUIDE;
+            }
+#endif
             SDL_DestroyJoystickDevice(device);
             if (prev) {
                 prev->next = next;
@@ -1158,6 +1165,14 @@ static void SDL_ProcessPendingJoystickDevices(SDL_JoystickDevice *pending_device
             if (device) {
                 // Copy any updated state from the new device
                 old->initializing = device->initializing;
+                if (old->system_guide_button != device->system_guide_button) {
+                    old->system_guide_button = device->system_guide_button;
+                    for (SDL_Joystick *joystick = SDL_joysticks; joystick; joystick = joystick->next) {
+                        if (joystick->instance_id == old->instance_id) {
+                            joystick->system_guide_button = old->system_guide_button;
+                        }
+                    }
+                }
                 SDL_DestroyJoystickDevice(device);
                 keep = true;
             } else {
@@ -2286,6 +2301,7 @@ SDL_Joystick *SDL_OpenJoystick(SDL_JoystickID instance_id)
 #ifdef SDL_JOYSTICK_VIRTUAL
     joystick->is_virtual = (driver == &SDL_VIRTUAL_JoystickDriver);
 #endif
+    joystick->system_guide_button = device->system_guide_button;
 
     // Set the default connection state from the bus, drivers can override this in Open()
     Uint16 bus = SDL_GetJoystickGUIDBus(device->guid);
@@ -3818,6 +3834,15 @@ void SDL_SendJoystickHat(Uint64 timestamp, SDL_Joystick *joystick, Uint8 hat, Ui
     }
 }
 
+static bool SDL_SystemGuideButtonAvailable(void)
+{
+#if defined(SDL_PLATFORM_MACOS) && defined(SDL_JOYSTICK_MFI)
+    return MAC_SystemGuideButtonAvailable();
+#else
+    return true;
+#endif
+}
+
 void SDL_SendJoystickButton(Uint64 timestamp, SDL_Joystick *joystick, Uint8 button, bool down)
 {
     SDL_AssertJoysticksLocked();
@@ -3853,6 +3878,12 @@ void SDL_SendJoystickButton(Uint64 timestamp, SDL_Joystick *joystick, Uint8 butt
      * release. */
     if (SDL_PrivateJoystickShouldIgnoreEvent()) {
         if (down) {
+            return;
+        }
+    }
+
+    if (button == joystick->system_guide_button) {
+        if (down && !SDL_SystemGuideButtonAvailable()) {
             return;
         }
     }

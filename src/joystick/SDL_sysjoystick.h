@@ -82,6 +82,7 @@ struct SDL_JoystickDevice
     char *container_id;
     int player_index;
     int steam_virtual_gamepad_slot;
+    int system_guide_button;
 
     struct SDL_JoystickDevice *next;
 
@@ -188,6 +189,7 @@ struct SDL_Joystick
     SDL_PowerState battery_state _guarded;
     int battery_percent _guarded;
 
+    int system_guide_button _guarded;
     bool delayed_guide_button _guarded;      // true if this device has the guide button event delayed
 
     SDL_SensorID accel_sensor _guarded;
