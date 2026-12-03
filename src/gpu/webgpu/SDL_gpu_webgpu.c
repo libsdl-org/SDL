@@ -5927,7 +5927,7 @@ static bool WEBGPU_PrepareDriver(SDL_VideoDevice *this, SDL_PropertiesID props)
     // TODO: This.
     // There used to be code here, but it hadn't been updated in a while.
     // (Quite frankly, I just got annoyed that it clogged the console with debug device creation information since it uses the same functions)
-    return true;
+    return SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_WGSL_BOOLEAN, false);
 }
 
 static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, SDL_PropertiesID props)
