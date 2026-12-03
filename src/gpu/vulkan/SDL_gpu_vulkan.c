@@ -72,7 +72,6 @@ typedef struct VulkanExtensions
 #define LARGE_ALLOCATION_INCREMENT    67108864 // 64  MiB
 #define MAX_UBO_SECTION_SIZE          4096     // 4   KiB
 #define DESCRIPTOR_POOL_SIZE          128
-#define OCCLUSION_QUERY_POOL_SIZE     128
 #define WINDOW_PROPERTY_DATA          "SDL.internal.gpu.vulkan.data"
 
 #define IDENTITY_SWIZZLE               \
@@ -1119,8 +1118,11 @@ typedef struct VulkanCommandBuffer
 
     VkQueryPool occlusionQueryPool;
     SDL_GPUBuffer *occlusionBuffer; // optionally set by BeginRenderPass
-    Uint32 occlusionQueryOffsets[OCCLUSION_QUERY_POOL_SIZE * 8];
+    Uint32 occlusionQueryOffsets[MAX_OCCLUSION_QUERIES_PER_PASS];
     Uint32 occlusionQueryCount;
+
+    VkQueryPool timestampQueryPool;
+    SDL_GPUBuffer *timestampBuffer; // optionally set by BeginRenderPass
 } VulkanCommandBuffer;
 
 struct VulkanCommandPool
@@ -8314,6 +8316,10 @@ static void VULKAN_BeginRenderPass(
 
     vulkanCommandBuffer->occlusionBuffer = occlusionBuffer;
 
+    if (beginRenderPassInfo->timestamp_info != NULL) {
+        vulkanCommandBuffer->timestampBuffer = beginRenderPassInfo->timestamp_info->timestamp_buffer;
+    }
+
     VkRenderPassBeginInfo renderPassBeginInfo;
     renderPassBeginInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     renderPassBeginInfo.pNext = NULL;
@@ -8520,6 +8526,42 @@ static void VULKAN_EndRenderPass(
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
     Uint32 i;
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        // TODO: does this actually do what we want? pipelining probably makes this meaningless.
+
+        // Vertex timestamp begin
+        // This is written when all previous commands have reached the vertex shader
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            VK_PIPELINE_STAGE_VERTEX_SHADER_BIT,
+            0);
+
+        // Vertex timestamp end
+        // This is written when all previous commands have gone past the vertex shader
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            VK_PIPELINE_STAGE_TESSELLATION_CONTROL_SHADER_BIT,
+            1);
+
+        // Fragment timestamp begin
+        // This is written when all previous commands have reached the fragment shader
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            2);
+
+        // Fragment timestamp end
+        // This is written when all previous commands have gone past the fragment shader
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT,
+            3);
+    }
 
     renderer->vkCmdEndRenderPass(
         vulkanCommandBuffer->commandBuffer);
@@ -9816,7 +9858,7 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
     vkQueryPoolCreateInfo.pNext = NULL;
     vkQueryPoolCreateInfo.flags = 0;
     vkQueryPoolCreateInfo.pipelineStatistics = 0;
-    vkQueryPoolCreateInfo.queryCount = OCCLUSION_QUERY_POOL_SIZE;
+    vkQueryPoolCreateInfo.queryCount = MAX_OCCLUSION_QUERIES_PER_PASS;
     vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_OCCLUSION;
 
     VkResult result = renderer->vkCreateQueryPool(

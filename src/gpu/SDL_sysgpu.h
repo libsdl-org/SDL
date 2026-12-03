@@ -40,6 +40,7 @@
 #define MAX_COLOR_TARGET_BINDINGS      8
 #define MAX_PRESENT_COUNT              16
 #define MAX_FRAMES_IN_FLIGHT           3
+#define MAX_OCCLUSION_QUERIES_PER_PASS 128
 
 // Common Structs
 

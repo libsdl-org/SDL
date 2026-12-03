@@ -2322,6 +2322,22 @@ typedef struct SDL_GPUStorageTextureReadWriteBinding
 } SDL_GPUStorageTextureReadWriteBinding;
 
 /**
+ * A structure specifying parameters related to timestamp queries.
+ *
+ * \since This struct is available since SDL 3.6.0.
+ *
+ * \sa SDL_GPURenderPassInfo
+ */
+typedef struct SDL_GPUTimestampInfo
+{
+    SDL_GPUBuffer *timestamp_buffer;              /**< The buffer that timestamps will write to. */
+    Uint32 vertex_stage_start_timestamp_index;    /**< The index in the buffer where the vertex stage start timestamp will be written. */
+    Uint32 vertex_stage_end_timestamp_index;      /**< The index in the buffer where the vertex stage end timestamp will be written. */
+    Uint32 fragment_stage_start_timestamp_index;  /**< The index in the buffer where the fragment stage start timestamp will be written. */
+    Uint32 fragment_stage_end_timestamp_index;    /**< The index in the buffer where the fragment stage end timestamp will be written. */
+} SDL_GPUTimestampInfo;
+
+/**
  * A structure specifying the parameters of a render pass.
  *
  * \since This struct is available since SDL 3.6.0.
@@ -2331,6 +2347,7 @@ typedef struct SDL_GPUStorageTextureReadWriteBinding
  * \sa SDL_GPUStorageTextureReadWriteBinding
  * \sa SDL_GPUStorageBufferReadWriteBinding
  * \sa SDL_GPUBuffer
+ * \sa SDL_GPUTimestampInfo
  * \sa SDL_BeginGPURenderPass2
  */
 typedef struct SDL_GPURenderPassInfo
@@ -2347,6 +2364,7 @@ typedef struct SDL_GPURenderPassInfo
     const SDL_GPUStorageBufferReadWriteBinding *readwrite_fragment_storage_buffer_bindings;    /**< An array of read-write buffer bindings for use in the fragment shader. May be NULL. */
     Uint32 num_readwrite_fragment_storage_buffer_bindings;                                     /**< The number of read-write buffer bindings in the readwrite_fragment_storage_buffer_bindings array. */
     SDL_GPUBuffer *occlusion_buffer;                                                           /**< A buffer where occlusion query results can be written. May be NULL. */
+    const SDL_GPUTimestampInfo *timestamp_info;                                                /**< A buffer and indices where timestamp information can be written. May be NULL. */
 } SDL_GPURenderPassInfo;
 
 /* Functions */
