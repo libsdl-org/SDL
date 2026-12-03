@@ -272,7 +272,7 @@ static SDL_Joystick *GetJoystickByDeviceId(int device_id)
     return NULL;
 }
 
-bool Android_OnPadDown(int device_id, int keycode, int scancode)
+bool Android_OnJoyButton(int device_id, int keycode, int scancode, bool down)
 {
     Uint64 timestamp = SDL_GetTicksNS();
     int button = keycode_to_SDL(keycode);
@@ -283,11 +283,11 @@ bool Android_OnPadDown(int device_id, int keycode, int scancode)
         SDL_LockJoysticks();
         SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
         if (joystick) {
-            SDL_SendJoystickButton(timestamp, joystick, button, true);
+            SDL_SendJoystickButton(timestamp, joystick, button, down);
             SDL_UnlockJoysticks();
         } else {
             SDL_UnlockJoysticks();
-            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, keycode, button_to_scancode(button), true);
+            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, keycode, button_to_scancode(button), down);
         }
         return true;
     }
@@ -295,30 +295,7 @@ bool Android_OnPadDown(int device_id, int keycode, int scancode)
     return false;
 }
 
-bool Android_OnPadUp(int device_id, int keycode, int scancode)
-{
-    Uint64 timestamp = SDL_GetTicksNS();
-    int button = keycode_to_SDL(keycode);
-    if (button < 0) {
-        button = scancode_to_SDL(scancode);
-    }
-    if (button >= 0) {
-        SDL_LockJoysticks();
-        SDL_Joystick *joystick = GetJoystickByDeviceId(device_id);
-        if (joystick) {
-            SDL_SendJoystickButton(timestamp, joystick, button, false);
-            SDL_UnlockJoysticks();
-        } else {
-            SDL_UnlockJoysticks();
-            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, keycode, button_to_scancode(button), false);
-        }
-        return true;
-    }
-
-    return false;
-}
-
-bool Android_OnJoy(int device_id, int axis, float value)
+bool Android_OnJoyAxis(int device_id, int axis, float value)
 {
     Uint64 timestamp = SDL_GetTicksNS();
 
@@ -333,7 +310,7 @@ bool Android_OnJoy(int device_id, int axis, float value)
     return true;
 }
 
-bool Android_OnHat(int device_id, int hat_id, int x, int y)
+bool Android_OnJoyHat(int device_id, int hat_id, int x, int y)
 {
     Uint64 timestamp = SDL_GetTicksNS();
     const int DPAD_UP_MASK = (1 << SDL_GAMEPAD_BUTTON_DPAD_UP);
