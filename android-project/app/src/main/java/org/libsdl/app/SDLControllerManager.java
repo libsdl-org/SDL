@@ -55,7 +55,7 @@ public class SDLControllerManager
     static native void nativeRemoveJoystick(int device_id);
     static native void nativeAddHaptic(int device_id, String name);
     static native void nativeRemoveHaptic(int device_id);
-    static public native boolean onNativeButton(int device_id, int keycode, int scancode, boolean down);
+    static native boolean onNativeButton(int device_id, int keycode, int scancode, boolean down);
     static native void onNativeAxis(int device_id, int axis, float value);
     static native void onNativeHat(int device_id, int hat_id, int x, int y);
     static native void onNativeSensor(int device_id, int sensor_type, long sensor_timestamp, float x, float y, float z);
@@ -101,6 +101,10 @@ public class SDLControllerManager
     }
 
     // Joystick glue code, just a series of stubs that redirect to the SDLJoystickHandler instance
+    static public boolean handleJoystickKeyEvent(KeyEvent event) {
+        return mJoystickHandler != null && mJoystickHandler.handleKeyEvent(event);
+    }
+
     static public boolean handleJoystickMotionEvent(MotionEvent event) {
         return mJoystickHandler != null && mJoystickHandler.handleMotionEvent(event);
     }
@@ -480,6 +484,25 @@ class SDLJoystickHandler {
             }
         }
         return null;
+    }
+
+    /**
+     * Handles given KeyEvent.
+     * @param event the event to be handled.
+     * @return if given event was processed.
+     */
+    boolean handleKeyEvent(KeyEvent event) {
+        // Note that we process events with specific key codes here
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (SDLControllerManager.onNativeButton(event.getDeviceId(), event.getKeyCode(), event.getScanCode(), true)) {
+                return true;
+            }
+        } else if (event.getAction() == KeyEvent.ACTION_UP) {
+            if (SDLControllerManager.onNativeButton(event.getDeviceId(), event.getKeyCode(), event.getScanCode(), false)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
