@@ -1701,15 +1701,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         // SOURCE_JOYSTICK, while its key events arrive from the keyboard source
         // So, retrieve the device itself and check all of its sources
         if (SDL.isControllerManagerReady() && SDLControllerManager.isDeviceSDLJoystick(device)) {
-            // Note that we process events with specific key codes here
-            if (event.getAction() == KeyEvent.ACTION_DOWN) {
-                if (SDLControllerManager.onNativeButton(deviceId, keyCode, event.getScanCode(), true)) {
-                    return true;
-                }
-            } else if (event.getAction() == KeyEvent.ACTION_UP) {
-                if (SDLControllerManager.onNativeButton(deviceId, keyCode, event.getScanCode(), false)) {
-                    return true;
-                }
+            if (SDLControllerManager.handleJoystickKeyEvent(event)) {
+                return true;
             }
         }
 

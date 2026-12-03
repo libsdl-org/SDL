@@ -101,6 +101,10 @@ public class SDLControllerManager
     }
 
     // Joystick glue code, just a series of stubs that redirect to the SDLJoystickHandler instance
+    static public boolean handleJoystickKeyEvent(KeyEvent event) {
+        return mJoystickHandler != null && mJoystickHandler.handleKeyEvent(event);
+    }
+
     static public boolean handleJoystickMotionEvent(MotionEvent event) {
         return mJoystickHandler != null && mJoystickHandler.handleMotionEvent(event);
     }
@@ -480,6 +484,25 @@ class SDLJoystickHandler {
             }
         }
         return null;
+    }
+
+    /**
+     * Handles given KeyEvent.
+     * @param event the event to be handled.
+     * @return if given event was processed.
+     */
+    boolean handleKeyEvent(KeyEvent event) {
+        // Note that we process events with specific key codes here
+        if (event.getAction() == KeyEvent.ACTION_DOWN) {
+            if (SDLControllerManager.onNativeButton(event.getDeviceId(), event.getKeyCode(), event.getScanCode(), true)) {
+                return true;
+            }
+        } else if (event.getAction() == KeyEvent.ACTION_UP) {
+            if (SDLControllerManager.onNativeButton(event.getDeviceId(), event.getKeyCode(), event.getScanCode(), false)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**
