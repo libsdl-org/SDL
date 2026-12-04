@@ -1865,7 +1865,7 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
         &(SDL_GPURenderPassInfo){
             .color_target_infos = color_target_infos,
             .num_color_targets = num_color_targets,
-            .depth_stencil_target_info = &(SDL_GPUDepthStencilTargetInfo2){
+            .depth_stencil_target_info = depth_stencil_target_info == NULL ? NULL : &(SDL_GPUDepthStencilTargetInfo2){
                 .texture = depth_stencil_target_info->texture,
                 .clear_depth = depth_stencil_target_info->clear_depth,
                 .load_op = depth_stencil_target_info->load_op,
