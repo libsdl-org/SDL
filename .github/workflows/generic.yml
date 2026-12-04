@@ -312,7 +312,7 @@ jobs:
         if: ${{ matrix.platform.run-installed-tests }}
         run: |
           export LD_LIBRARY_PATH="${{ github.workspace }}/prefix/lib"
-          export XDG_DATA_DIRS="${{ github.workspace }}/prefix/share:/usr/local/share/:/usr/share/
+          export XDG_DATA_DIRS="${{ github.workspace }}/prefix/share:/usr/local/share/:/usr/share/"
 
           cmake/test/test_installed.sh
       - name: 'Verify CMake configuration files'
