@@ -278,7 +278,7 @@ extern "C" {
  *
  * This hint should be set before a window is created.
  *
- * \since This hint is available since SDL 3.5.0.
+ * \since This hint is available since SDL 3.6.0.
  */
 #define SDL_HINT_APPLE_TV_REMOTE_SWIPE_GESTURES "SDL_APPLE_TV_REMOTE_SWIPE_GESTURES"
 
@@ -1317,6 +1317,8 @@ extern "C" {
  *
  * This hint should be set before the OpenXR loader is loaded. For example,
  * creating an OpenXR GPU device will load the OpenXR loader.
+ *
+ * \since This hint is available since SDL 3.6.0.
  */
 #define SDL_HINT_OPENXR_LIBRARY "SDL_OPENXR_LIBRARY"
 
@@ -1557,7 +1559,7 @@ extern "C" {
  *
  * This hint can be set anytime.
  *
- * \since This hint is available since SDL 3.4.4.
+ * \since This hint is available since SDL 3.6.0.
  */
 #define SDL_HINT_JOYSTICK_DRUM_DEVICES "SDL_JOYSTICK_DRUM_DEVICES"
 
@@ -1713,7 +1715,7 @@ extern "C" {
  *
  * This hint can be set anytime.
  *
- * \since This hint is available since SDL 3.4.4.
+ * \since This hint is available since SDL 3.6.0.
  */
 #define SDL_HINT_JOYSTICK_GUITAR_DEVICES "SDL_JOYSTICK_GUITAR_DEVICES"
 
@@ -2162,7 +2164,7 @@ extern "C" {
  *
  * This hint should be set before initializing joysticks and gamepads.
  *
- * \since This hint is available since SDL 3.5.0.
+ * \since This hint is available since SDL 3.6.0.
  */
 #define SDL_HINT_JOYSTICK_HIDAPI_GAMESIR "SDL_JOYSTICK_HIDAPI_GAMESIR"
 

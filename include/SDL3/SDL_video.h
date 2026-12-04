@@ -1155,7 +1155,7 @@ extern SDL_DECLSPEC SDL_Window ** SDLCALL SDL_GetWindows(int *count);
  *   buffer if possible
  * - `SDL_WINDOW_MOUSE_CAPTURE`: window has mouse captured (unrelated to
  *   MOUSE_GRABBED)
- * - `SDL_WINDOW_MOUSE_PASSTHROUGH`: window is transparent to mouse input
+ * - `SDL_WINDOW_MOUSE_PASSTHROUGH`: window is transparent to mouse input (since SDL 3.6.0)
  * - `SDL_WINDOW_ALWAYS_ON_TOP`: window should always be above others
  * - `SDL_WINDOW_UTILITY`: window should be treated as a utility window, not
  *   showing in the task bar and window list
@@ -1344,7 +1344,7 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_CreatePopupWindow(SDL_Window *paren
  * - `SDL_PROP_WINDOW_CREATE_MOUSE_GRABBED_BOOLEAN`: true if the window starts
  *   with grabbed mouse focus
  * - `SDL_PROP_WINDOW_CREATE_MOUSE_PASSTHROUGH_BOOLEAN`: true if the window
- *   should be transparent to mouse input
+ *   should be transparent to mouse input (since SDL 3.6.0)
  * - `SDL_PROP_WINDOW_CREATE_OPENGL_BOOLEAN`: true if the window will be used
  *   with OpenGL rendering
  * - `SDL_PROP_WINDOW_CREATE_PARENT_POINTER`: an SDL_Window that will be the
@@ -1400,13 +1400,13 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_CreatePopupWindow(SDL_Window *paren
  *   stable identifier for toplevel windows for the purpose of allowing the
  *   compositor to save/restore their state between runs. This should be human
  *   readable, but not translated, and must be unique for each individual
- *   window.
+ *   window. (since SDL 3.6.0)
  * - `SDL_PROP_WINDOW_CREATE_WAYLAND_WL_SURFACE_POINTER` - the wl_surface
  *   associated with the window, if you want to wrap an existing window. See
  *   [README-wayland](README-wayland) for more information.
  * - `SDL_PROP_WINDOW_CREATE_WAYLAND_ENABLE_INSETS_BOOLEAN` - true if the
  *   application wants to enable custom border inset window properties. See
- *   [README-wayland](README-wayland) for more information.
+ *   [README-wayland](README-wayland) for more information. (since SDL 3.6.0)
  *
  * These are additional supported properties on Windows:
  *
@@ -1415,7 +1415,7 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_CreatePopupWindow(SDL_Window *paren
  * - `SDL_PROP_WINDOW_CREATE_WIN32_PIXEL_FORMAT_HWND_POINTER`: optional,
  *   another window to share pixel format with, useful for OpenGL windows
  * - `SDL_PROP_WINDOW_CREATE_WIN32_STYLE_EX_NUMBER`: the window style
- *   (WS_EX_*) flags to use instead of the defaults.
+ *   (WS_EX_*) flags to use instead of the defaults. (since SDL 3.6.0)
  *
  * These are additional supported properties with X11:
  *
@@ -1449,7 +1449,7 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_CreatePopupWindow(SDL_Window *paren
  *   window is created with enhanced features allowing curved display. The
  *   curvature in the settings is defined as a radius in millimeters. A common
  *   value for a gaming monitor is 1000 and a setting string for that would be
- *   "{\"curvatureRadius\":1000}".
+ *   "{\"curvatureRadius\":1000}". (since SDL 3.6.0)
  *
  * If this window is being created to be used with an SDL_Renderer, you should
  * not add a graphics API specific property
@@ -1601,11 +1601,11 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_GetWindowParent(SDL_Window *window)
  * On OpenHarmony/HarmonyOS:
  *
  * - `SDL_PROP_WINDOW_OPENHARMONY_XCOMPONENT_POINTER`: the OH_NativeXComponent
- *   associated with the window
+ *   associated with the window (since SDL 3.6.0)
  * - `SDL_PROP_WINDOW_OPENHARMONY_WINDOW_POINTER`: the OHNativeWindow
- *   associated with the window
+ *   associated with the window (since SDL 3.6.0)
  * - `SDL_PROP_WINDOW_OPENHARMONY_SURFACE_POINTER`: the EGLSurface associated
- *   with the window
+ *   with the window (since SDL 3.6.0)
  *
  * On iOS:
  *
@@ -1645,9 +1645,9 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_GetWindowParent(SDL_Window *window)
  * On QNX:
  *
  * - `SDL_PROP_WINDOW_QNX_WINDOW_POINTER`: the screen_window_t associated with
- *   the window.
+ *   the window. (since SDL 3.6.0)
  * - `SDL_PROP_WINDOW_QNX_SURFACE_POINTER`: the EGLSurface associated with the
- *   window
+ *   window (since SDL 3.6.0)
  *
  * On Vivante:
  *
@@ -1688,7 +1688,7 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_GetWindowParent(SDL_Window *window)
  *   SDL_PROP_WINDOW_CREATE_WAYLAND_WINDOW_ID_STRING, and used as an
  *   identifier for session management. Setting this to null or an empty
  *   string ("") before hiding or destroying the window will cause any session
- *   information associated with the window to be removed
+ *   information associated with the window to be removed (since SDL 3.6.0)
  * - `SDL_PROP_WINDOW_WAYLAND_XDG_SURFACE_POINTER`: the xdg_surface associated
  *   with the window
  * - `SDL_PROP_WINDOW_WAYLAND_XDG_TOPLEVEL_POINTER`: the xdg_toplevel role
@@ -1700,13 +1700,13 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_GetWindowParent(SDL_Window *window)
  * - `SDL_PROP_WINDOW_WAYLAND_XDG_POSITIONER_POINTER`: the xdg_positioner
  *   associated with the window, in popup mode
  * - `SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_LEFT_NUMBER`: the left border inset
- *   of the visible window
+ *   of the visible window (since SDL 3.6.0)
  * - `SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_TOP_NUMBER`: the top border inset
- *   of the visible window
+ *   of the visible window (since SDL 3.6.0)
  * - `SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_RIGHT_NUMBER`: the right border
- *   inset of the visible window
+ *   inset of the visible window (since SDL 3.6.0)
  * - `SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_BOTTOM_NUMBER`: the bottom border
- *   inset of the visible window
+ *   inset of the visible window (since SDL 3.6.0)
  *
  * On X11:
  *
@@ -1728,7 +1728,7 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_GetWindowParent(SDL_Window *window)
  *
  * - `SDL_PROP_WINDOW_VISIONOS_SETTINGS_STRING`: the current settings of the
  *   window in JSON format, or NULL if the window has standard UIKit behavior.
- *   SDL_EVENT_WINDOW_SETTINGS_CHANGED is sent when this value changes.
+ *   SDL_EVENT_WINDOW_SETTINGS_CHANGED is sent when this value changes. (since SDL 3.6.0)
  *
  * \param window the window to query.
  * \returns a valid property ID on success or 0 on failure; call

@@ -137,7 +137,7 @@ typedef enum SDL_RendererLogicalPresentation
     SDL_LOGICAL_PRESENTATION_LETTERBOX,     /**< The rendered content is fit to the largest dimension and the other dimension is letterboxed with the clear color */
     SDL_LOGICAL_PRESENTATION_OVERSCAN,      /**< The rendered content is fit to the smallest dimension and the other dimension extends beyond the output bounds */
     SDL_LOGICAL_PRESENTATION_INTEGER_SCALE, /**< The rendered content is scaled up by integer multiples to fit the output resolution */
-    SDL_LOGICAL_PRESENTATION_CUSTOM         /**< The rendered content is stretched to a rectangle set with SDL_SetRenderLogicalPresentationRect() */
+    SDL_LOGICAL_PRESENTATION_CUSTOM         /**< The rendered content is stretched to a rectangle set with SDL_SetRenderLogicalPresentationRect() (since SDL 3.6.0) */
 } SDL_RendererLogicalPresentation;
 
 /**
@@ -304,24 +304,24 @@ extern SDL_DECLSPEC SDL_Renderer * SDLCALL SDL_CreateRenderer(SDL_Window *window
  * - `SDL_PROP_RENDERER_CREATE_GPU_SHADERS_SPIRV_BOOLEAN`: the app is able to
  *   provide SPIR-V shaders to SDL_GPURenderState, optional.
  * - `SDL_PROP_RENDERER_CREATE_GPU_SHADERS_DXBC_BOOLEAN`: the app is able to
- *   provide DXBC shaders to SDL_GPURenderState, optional.
+ *   provide DXBC shaders to SDL_GPURenderState, optional. (since SDL 3.6.0)
  * - `SDL_PROP_RENDERER_CREATE_GPU_SHADERS_DXIL_BOOLEAN`: the app is able to
  *   provide DXIL shaders to SDL_GPURenderState, optional.
  * - `SDL_PROP_RENDERER_CREATE_GPU_SHADERS_MSL_BOOLEAN`: the app is able to
  *   provide MSL shaders to SDL_GPURenderState, optional.
  * - `SDL_PROP_RENDERER_CREATE_GPU_SHADERS_METALLIB_BOOLEAN`: the app is able
- *   to provide metallib shaders to SDL_GPURenderState, optional.
+ *   to provide metallib shaders to SDL_GPURenderState, optional. (since SDL 3.6.0)
  * - `SDL_PROP_RENDERER_CREATE_GPU_SHADERS_PRIVATE_BOOLEAN`: the app is able
- *   to provide shaders for an NDA'd platform to SDL_GPURenderState, optional.
+ *   to provide shaders for an NDA'd platform to SDL_GPURenderState, optional. (since SDL 3.6.0)
  *
  * With the metal renderer:
  *
  * - `SDL_PROP_RENDERER_CREATE_METAL_DEVICE_POINTER`: the MTLDevice to use
- *   with the renderer, optional.
+ *   with the renderer, optional. (since SDL 3.6.0)
  * - `SDL_PROP_RENDERER_CREATE_METAL_COMMAND_QUEUE_POINTER`: the
  *   MTLCommandQueue to use with the renderer, optional. If you set this
  *   property it will implicitly set (and override)
- *   `SDL_PROP_RENDERER_CREATE_METAL_DEVICE_POINTER`.
+ *   `SDL_PROP_RENDERER_CREATE_METAL_DEVICE_POINTER`. (since SDL 3.6.0)
  *
  * With the vulkan renderer:
  *
@@ -579,11 +579,11 @@ extern SDL_DECLSPEC const char * SDLCALL SDL_GetRendererName(SDL_Renderer *rende
  * With the metal renderer:
  *
  * - `SDL_PROP_RENDERER_METAL_DEVICE_POINTER`: the MTLDevice associated with
- *   the renderer
+ *   the renderer (since SDL 3.6.0)
  * - `SDL_PROP_RENDERER_METAL_COMMAND_QUEUE_POINTER`: the MTLCommandQueue
  *   associated with the renderer. Work submitted on this queue will be
  *   ordered relative to other rendering. SDL_FlushRenderer() can be used to
- *   guarantee the current rendering has been submitted.
+ *   guarantee the current rendering has been submitted. (since SDL 3.6.0)
  *
  * With the vulkan renderer:
  *
@@ -806,18 +806,18 @@ extern SDL_DECLSPEC SDL_Texture * SDLCALL SDL_CreateTextureFromSurface(SDL_Rende
  *   associated with the texture, if you want to create a texture from an
  *   existing pixel buffer.
  * - `SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_POINTER`: the MTLTexture
- *   associated with the texture, if you want to wrap an existing texture.
+ *   associated with the texture, if you want to wrap an existing texture. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_UV_POINTER`: the MTLTexture
  *   associated with the UV plane of an NV12 texture, if you want to wrap an
- *   existing texture.
+ *   existing texture. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_U_POINTER`: the MTLTexture
  *   associated with the U plane of a YUV texture, if you want to wrap an
- *   existing texture.
+ *   existing texture. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_V_POINTER`: the MTLTexture
  *   associated with the V plane of a YUV texture, if you want to wrap an
- *   existing texture.
+ *   existing texture. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_USAGE_NUMBER`: any additional
- *   MTLTextureUsage that this texture should have, defaults to 0.
+ *   MTLTextureUsage that this texture should have, defaults to 0. (since SDL 3.6.0)
  *
  * With the opengl renderer:
  *
@@ -855,18 +855,18 @@ extern SDL_DECLSPEC SDL_Texture * SDLCALL SDL_CreateTextureFromSurface(SDL_Rende
  *   planes, and for YUV style textures it is the VkImage holding the Y plane.
  * - `SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_UV_NUMBER`: the VkImage
  *   associated with the UV plane of an NV12 texture, if you want to wrap an
- *   existing texture.
+ *   existing texture. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_U_NUMBER`: the VkImage associated
  *   with the U plane of a YUV texture, if you want to wrap an existing
- *   texture.
+ *   texture. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_V_NUMBER`: the VkImage associated
  *   with the V plane of a YUV texture, if you want to wrap an existing
- *   texture.
+ *   texture. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_VULKAN_LAYOUT_NUMBER`: the VkImageLayout for the
  *   VkImage, defaults to VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.
  * - `SDL_PROP_TEXTURE_CREATE_VULKAN_USAGE_NUMBER`: additional VK_IMAGE_USAGE
  *   bits that should be used when creating the texture. VkImage, defaults to
- *   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL.
+ *   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_VULKAN_ANDROID_HARDWARE_BUFFER_POINTER`: the
  *   AHardwareBuffer to sample from, if you want to use an existing Android
  *   hardware buffer as the texture. You must use SDL_PIXELFORMAT_EXTERNAL_OES
@@ -874,7 +874,7 @@ extern SDL_DECLSPEC SDL_Texture * SDLCALL SDL_CreateTextureFromSurface(SDL_Rende
  *   as a render target. If the Android buffer contents change, you must
  *   recreate the texture to pick up the changes. The texture holds a
  *   reference to the buffer, so you can release your own reference once the
- *   texture has been created.
+ *   texture has been created. (since SDL 3.6.0)
  *
  * With the GPU renderer:
  *
@@ -994,13 +994,13 @@ extern SDL_DECLSPEC SDL_Texture * SDLCALL SDL_CreateTextureWithProperties(SDL_Re
  * With the metal renderer:
  *
  * - `SDL_PROP_TEXTURE_METAL_TEXTURE_POINTER`: the MTLTexture associated with
- *   the texture
+ *   the texture (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_METAL_TEXTURE_UV_POINTER`: the MTLTexture associated
- *   with the UV plane of an NV12 texture
+ *   with the UV plane of an NV12 texture (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_METAL_TEXTURE_U_POINTER`: the MTLTexture associated
- *   with the U plane of a YUV texture style texture
+ *   with the U plane of a YUV texture style texture (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_METAL_TEXTURE_V_POINTER`: the MTLTexture associated
- *   with the V plane of a YUV texture
+ *   with the V plane of a YUV texture (since SDL 3.6.0)
  *
  * With the vulkan renderer:
  *
@@ -1009,11 +1009,11 @@ extern SDL_DECLSPEC SDL_Texture * SDLCALL SDL_CreateTextureWithProperties(SDL_Re
  *   holding both the Y and UV planes, and for YUV style textures it is the
  *   VkImage holding the Y plane.
  * - `SDL_PROP_TEXTURE_VULKAN_TEXTURE_UV_NUMBER`: the VkImage associated with
- *   the UV plane of an NV12 texture, if it was created with separate planes.
+ *   the UV plane of an NV12 texture, if it was created with separate planes. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_VULKAN_TEXTURE_U_NUMBER`: the VkImage associated with
- *   the U plane of a YUV texture
+ *   the U plane of a YUV texture (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_VULKAN_TEXTURE_V_NUMBER`: the VkImage associated with
- *   the V plane of a YUV texture
+ *   the V plane of a YUV texture (since SDL 3.6.0)
  *
  * With the opengl renderer:
  *

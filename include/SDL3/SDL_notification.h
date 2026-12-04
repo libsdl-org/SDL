@@ -78,8 +78,18 @@ extern "C" {
  */
 #define SDL_PROP_GLOBAL_NOTIFICATION_HEADER_ICON_STRING "SDL.notification.header_icon"
 
-typedef Uint32 SDL_NotificationID; /**< The identifier for a system notification. */
+/**
+ * The identifier for a system notification.
+ *
+ * \since This datatype is available since SDL 3.6.0.
+ */
+typedef Uint32 SDL_NotificationID;
 
+/**
+ * The priority of a system notification.
+ *
+ * \since This enum is available since SDL 3.6.0.
+ */
 typedef enum SDL_NotificationPriority
 {
     SDL_NOTIFICATION_PRIORITY_LOW = -1,    /**< Lowest priority. */
@@ -88,6 +98,11 @@ typedef enum SDL_NotificationPriority
     SDL_NOTIFICATION_PRIORITY_CRITICAL = 2 /**< Highest/critical priority. Note that this may override any "Do Not Disturb" settings and wake the screen. */
 } SDL_NotificationPriority;
 
+/**
+ * The type of a system notification action.
+ *
+ * \since This enum is available since SDL 3.6.0.
+ */
 typedef enum SDL_NotificationActionType
 {
     SDL_NOTIFICATION_ACTION_TYPE_BUTTON = 1 /**< Adds a button to the notification that generates feedback when activated. */
@@ -104,6 +119,8 @@ typedef enum SDL_NotificationActionType
  *
  * Action types: - button: A button with a localized text label, which
  * generates feedback when activated.
+ *
+ * \since This struct is available since SDL 3.6.0.
  *
  * \sa SDL_NotificationEvent
  * \sa SDL_NotificationActionType

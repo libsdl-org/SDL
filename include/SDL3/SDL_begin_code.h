@@ -293,7 +293,7 @@
  * On compilers without has_extension support, this is defined to 0 (always
  * false).
  *
- * \since This macro is available since SDL 3.2.0.
+ * \since This macro is available since SDL 3.6.0.
  */
 #define SDL_HAS_EXTENSION(x) __has_extension(x)
 

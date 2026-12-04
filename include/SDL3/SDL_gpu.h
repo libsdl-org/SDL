@@ -1093,7 +1093,7 @@ typedef Uint32 SDL_GPUShaderFormat;
 #define SDL_GPU_SHADERFORMAT_DXIL     (1u << 3) /**< DXIL SM6_0 shaders for D3D12. */
 #define SDL_GPU_SHADERFORMAT_MSL      (1u << 4) /**< MSL shaders for Metal. */
 #define SDL_GPU_SHADERFORMAT_METALLIB (1u << 5) /**< Precompiled metallib shaders for Metal. */
-#define SDL_GPU_SHADERFORMAT_WGSL     (1u << 6) /**< WGSL shaders for WebGPU. */
+#define SDL_GPU_SHADERFORMAT_WGSL     (1u << 6) /**< WGSL shaders for WebGPU. (since SDL 3.6.0) */
 
 /**
  * Specifies the format of a vertex attribute.
@@ -1161,7 +1161,7 @@ typedef enum SDL_GPUVertexElementFormat
     SDL_GPU_VERTEXELEMENTFORMAT_HALF4,
 
     /* 10-bit Unsigned Normalized */
-    SDL_GPU_VERTEXELEMENTFORMAT_R10G10B10A2_UNORM
+    SDL_GPU_VERTEXELEMENTFORMAT_R10G10B10A2_UNORM /**< Available since SDL 3.6.0 */
 } SDL_GPUVertexElementFormat;
 
 /**
