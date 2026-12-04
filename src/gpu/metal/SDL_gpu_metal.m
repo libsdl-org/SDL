@@ -1818,11 +1818,45 @@ static void METAL_UnmapTransferBuffer(
 // Copy Pass
 
 static void METAL_BeginCopyPass(
-    SDL_GPUCommandBuffer *commandBuffer)
+    SDL_GPUCommandBuffer *commandBuffer,
+    SDL_GPUCopyPassInfo *copyPassInfo)
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
-        metalCommandBuffer->blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
+
+        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+            MTLBlitPassDescriptor *passDescriptor = [MTLBlitPassDescriptor blitPassDescriptor];
+
+            if (copyPassInfo->timestamp_info != NULL) {
+                if (metalCommandBuffer->timestampCounterSampleBuffer != nil) {
+                    MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                        metalCommandBuffer->renderer,
+                        (MetalBufferContainer*)copyPassInfo->timestamp_info->timestamp_buffer,
+                        false);
+
+                    METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
+
+                    metalCommandBuffer->timestampBuffer = timestampBuffer;
+                    metalCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
+                    metalCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
+
+                    passDescriptor.sampleBufferAttachments[0].sampleBuffer = metalCommandBuffer->timestampCounterSampleBuffer;
+                    passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = copyPassInfo->timestamp_info->pass_start_timestamp_offset / 8;
+                    passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = copyPassInfo->timestamp_info->pass_end_timestamp_offset / 8;
+                } else {
+                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
+                }
+            }
+
+            metalCommandBuffer->blitEncoder = [metalCommandBuffer->handle blitCommandEncoderWithDescriptor:passDescriptor];
+        }
+        else {
+            metalCommandBuffer->blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
+
+            if (copyPassInfo->timestamp_info != NULL) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Compute timestamps are not supported on older Apple devices!");
+            }
+        }
     }
 }
 
@@ -2035,6 +2069,23 @@ static void METAL_EndCopyPass(
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
         [metalCommandBuffer->blitEncoder endEncoding];
         metalCommandBuffer->blitEncoder = nil;
+
+        if (metalCommandBuffer->timestampBuffer != NULL) {
+            id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
+
+            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                        inRange:NSMakeRange(0, 1)
+                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                            destinationOffset:metalCommandBuffer->passStartTimestampOffset];
+
+            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                        inRange:NSMakeRange(1, 1)
+                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                            destinationOffset:metalCommandBuffer->passEndTimestampOffset];
+
+            [blitEncoder endEncoding];
+            metalCommandBuffer->timestampBuffer = NULL;
+        }
     }
 }
 
@@ -2047,7 +2098,7 @@ static void METAL_GenerateMipmaps(
         MetalTextureContainer *container = (MetalTextureContainer *)texture;
         MetalTexture *metalTexture = container->activeTexture;
 
-        METAL_BeginCopyPass(commandBuffer);
+        METAL_BeginCopyPass(commandBuffer, &(SDL_GPUCopyPassInfo){});
         [metalCommandBuffer->blitEncoder
             generateMipmapsForTexture:metalTexture->handle];
         METAL_EndCopyPass(commandBuffer);
@@ -3215,16 +3266,19 @@ static void METAL_EndRenderPass(
 
         // TODO: how to convert these to actual timestamps?
         if (metalCommandBuffer->timestampBuffer != NULL) {
-            [metalCommandBuffer->blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                     inRange:NSMakeRange(0, 1)
-                                           destinationBuffer:metalCommandBuffer->timestampBuffer->handle
-                                           destinationOffset:metalCommandBuffer->passStartTimestampOffset];
+            id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
-            [metalCommandBuffer->blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                     inRange:NSMakeRange(1, 1)
-                                           destinationBuffer:metalCommandBuffer->timestampBuffer->handle
-                                           destinationOffset:metalCommandBuffer->passEndTimestampOffset];
+            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                        inRange:NSMakeRange(0, 1)
+                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                            destinationOffset:metalCommandBuffer->passStartTimestampOffset];
 
+            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                        inRange:NSMakeRange(1, 1)
+                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                            destinationOffset:metalCommandBuffer->passEndTimestampOffset];
+
+            [blitEncoder endEncoding];
             metalCommandBuffer->timestampBuffer = NULL;
         }
     }
@@ -3668,6 +3722,23 @@ static void METAL_EndComputePass(
         }
         for (Uint32 i = 0; i < MAX_STORAGE_BUFFERS_PER_STAGE; i += 1) {
             metalCommandBuffer->computeReadOnlyBuffers[i] = nil;
+        }
+
+        if (metalCommandBuffer->timestampBuffer != NULL) {
+            id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
+
+            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                        inRange:NSMakeRange(0, 1)
+                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                            destinationOffset:metalCommandBuffer->passStartTimestampOffset];
+
+            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                        inRange:NSMakeRange(1, 1)
+                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                            destinationOffset:metalCommandBuffer->passEndTimestampOffset];
+
+            [blitEncoder endEncoding];
+            metalCommandBuffer->timestampBuffer = NULL;
         }
     }
 }
