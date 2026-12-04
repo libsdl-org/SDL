@@ -225,9 +225,9 @@ static DBusHandlerResult TrayHandleGetAllProps(SDL_Tray *tray, SDL_TrayDBus *tra
         driver->dbus->message_iter_close_container(&variant_iter, &struct_iter);
         driver->dbus->message_iter_close_container(&entry_iter, &variant_iter);
         driver->dbus->message_iter_close_container(&dict_iter, &entry_iter);
-        driver->dbus->message_iter_close_container(&iter, &dict_iter);
     }
 
+    driver->dbus->message_iter_close_container(&iter, &dict_iter);
     driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
     driver->dbus->message_unref(reply);
     return DBUS_HANDLER_RESULT_HANDLED;
@@ -370,6 +370,27 @@ static const SDL_FPoint *TrayGetClickPosition(SDL_TrayDriverDBus *driver, DBusMe
     return position;
 }
 
+static DBusHandlerResult TrayHandleClick(SDL_Tray *tray, SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg, SDL_TrayClickCallback callback)
+{
+    SDL_FPoint position;
+    const SDL_FPoint *click_position;
+    void *userdata;
+    DBusMessage *reply;
+
+    click_position = TrayGetClickPosition(driver, msg, &position);
+    userdata = tray_dbus->udata;
+
+    reply = driver->dbus->message_new_method_return(msg);
+    driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
+    driver->dbus->message_unref(reply);
+
+    // The callback may destroy the tray, so don't touch it after this
+    if (callback) {
+        callback(userdata, tray, click_position);
+    }
+    return DBUS_HANDLER_RESULT_HANDLED;
+}
+
 static DBusHandlerResult TrayMessageHandler(DBusConnection *connection, DBusMessage *msg, void *user_data)
 {
     SDL_Tray *tray;
@@ -392,39 +413,11 @@ static DBusHandlerResult TrayMessageHandler(DBusConnection *connection, DBusMess
         driver->dbus->message_unref(reply);
         return DBUS_HANDLER_RESULT_HANDLED;
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "ContextMenu")) {
-        if (tray_dbus->r_cb) {
-            SDL_FPoint position;
-
-            tray_dbus->r_cb(tray_dbus->udata, tray, TrayGetClickPosition(driver, msg, &position));
-        }
-
-        reply = driver->dbus->message_new_method_return(msg);
-        driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
-        driver->dbus->message_unref(reply);
-        return DBUS_HANDLER_RESULT_HANDLED;
+        return TrayHandleClick(tray, tray_dbus, driver, msg, tray_dbus->r_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "Activate")) {
-        if (tray_dbus->l_cb) {
-            SDL_FPoint position;
-
-            tray_dbus->l_cb(tray_dbus->udata, tray, TrayGetClickPosition(driver, msg, &position));
-        }
-
-        reply = driver->dbus->message_new_method_return(msg);
-        driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
-        driver->dbus->message_unref(reply);
-        return DBUS_HANDLER_RESULT_HANDLED;
+        return TrayHandleClick(tray, tray_dbus, driver, msg, tray_dbus->l_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "SecondaryActivate")) {
-        if (tray_dbus->m_cb) {
-            SDL_FPoint position;
-
-            tray_dbus->m_cb(tray_dbus->udata, tray, TrayGetClickPosition(driver, msg, &position));
-        }
-
-
-        reply = driver->dbus->message_new_method_return(msg);
-        driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
-        driver->dbus->message_unref(reply);
-        return DBUS_HANDLER_RESULT_HANDLED;
+        return TrayHandleClick(tray, tray_dbus, driver, msg, tray_dbus->m_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "Scroll")) {
         DBusError err;
         char *orientation;
@@ -467,6 +460,7 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
     SDL_free(tray_dbus)
 #define CLEANUP2()                                              \
     dbus_driver->dbus->connection_close(tray_dbus->connection); \
+    SDL_free(tray_dbus->service_name);                          \
     CLEANUP()
 
     /* Get properties */
@@ -644,6 +638,8 @@ void DestroyTray(SDL_Tray *tray)
     }
 
     /* Free the tray */
+    SDL_free(tray_dbus->service_name);
+    SDL_free(tray_dbus);
     SDL_free(tray);
 }
 
