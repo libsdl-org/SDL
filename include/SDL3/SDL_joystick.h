@@ -775,7 +775,10 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SendJoystickVirtualSensorData(SDL_Joystick 
  *   left/right rumble
  * - `SDL_PROP_JOYSTICK_CAP_TRIGGER_RUMBLE_BOOLEAN`: true if this joystick has
  *   simple trigger rumble
- * - `SDL_PROP_JOYSTICK_SYSTEM_GUIDE_BUTTON_BOOLEAN`: true if the system can use the guide button on this joystick, for example to open the Xbox Game Bar on Windows or launch Apple Games on macOS. While the system uses it, SDL doesn't report guide button presses. (since SDL 3.6.0)
+ * - `SDL_PROP_JOYSTICK_SYSTEM_GUIDE_BUTTON_BOOLEAN`: true if the system can
+ *   use the guide button on this joystick, for example to open the Xbox Game
+ *   Bar on Windows or launch Apple Games on macOS. While the system uses it,
+ *   SDL doesn't report guide button presses. (since SDL 3.6.0)
  *
  * \param joystick the SDL_Joystick obtained from SDL_OpenJoystick().
  * \returns a valid property ID on success or 0 on failure; call
