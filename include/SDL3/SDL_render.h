@@ -310,9 +310,11 @@ extern SDL_DECLSPEC SDL_Renderer * SDLCALL SDL_CreateRenderer(SDL_Window *window
  * - `SDL_PROP_RENDERER_CREATE_GPU_SHADERS_MSL_BOOLEAN`: the app is able to
  *   provide MSL shaders to SDL_GPURenderState, optional.
  * - `SDL_PROP_RENDERER_CREATE_GPU_SHADERS_METALLIB_BOOLEAN`: the app is able
- *   to provide metallib shaders to SDL_GPURenderState, optional. (since SDL 3.6.0)
+ *   to provide metallib shaders to SDL_GPURenderState, optional. (since SDL
+ *   3.6.0)
  * - `SDL_PROP_RENDERER_CREATE_GPU_SHADERS_PRIVATE_BOOLEAN`: the app is able
- *   to provide shaders for an NDA'd platform to SDL_GPURenderState, optional. (since SDL 3.6.0)
+ *   to provide shaders for an NDA'd platform to SDL_GPURenderState, optional.
+ *   (since SDL 3.6.0)
  *
  * With the metal renderer:
  *
@@ -806,7 +808,8 @@ extern SDL_DECLSPEC SDL_Texture * SDLCALL SDL_CreateTextureFromSurface(SDL_Rende
  *   associated with the texture, if you want to create a texture from an
  *   existing pixel buffer.
  * - `SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_POINTER`: the MTLTexture
- *   associated with the texture, if you want to wrap an existing texture. (since SDL 3.6.0)
+ *   associated with the texture, if you want to wrap an existing texture.
+ *   (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_UV_POINTER`: the MTLTexture
  *   associated with the UV plane of an NV12 texture, if you want to wrap an
  *   existing texture. (since SDL 3.6.0)
@@ -817,7 +820,8 @@ extern SDL_DECLSPEC SDL_Texture * SDLCALL SDL_CreateTextureFromSurface(SDL_Rende
  *   associated with the V plane of a YUV texture, if you want to wrap an
  *   existing texture. (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_USAGE_NUMBER`: any additional
- *   MTLTextureUsage that this texture should have, defaults to 0. (since SDL 3.6.0)
+ *   MTLTextureUsage that this texture should have, defaults to 0. (since SDL
+ *   3.6.0)
  *
  * With the opengl renderer:
  *
@@ -1009,7 +1013,8 @@ extern SDL_DECLSPEC SDL_Texture * SDLCALL SDL_CreateTextureWithProperties(SDL_Re
  *   holding both the Y and UV planes, and for YUV style textures it is the
  *   VkImage holding the Y plane.
  * - `SDL_PROP_TEXTURE_VULKAN_TEXTURE_UV_NUMBER`: the VkImage associated with
- *   the UV plane of an NV12 texture, if it was created with separate planes. (since SDL 3.6.0)
+ *   the UV plane of an NV12 texture, if it was created with separate planes.
+ *   (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_VULKAN_TEXTURE_U_NUMBER`: the VkImage associated with
  *   the U plane of a YUV texture (since SDL 3.6.0)
  * - `SDL_PROP_TEXTURE_VULKAN_TEXTURE_V_NUMBER`: the VkImage associated with

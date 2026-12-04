@@ -481,7 +481,8 @@ typedef enum SDL_Capitalization
  *
  * - `SDL_PROP_TEXTINPUT_OPENHARMONY_INPUTTYPE_NUMBER` - the text input type
  *   to use, overriding other properties. This is documented at
- *   https://developer.android.com/reference/android/text/InputType (since SDL 3.6.0)
+ *   https://developer.android.com/reference/android/text/InputType (since SDL
+ *   3.6.0)
  *
  * \param window the window to enable text input.
  * \param props the properties to use.

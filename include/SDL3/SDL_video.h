@@ -1155,7 +1155,8 @@ extern SDL_DECLSPEC SDL_Window ** SDLCALL SDL_GetWindows(int *count);
  *   buffer if possible
  * - `SDL_WINDOW_MOUSE_CAPTURE`: window has mouse captured (unrelated to
  *   MOUSE_GRABBED)
- * - `SDL_WINDOW_MOUSE_PASSTHROUGH`: window is transparent to mouse input (since SDL 3.6.0)
+ * - `SDL_WINDOW_MOUSE_PASSTHROUGH`: window is transparent to mouse input
+ *   (since SDL 3.6.0)
  * - `SDL_WINDOW_ALWAYS_ON_TOP`: window should always be above others
  * - `SDL_WINDOW_UTILITY`: window should be treated as a utility window, not
  *   showing in the task bar and window list
@@ -1728,7 +1729,8 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_GetWindowParent(SDL_Window *window)
  *
  * - `SDL_PROP_WINDOW_VISIONOS_SETTINGS_STRING`: the current settings of the
  *   window in JSON format, or NULL if the window has standard UIKit behavior.
- *   SDL_EVENT_WINDOW_SETTINGS_CHANGED is sent when this value changes. (since SDL 3.6.0)
+ *   SDL_EVENT_WINDOW_SETTINGS_CHANGED is sent when this value changes. (since
+ *   SDL 3.6.0)
  *
  * \param window the window to query.
  * \returns a valid property ID on success or 0 on failure; call
