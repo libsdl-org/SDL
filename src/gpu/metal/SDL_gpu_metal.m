@@ -1857,7 +1857,7 @@ static void METAL_BeginCopyPass(
             metalCommandBuffer->blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
             if (copyPassInfo->timestamp_info != NULL) {
-                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Compute timestamps are not supported on older Apple devices!");
+                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Timestamps are not supported on older Apple devices!");
             }
         }
     }
@@ -2557,28 +2557,31 @@ static void METAL_BeginRenderPass(
         }
 
         // Set up timestamp buffer
+        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+            if (renderPassInfo->timestamp_info != NULL) {
+                if (metalCommandBuffer->timestampCounterSampleBuffer != nil) {
+                    MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                        metalCommandBuffer->renderer,
+                        (MetalBufferContainer*)renderPassInfo->timestamp_info->timestamp_buffer,
+                        false);
 
-        if (renderPassInfo->timestamp_info != NULL) {
-            if (metalCommandBuffer->timestampCounterSampleBuffer != nil) {
-                MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-                    metalCommandBuffer->renderer,
-                    (MetalBufferContainer*)renderPassInfo->timestamp_info->timestamp_buffer,
-                    false);
+                    METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
 
-                METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
+                    metalCommandBuffer->timestampBuffer = timestampBuffer;
+                    metalCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
+                    metalCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
 
-                metalCommandBuffer->timestampBuffer = timestampBuffer;
-                metalCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
-                metalCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
-
-                passDescriptor.sampleBufferAttachments[0].sampleBuffer = metalCommandBuffer->timestampCounterSampleBuffer;
-                passDescriptor.sampleBufferAttachments[0].startOfVertexSampleIndex = renderPassInfo->timestamp_info->pass_start_timestamp_offset / 8;
-                passDescriptor.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
-                passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
-                passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = renderPassInfo->timestamp_info->pass_end_timestamp_offset / 8;
-            } else {
-                SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
+                    passDescriptor.sampleBufferAttachments[0].sampleBuffer = metalCommandBuffer->timestampCounterSampleBuffer;
+                    passDescriptor.sampleBufferAttachments[0].startOfVertexSampleIndex = renderPassInfo->timestamp_info->pass_start_timestamp_offset / 8;
+                    passDescriptor.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
+                    passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+                    passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = renderPassInfo->timestamp_info->pass_end_timestamp_offset / 8;
+                } else {
+                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
+                }
             }
+        } else {
+            SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Timestamps are not supported on older Apple devices!");
         }
 
         metalCommandBuffer->renderEncoder = [metalCommandBuffer->handle renderCommandEncoderWithDescriptor:passDescriptor];
