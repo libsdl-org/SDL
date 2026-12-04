@@ -2774,6 +2774,7 @@ elseif(APPLE)
   if(MACOS)
     sdl_glob_sources(
       "${SDL3_SOURCE_DIR}/src/core/macos/*.c"
+      "${SDL3_SOURCE_DIR}/src/core/macos/*.m"
       "${SDL3_SOURCE_DIR}/src/core/macos/*.h"
     )
   endif()

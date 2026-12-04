@@ -405,6 +405,8 @@
 		F34400362D40217A003F26D7 /* README.md in Resources */ = {isa = PBXBuildFile; fileRef = F373DA192D388A1E002158FA /* README.md */; };
 		F344003D2D4022E1003F26D7 /* INSTALL.md in Resources */ = {isa = PBXBuildFile; fileRef = F344003C2D4022E1003F26D7 /* INSTALL.md */; };
 		F34B9895291DEFF500AAC96E /* SDL_hidapi_steam.c in Sources */ = {isa = PBXBuildFile; fileRef = A75FDAAC23E2795C00529352 /* SDL_hidapi_steam.c */; };
+		F34C4F7730C31E9200902E2A /* SDL_macos.h in Headers */ = {isa = PBXBuildFile; fileRef = F34C4F7530C31E9200902E2A /* SDL_macos.h */; platformFilters = (macos, ); };
+		F34C4F7830C31E9200902E2A /* SDL_macos.m in Sources */ = {isa = PBXBuildFile; fileRef = F34C4F7630C31E9200902E2A /* SDL_macos.m */; platformFilters = (macos, ); };
 		F362B9192B3349E200D30B94 /* controller_list.h in Headers */ = {isa = PBXBuildFile; fileRef = F362B9152B3349E200D30B94 /* controller_list.h */; };
 		F362B91A2B3349E200D30B94 /* SDL_gamepad_c.h in Headers */ = {isa = PBXBuildFile; fileRef = F362B9162B3349E200D30B94 /* SDL_gamepad_c.h */; };
 		F362B91B2B3349E200D30B94 /* SDL_steam_virtual_gamepad.h in Headers */ = {isa = PBXBuildFile; fileRef = F362B9172B3349E200D30B94 /* SDL_steam_virtual_gamepad.h */; };
@@ -997,6 +999,8 @@
 		F3395BA72D9A5971007246C8 /* SDL_hidapi_8bitdo.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = SDL_hidapi_8bitdo.c; sourceTree = "<group>"; };
 		F3395BA72D9A5971007246C9 /* SDL_hidapi_flydigi.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = SDL_hidapi_flydigi.c; sourceTree = "<group>"; };
 		F344003C2D4022E1003F26D7 /* INSTALL.md */ = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = INSTALL.md; sourceTree = "<group>"; };
+		F34C4F7530C31E9200902E2A /* SDL_macos.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = SDL_macos.h; sourceTree = "<group>"; };
+		F34C4F7630C31E9200902E2A /* SDL_macos.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = SDL_macos.m; sourceTree = "<group>"; };
 		F362B9152B3349E200D30B94 /* controller_list.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = controller_list.h; sourceTree = "<group>"; };
 		F362B9162B3349E200D30B94 /* SDL_gamepad_c.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SDL_gamepad_c.h; sourceTree = "<group>"; };
 		F362B9172B3349E200D30B94 /* SDL_steam_virtual_gamepad.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = SDL_steam_virtual_gamepad.h; sourceTree = "<group>"; };
@@ -2457,6 +2461,8 @@
 		F332BC29309E97E500C967E5 /* macos */ = {
 			isa = PBXGroup;
 			children = (
+				F34C4F7530C31E9200902E2A /* SDL_macos.h */,
+				F34C4F7630C31E9200902E2A /* SDL_macos.m */,
 				F332BC2A309E981500C967E5 /* SDL_ioreg.h */,
 				F332BC2B309E981500C967E5 /* SDL_ioreg.c */,
 			);
@@ -2694,6 +2700,7 @@
 				F3D46AF22D20625800D9CBDF /* SDL_video.h in Headers */,
 				F3D46AF32D20625800D9CBDF /* SDL_misc.h in Headers */,
 				F3D46AF42D20625800D9CBDF /* SDL_error.h in Headers */,
+				F34C4F7730C31E9200902E2A /* SDL_macos.h in Headers */,
 				F3D46AF52D20625800D9CBDF /* SDL.h in Headers */,
 				F3D46AF62D20625800D9CBDF /* SDL_camera.h in Headers */,
 				F3D46AF72D20625800D9CBDF /* SDL_locale.h in Headers */,
@@ -3015,6 +3022,7 @@
 				A7D8B9E323E2514400DCD162 /* SDL_drawline.c in Sources */,
 				F3A8957B2F7DC14400B9E5C2 /* SDL_UIKitBridge.m in Sources */,
 				A7D8AE7C23E2514100DCD162 /* SDL_yuv.c in Sources */,
+				F34C4F7830C31E9200902E2A /* SDL_macos.m in Sources */,
 				A7D8B62F23E2514300DCD162 /* SDL_sysfilesystem.m in Sources */,
 				A7D8B41C23E2514300DCD162 /* SDL_systls.c in Sources */,
 				9846B07C287A9020000C35C8 /* SDL_hidapi_shield.c in Sources */,

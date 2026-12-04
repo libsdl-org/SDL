@@ -32,6 +32,7 @@
 #include "../video/SDL_sysvideo.h"
 #include "../sensor/SDL_sensor_c.h"
 #include "../hidapi/SDL_hidapi_c.h"
+#include "../core/macos/SDL_macos.h"
 #include "hidapi/SDL_hidapijoystick_c.h"
 
 // This is included in only one place because it has a large static list of controllers
@@ -3836,7 +3837,7 @@ void SDL_SendJoystickHat(Uint64 timestamp, SDL_Joystick *joystick, Uint8 hat, Ui
 
 static bool SDL_SystemGuideButtonAvailable(void)
 {
-#if defined(SDL_PLATFORM_MACOS) && defined(SDL_JOYSTICK_MFI)
+#ifdef SDL_PLATFORM_MACOS
     return MAC_SystemGuideButtonAvailable();
 #else
     return true;

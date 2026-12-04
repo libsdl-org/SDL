@@ -400,11 +400,6 @@ extern void SDL_LoadVIDPIDListFromHints(SDL_vidpid_list *list, const char *inclu
 extern bool SDL_VIDPIDInList(Uint16 vendor_id, Uint16 product_id, const SDL_vidpid_list *list);
 extern void SDL_FreeVIDPIDList(SDL_vidpid_list *list);
 
-#if defined(SDL_PLATFORM_MACOS) && defined(SDL_JOYSTICK_MFI)
-// Defined in apple/SDL_mfijoystick.m
-extern bool MAC_SystemGuideButtonAvailable(void);
-#endif
-
 // Ends C function definitions when using C++
 #ifdef __cplusplus
 }
