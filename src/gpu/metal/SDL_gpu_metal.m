@@ -628,8 +628,11 @@ typedef struct MetalCommandBuffer
     Uint32 usedTextureCapacity;
 
     // Timestamps
-    id<MTLCounterSampleBuffer> timestampCounterSampleBuffer;
-    MetalBuffer *timestampBuffer; // passed in by user
+
+    // This is only created if the OS version is high enough
+    id<MTLCounterSampleBuffer> timestampCounterSampleBuffer API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0));
+
+    MetalBuffer *timestampBuffer;
     Uint32 passStartTimestampOffset;
     Uint32 passEndTimestampOffset;
 } MetalCommandBuffer;
@@ -2070,21 +2073,23 @@ static void METAL_EndCopyPass(
         [metalCommandBuffer->blitEncoder endEncoding];
         metalCommandBuffer->blitEncoder = nil;
 
-        if (metalCommandBuffer->timestampBuffer != NULL) {
-            id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
+        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+            if (metalCommandBuffer->timestampBuffer != NULL) {
+                id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
-            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                        inRange:NSMakeRange(0, 1)
-                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
-                                            destinationOffset:metalCommandBuffer->passStartTimestampOffset];
+                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(0, 1)
+                                                destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                                destinationOffset:metalCommandBuffer->passStartTimestampOffset];
 
-            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                        inRange:NSMakeRange(1, 1)
-                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
-                                            destinationOffset:metalCommandBuffer->passEndTimestampOffset];
+                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(1, 1)
+                                                destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                                destinationOffset:metalCommandBuffer->passEndTimestampOffset];
 
-            [blitEncoder endEncoding];
-            metalCommandBuffer->timestampBuffer = NULL;
+                [blitEncoder endEncoding];
+                metalCommandBuffer->timestampBuffer = NULL;
+            }
         }
     }
 }
@@ -2169,22 +2174,24 @@ static void METAL_INTERNAL_AllocateCommandBuffers(
         renderer->availableCommandBuffers[renderer->availableCommandBufferCount] = commandBuffer;
         renderer->availableCommandBufferCount += 1;
 
-        if (renderer->timestampCounterSet != nil) {
-            MTLCounterSampleBufferDescriptor *descriptor;
-            descriptor = [[MTLCounterSampleBufferDescriptor alloc] init];
-            descriptor.counterSet = renderer->timestampCounterSet;
-            descriptor.storageMode = MTLStorageModePrivate;
-            descriptor.sampleCount = 2;
+        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+            if (renderer->timestampCounterSet != nil) {
+                MTLCounterSampleBufferDescriptor *descriptor;
+                descriptor = [[MTLCounterSampleBufferDescriptor alloc] init];
+                descriptor.counterSet = renderer->timestampCounterSet;
+                descriptor.storageMode = MTLStorageModePrivate;
+                descriptor.sampleCount = 2;
 
-            id<MTLCounterSampleBuffer> timestampCounterSampleBuffer;
-            NSError *error = nil;
-            timestampCounterSampleBuffer = [renderer->device newCounterSampleBufferWithDescriptor:descriptor
-                                                                                error:&error];
+                id<MTLCounterSampleBuffer> timestampCounterSampleBuffer;
+                NSError *error = nil;
+                timestampCounterSampleBuffer = [renderer->device newCounterSampleBufferWithDescriptor:descriptor
+                                                                                    error:&error];
 
-            if (error == nil) {
-                commandBuffer->timestampCounterSampleBuffer = timestampCounterSampleBuffer;
-            } else {
-                SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp buffer!");
+                if (error == nil) {
+                    commandBuffer->timestampCounterSampleBuffer = timestampCounterSampleBuffer;
+                } else {
+                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp buffer!");
+                }
             }
         }
     }
@@ -3265,21 +3272,23 @@ static void METAL_EndRenderPass(
         }
 
         // TODO: how to convert these to actual timestamps?
-        if (metalCommandBuffer->timestampBuffer != NULL) {
-            id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
+        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+            if (metalCommandBuffer->timestampBuffer != NULL) {
+                id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
-            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                        inRange:NSMakeRange(0, 1)
-                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
-                                            destinationOffset:metalCommandBuffer->passStartTimestampOffset];
+                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(0, 1)
+                                                destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                                destinationOffset:metalCommandBuffer->passStartTimestampOffset];
 
-            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                        inRange:NSMakeRange(1, 1)
-                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
-                                            destinationOffset:metalCommandBuffer->passEndTimestampOffset];
+                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(1, 1)
+                                                destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                                destinationOffset:metalCommandBuffer->passEndTimestampOffset];
 
-            [blitEncoder endEncoding];
-            metalCommandBuffer->timestampBuffer = NULL;
+                [blitEncoder endEncoding];
+                metalCommandBuffer->timestampBuffer = NULL;
+            }
         }
     }
 }
@@ -3724,21 +3733,23 @@ static void METAL_EndComputePass(
             metalCommandBuffer->computeReadOnlyBuffers[i] = nil;
         }
 
-        if (metalCommandBuffer->timestampBuffer != NULL) {
-            id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
+        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+            if (metalCommandBuffer->timestampBuffer != NULL) {
+                id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
-            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                        inRange:NSMakeRange(0, 1)
-                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
-                                            destinationOffset:metalCommandBuffer->passStartTimestampOffset];
+                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(0, 1)
+                                                destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                                destinationOffset:metalCommandBuffer->passStartTimestampOffset];
 
-            [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                        inRange:NSMakeRange(1, 1)
-                                            destinationBuffer:metalCommandBuffer->timestampBuffer->handle
-                                            destinationOffset:metalCommandBuffer->passEndTimestampOffset];
+                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(1, 1)
+                                                destinationBuffer:metalCommandBuffer->timestampBuffer->handle
+                                                destinationOffset:metalCommandBuffer->passEndTimestampOffset];
 
-            [blitEncoder endEncoding];
-            metalCommandBuffer->timestampBuffer = NULL;
+                [blitEncoder endEncoding];
+                metalCommandBuffer->timestampBuffer = NULL;
+            }
         }
     }
 }
