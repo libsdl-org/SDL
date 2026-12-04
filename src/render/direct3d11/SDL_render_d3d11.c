@@ -345,12 +345,6 @@ static void D3D11_ReleaseAll(SDL_Renderer *renderer)
     if (data) {
         int i;
 
-        // Make sure the swap chain is fully released
-        if (data->d3dContext) {
-            ID3D11DeviceContext_ClearState(data->d3dContext);
-            ID3D11DeviceContext_Flush(data->d3dContext);
-        }
-
         SAFE_RELEASE(data->vertexShaderConstants);
         SAFE_RELEASE(data->clippedRasterizer);
         SAFE_RELEASE(data->mainRasterizer);
@@ -379,6 +373,12 @@ static void D3D11_ReleaseAll(SDL_Renderer *renderer)
         SAFE_RELEASE(data->inputLayout);
         SAFE_RELEASE(data->mainRenderTargetView);
         SAFE_RELEASE(data->swapChain);
+
+        // Make sure the swap chain is fully released, destruction is deferred until the context is flushed
+        if (data->d3dContext) {
+            ID3D11DeviceContext_ClearState(data->d3dContext);
+            ID3D11DeviceContext_Flush(data->d3dContext);
+        }
 
         SAFE_RELEASE(data->d3dContext);
         SAFE_RELEASE(data->d3dDevice);
