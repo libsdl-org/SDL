@@ -5136,9 +5136,9 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
         METAL_INTERNAL_InitBlitResources(renderer);
 
         // Check for timestamp support
-        renderer->timestampCounterSet = nil;
-
         if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+            renderer->timestampCounterSet = nil;
+
             id<MTLCounterSet> timestampCounterSet = METAL_INTERNAL_GetCounterSets(
                 renderer->device,
                 MTLCommonCounterSetTimestamp);
