@@ -1123,8 +1123,8 @@ typedef struct VulkanCommandBuffer
 
     VkQueryPool timestampQueryPool;
     SDL_GPUBuffer *timestampBuffer; // optionally set by BeginRenderPass
-    Uint32 renderPassStartTimestampOffset;
-    Uint32 renderPassEndTimestampOffset;
+    Uint32 passStartTimestampOffset;
+    Uint32 passEndTimestampOffset;
 } VulkanCommandBuffer;
 
 struct VulkanCommandPool
@@ -6843,12 +6843,16 @@ static SDL_GPUGraphicsPipeline *VULKAN_CreateGraphicsPipeline(
 
     // Put this data in the pipeline we can do validation in gpu.c
     graphicsPipeline->header.num_vertex_samplers = graphicsPipeline->resourceLayout->numVertexSamplers;
-    graphicsPipeline->header.num_vertex_storage_buffers = graphicsPipeline->resourceLayout->numReadonlyVertexStorageBuffers;
-    graphicsPipeline->header.num_vertex_storage_textures = graphicsPipeline->resourceLayout->numReadonlyVertexStorageTextures;
+    graphicsPipeline->header.num_vertex_readonly_storage_buffers = graphicsPipeline->resourceLayout->numReadonlyVertexStorageBuffers;
+    graphicsPipeline->header.num_vertex_readonly_storage_textures = graphicsPipeline->resourceLayout->numReadonlyVertexStorageTextures;
+    graphicsPipeline->header.num_vertex_readwrite_storage_buffers = graphicsPipeline->resourceLayout->numReadWriteVertexStorageBuffers;
+    graphicsPipeline->header.num_vertex_readwrite_storage_textures = graphicsPipeline->resourceLayout->numReadWriteVertexStorageTextures;
     graphicsPipeline->header.num_vertex_uniform_buffers = graphicsPipeline->resourceLayout->numVertexUniformBuffers;
     graphicsPipeline->header.num_fragment_samplers = graphicsPipeline->resourceLayout->numFragmentSamplers;
-    graphicsPipeline->header.num_fragment_storage_buffers = graphicsPipeline->resourceLayout->numReadonlyFragmentStorageBuffers;
-    graphicsPipeline->header.num_fragment_storage_textures = graphicsPipeline->resourceLayout->numReadonlyFragmentStorageTextures;
+    graphicsPipeline->header.num_fragment_readonly_storage_buffers = graphicsPipeline->resourceLayout->numReadonlyFragmentStorageBuffers;
+    graphicsPipeline->header.num_fragment_readonly_storage_textures = graphicsPipeline->resourceLayout->numReadonlyFragmentStorageTextures;
+    graphicsPipeline->header.num_fragment_readwrite_storage_buffers = graphicsPipeline->resourceLayout->numReadWriteFragmentStorageBuffers;
+    graphicsPipeline->header.num_fragment_readwrite_storage_textures = graphicsPipeline->resourceLayout->numReadWriteFragmentStorageTextures;
     graphicsPipeline->header.num_fragment_uniform_buffers = graphicsPipeline->resourceLayout->numFragmentUniformBuffers;
 
     return (SDL_GPUGraphicsPipeline *)graphicsPipeline;
@@ -8069,25 +8073,25 @@ static void VULKAN_INTERNAL_PushUniformData(
 
 static void VULKAN_BeginRenderPass(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPURenderPassInfo *beginRenderPassInfo)
+    const SDL_GPURenderPassInfo *renderPassInfo)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
     VkRenderPass renderPass;
     VulkanFramebuffer *framebuffer;
 
-    const SDL_GPUColorTargetInfo *colorTargetInfos = beginRenderPassInfo->color_target_infos;
-    Uint32 numColorTargets = beginRenderPassInfo->num_color_targets;
-    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo = beginRenderPassInfo->depth_stencil_target_info;
-    const SDL_GPUStorageTextureReadWriteBinding *readWriteVertexStorageTextureBindings = beginRenderPassInfo->readwrite_vertex_storage_texture_bindings;
-    Uint32 numReadWriteVertexStorageTextureBindings = beginRenderPassInfo->num_readwrite_vertex_storage_texture_bindings;
-    const SDL_GPUStorageBufferReadWriteBinding *readWriteVertexStorageBufferBindings = beginRenderPassInfo->readwrite_vertex_storage_buffer_bindings;
-    Uint32 numReadWriteVertexStorageBufferBindings = beginRenderPassInfo->num_readwrite_vertex_storage_buffer_bindings;
-    const SDL_GPUStorageTextureReadWriteBinding *readWriteFragmentStorageTextureBindings = beginRenderPassInfo->readwrite_fragment_storage_texture_bindings;
-    Uint32 numReadWriteFragmentStorageTextureBindings = beginRenderPassInfo->num_readwrite_fragment_storage_texture_bindings;
-    const SDL_GPUStorageBufferReadWriteBinding *readWriteFragmentStorageBufferBindings = beginRenderPassInfo->readwrite_fragment_storage_buffer_bindings;
-    Uint32 numReadWriteFragmentStorageBufferBindings = beginRenderPassInfo->num_readwrite_fragment_storage_buffer_bindings;
-    SDL_GPUBuffer *occlusionBuffer = beginRenderPassInfo->occlusion_buffer;
+    const SDL_GPUColorTargetInfo *colorTargetInfos = renderPassInfo->color_target_infos;
+    Uint32 numColorTargets = renderPassInfo->num_color_targets;
+    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo = renderPassInfo->depth_stencil_target_info;
+    const SDL_GPUStorageTextureReadWriteBinding *readWriteVertexStorageTextureBindings = renderPassInfo->readwrite_vertex_storage_texture_bindings;
+    Uint32 numReadWriteVertexStorageTextureBindings = renderPassInfo->num_readwrite_vertex_storage_texture_bindings;
+    const SDL_GPUStorageBufferReadWriteBinding *readWriteVertexStorageBufferBindings = renderPassInfo->readwrite_vertex_storage_buffer_bindings;
+    Uint32 numReadWriteVertexStorageBufferBindings = renderPassInfo->num_readwrite_vertex_storage_buffer_bindings;
+    const SDL_GPUStorageTextureReadWriteBinding *readWriteFragmentStorageTextureBindings = renderPassInfo->readwrite_fragment_storage_texture_bindings;
+    Uint32 numReadWriteFragmentStorageTextureBindings = renderPassInfo->num_readwrite_fragment_storage_texture_bindings;
+    const SDL_GPUStorageBufferReadWriteBinding *readWriteFragmentStorageBufferBindings = renderPassInfo->readwrite_fragment_storage_buffer_bindings;
+    Uint32 numReadWriteFragmentStorageBufferBindings = renderPassInfo->num_readwrite_fragment_storage_buffer_bindings;
+    SDL_GPUBuffer *occlusionBuffer = renderPassInfo->occlusion_buffer;
 
     Uint32 w, h;
     VkClearValue *clearValues;
@@ -8318,10 +8322,10 @@ static void VULKAN_BeginRenderPass(
 
     vulkanCommandBuffer->occlusionBuffer = occlusionBuffer;
 
-    if (beginRenderPassInfo->timestamp_info != NULL) {
-        vulkanCommandBuffer->timestampBuffer = beginRenderPassInfo->timestamp_info->timestamp_buffer;
-        vulkanCommandBuffer->renderPassStartTimestampOffset = beginRenderPassInfo->timestamp_info->render_pass_start_timestamp_offset;
-        vulkanCommandBuffer->renderPassEndTimestampOffset = beginRenderPassInfo->timestamp_info->render_pass_end_timestamp_offset;
+    if (renderPassInfo->timestamp_info != NULL) {
+        vulkanCommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
+        vulkanCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
+        vulkanCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
     }
 
     VkRenderPassBeginInfo renderPassBeginInfo;
@@ -8581,6 +8585,16 @@ static void VULKAN_EndRenderPass(
             VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
             occlusionBuffer);
 
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            occlusionBuffer);
+
+        renderer->vkCmdResetQueryPool(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->occlusionQueryPool,
+            0,
+            vulkanCommandBuffer->occlusionQueryCount);
+
         vulkanCommandBuffer->occlusionBuffer = NULL;
         vulkanCommandBuffer->occlusionQueryCount = 0;
     }
@@ -8601,7 +8615,7 @@ static void VULKAN_EndRenderPass(
             0,
             1,
             timestampBuffer->buffer,
-            vulkanCommandBuffer->renderPassStartTimestampOffset,
+            vulkanCommandBuffer->passStartTimestampOffset,
             8,
             VK_QUERY_RESULT_64_BIT);
 
@@ -8611,7 +8625,7 @@ static void VULKAN_EndRenderPass(
             1, // FIXME: this needs to be the multiview value, see https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdWriteTimestamp.html#_description
             1,
             timestampBuffer->buffer,
-            vulkanCommandBuffer->renderPassEndTimestampOffset,
+            vulkanCommandBuffer->passEndTimestampOffset,
             8,
             VK_QUERY_RESULT_64_BIT);
 
@@ -8620,6 +8634,16 @@ static void VULKAN_EndRenderPass(
             vulkanCommandBuffer,
             VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
             timestampBuffer);
+
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            timestampBuffer);
+
+        renderer->vkCmdResetQueryPool(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            32); // just reset the whole thing as if it were maxed out
 
         vulkanCommandBuffer->timestampBuffer = NULL;
     }
@@ -8727,16 +8751,18 @@ static void VULKAN_EndRenderPass(
 
 static void VULKAN_BeginComputePass(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPUStorageTextureReadWriteBinding *storageTextureBindings,
-    Uint32 numStorageTextureBindings,
-    const SDL_GPUStorageBufferReadWriteBinding *storageBufferBindings,
-    Uint32 numStorageBufferBindings)
+    const SDL_GPUComputePassInfo *computePassInfo)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
     VulkanBufferContainer *bufferContainer;
     VulkanBuffer *buffer;
     Uint32 i;
+
+    const SDL_GPUStorageTextureReadWriteBinding *storageTextureBindings = computePassInfo->readwrite_storage_texture_bindings;
+    Uint32 numStorageTextureBindings = computePassInfo->num_readwrite_storage_texture_bindings;
+    const SDL_GPUStorageBufferReadWriteBinding *storageBufferBindings = computePassInfo->readwrite_storage_buffer_bindings;
+    Uint32 numStorageBufferBindings = computePassInfo->num_readwrite_storage_buffer_bindings;
 
     vulkanCommandBuffer->readWriteComputeStorageTextureSubresourceCount = numStorageTextureBindings;
 
@@ -8774,6 +8800,20 @@ static void VULKAN_BeginComputePass(
         VULKAN_INTERNAL_TrackBuffer(
             vulkanCommandBuffer,
             buffer);
+    }
+
+    if (computePassInfo->timestamp_info != NULL) {
+        vulkanCommandBuffer->timestampBuffer = computePassInfo->timestamp_info->timestamp_buffer;
+        vulkanCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
+        vulkanCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
+
+        // Timestamp begin
+        // This is written when all previous commands have been reached
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            vulkanCommandBuffer->timestampQueryPool,
+            0);
     }
 }
 
@@ -9212,7 +9252,62 @@ static void VULKAN_EndComputePass(
     SDL_GPUCommandBuffer *commandBuffer)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
     Uint32 i;
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        // This is written when all previous commands have been reached
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+            vulkanCommandBuffer->timestampQueryPool,
+            1);
+
+        VulkanBuffer *timestampBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            (VulkanBufferContainer*)vulkanCommandBuffer->timestampBuffer,
+            false,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passStartTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            1,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passEndTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT);
+
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
+            timestampBuffer);
+
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            timestampBuffer);
+
+        renderer->vkCmdResetQueryPool(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            2);
+
+        vulkanCommandBuffer->timestampBuffer = NULL;
+    }
 
     for (i = 0; i < vulkanCommandBuffer->readWriteComputeStorageTextureSubresourceCount; i += 1) {
         VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
@@ -9307,10 +9402,25 @@ static void VULKAN_UnmapTransferBuffer(
 }
 
 static void VULKAN_BeginCopyPass(
-    SDL_GPUCommandBuffer *commandBuffer)
+    SDL_GPUCommandBuffer *commandBuffer,
+    SDL_GPUCopyPassInfo *copyPassInfo)
 {
-    // no-op
-    (void)commandBuffer;
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        vulkanCommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
+        vulkanCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
+        vulkanCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
+
+        // Timestamp begin
+        // This is written when all previous commands have been reached
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            vulkanCommandBuffer->timestampQueryPool,
+            0);
+    }
 }
 
 static void VULKAN_UploadToTexture(
@@ -9748,8 +9858,62 @@ static void VULKAN_GenerateMipmaps(
 static void VULKAN_EndCopyPass(
     SDL_GPUCommandBuffer *commandBuffer)
 {
-    // no-op
-    (void)commandBuffer;
+    VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
+    VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
+
+    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+        // This is written when all previous commands have been reached
+        renderer->vkCmdWriteTimestamp(
+            vulkanCommandBuffer->commandBuffer,
+            VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+            vulkanCommandBuffer->timestampQueryPool,
+            1);
+
+        VulkanBuffer *timestampBuffer = VULKAN_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            vulkanCommandBuffer,
+            (VulkanBufferContainer*)vulkanCommandBuffer->timestampBuffer,
+            false,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passStartTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT);
+
+        renderer->vkCmdCopyQueryPoolResults(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            1,
+            1,
+            timestampBuffer->buffer,
+            vulkanCommandBuffer->passEndTimestampOffset,
+            8,
+            VK_QUERY_RESULT_64_BIT);
+
+        VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
+            renderer,
+            vulkanCommandBuffer,
+            VULKAN_BUFFER_USAGE_MODE_COPY_DESTINATION,
+            timestampBuffer);
+
+        VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            timestampBuffer);
+
+        renderer->vkCmdResetQueryPool(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            2);
+
+        vulkanCommandBuffer->timestampBuffer = NULL;
+    }
 }
 
 static void VULKAN_Blit(

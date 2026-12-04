@@ -484,8 +484,10 @@ typedef struct MetalShader
     SDL_GPUShaderStage stage;
     Uint32 numSamplers;
     Uint32 numUniformBuffers;
-    Uint32 numStorageBuffers;
-    Uint32 numStorageTextures;
+    Uint32 numReadOnlyStorageBuffers;
+    Uint32 numReadOnlyStorageTextures;
+    Uint32 numReadWriteStorageBuffers;
+    Uint32 numReadWriteStorageTextures;
 } MetalShader;
 
 typedef struct MetalGraphicsPipeline
@@ -567,13 +569,13 @@ typedef struct MetalCommandBuffer
     // Resource slot state
     bool needVertexBufferBind;
     bool needVertexSamplerBind;
-    bool needVertexStorageTextureBind;
-    bool needVertexStorageBufferBind;
+    bool needVertexReadOnlyStorageTextureBind;
+    bool needVertexReadOnlyStorageBufferBind;
     bool needVertexUniformBufferBind[MAX_UNIFORM_BUFFERS_PER_STAGE];
 
     bool needFragmentSamplerBind;
-    bool needFragmentStorageTextureBind;
-    bool needFragmentStorageBufferBind;
+    bool needFragmentReadOnlyStorageTextureBind;
+    bool needFragmentReadOnlyStorageBufferBind;
     bool needFragmentUniformBufferBind[MAX_UNIFORM_BUFFERS_PER_STAGE];
 
     bool needComputeSamplerBind;
@@ -587,22 +589,26 @@ typedef struct MetalCommandBuffer
 
     id<MTLSamplerState> vertexSamplers[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     id<MTLTexture> vertexTextures[MAX_TEXTURE_SAMPLERS_PER_STAGE];
-    id<MTLTexture> vertexStorageTextures[MAX_STORAGE_TEXTURES_PER_STAGE];
-    id<MTLBuffer> vertexStorageBuffers[MAX_STORAGE_BUFFERS_PER_STAGE];
+    id<MTLTexture> vertexReadOnlyStorageTextures[MAX_STORAGE_TEXTURES_PER_STAGE];
+    id<MTLBuffer> vertexReadOnlyStorageBuffers[MAX_STORAGE_BUFFERS_PER_STAGE];
+    id<MTLTexture> vertexReadWriteStorageTextures[MAX_STORAGE_WRITE_TEXTURES];
+    id<MTLBuffer> vertexReadWriteStorageBuffers[MAX_STORAGE_WRITE_BUFFERS];
     MetalUniformBuffer *vertexUniformBuffers[MAX_UNIFORM_BUFFERS_PER_STAGE];
 
     id<MTLSamplerState> fragmentSamplers[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     id<MTLTexture> fragmentTextures[MAX_TEXTURE_SAMPLERS_PER_STAGE];
-    id<MTLTexture> fragmentStorageTextures[MAX_STORAGE_TEXTURES_PER_STAGE];
-    id<MTLBuffer> fragmentStorageBuffers[MAX_STORAGE_BUFFERS_PER_STAGE];
+    id<MTLTexture> fragmentReadOnlyStorageTextures[MAX_STORAGE_TEXTURES_PER_STAGE];
+    id<MTLBuffer> fragmentReadOnlyStorageBuffers[MAX_STORAGE_BUFFERS_PER_STAGE];
+    id<MTLTexture> fragmentReadWriteStorageTextures[MAX_STORAGE_WRITE_TEXTURES];
+    id<MTLBuffer> fragmentReadWriteStorageBuffers[MAX_STORAGE_WRITE_BUFFERS];
     MetalUniformBuffer *fragmentUniformBuffers[MAX_UNIFORM_BUFFERS_PER_STAGE];
 
     id<MTLTexture> computeSamplerTextures[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     id<MTLSamplerState> computeSamplers[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     id<MTLTexture> computeReadOnlyTextures[MAX_STORAGE_TEXTURES_PER_STAGE];
     id<MTLBuffer> computeReadOnlyBuffers[MAX_STORAGE_BUFFERS_PER_STAGE];
-    id<MTLTexture> computeReadWriteTextures[MAX_COMPUTE_WRITE_TEXTURES];
-    id<MTLBuffer> computeReadWriteBuffers[MAX_COMPUTE_WRITE_BUFFERS];
+    id<MTLTexture> computeReadWriteTextures[MAX_STORAGE_WRITE_TEXTURES];
+    id<MTLBuffer> computeReadWriteBuffers[MAX_STORAGE_WRITE_BUFFERS];
     MetalUniformBuffer *computeUniformBuffers[MAX_UNIFORM_BUFFERS_PER_STAGE];
 
     MetalUniformBuffer **usedUniformBuffers;
@@ -1243,12 +1249,16 @@ static SDL_GPUGraphicsPipeline *METAL_CreateGraphicsPipeline(
         result->primitiveType = createinfo->primitive_type;
         result->header.num_vertex_samplers = vertexShader->numSamplers;
         result->header.num_vertex_uniform_buffers = vertexShader->numUniformBuffers;
-        result->header.num_vertex_storage_buffers = vertexShader->numStorageBuffers;
-        result->header.num_vertex_storage_textures = vertexShader->numStorageTextures;
+        result->header.num_vertex_readonly_storage_buffers = vertexShader->numReadOnlyStorageBuffers;
+        result->header.num_vertex_readonly_storage_textures = vertexShader->numReadOnlyStorageTextures;
+        result->header.num_vertex_readwrite_storage_buffers = vertexShader->numReadWriteStorageBuffers;
+        result->header.num_vertex_readwrite_storage_textures = vertexShader->numReadWriteStorageTextures;
         result->header.num_fragment_samplers = fragmentShader->numSamplers;
         result->header.num_fragment_uniform_buffers = fragmentShader->numUniformBuffers;
-        result->header.num_fragment_storage_buffers = fragmentShader->numStorageBuffers;
-        result->header.num_fragment_storage_textures = fragmentShader->numStorageTextures;
+        result->header.num_fragment_readonly_storage_buffers = fragmentShader->numReadOnlyStorageBuffers;
+        result->header.num_fragment_readonly_storage_textures = fragmentShader->numReadOnlyStorageTextures;
+        result->header.num_fragment_readwrite_storage_buffers = fragmentShader->numReadWriteStorageBuffers;
+        result->header.num_fragment_readwrite_storage_textures = fragmentShader->numReadWriteStorageTextures;
         return (SDL_GPUGraphicsPipeline *)result;
     }
 }
@@ -1402,7 +1412,7 @@ static SDL_GPUSampler *METAL_CreateSampler(
 
 static SDL_GPUShader *METAL_CreateShader(
     SDL_GPURenderer *driverData,
-    const SDL_GPUShaderCreateInfo *createinfo)
+    const SDL_GPUShaderCreateInfo2 *createinfo)
 {
     @autoreleasepool {
         MetalLibraryFunction libraryFunction;
@@ -1424,8 +1434,10 @@ static SDL_GPUShader *METAL_CreateShader(
         result->function = libraryFunction.function;
         result->stage = createinfo->stage;
         result->numSamplers = createinfo->num_samplers;
-        result->numStorageBuffers = createinfo->num_storage_buffers;
-        result->numStorageTextures = createinfo->num_storage_textures;
+        result->numReadOnlyStorageBuffers = createinfo->num_readonly_storage_buffers;
+        result->numReadOnlyStorageTextures = createinfo->num_readonly_storage_textures;
+        result->numReadWriteStorageBuffers = createinfo->num_readwrite_storage_buffers;
+        result->numReadWriteStorageTextures = createinfo->num_readwrite_storage_textures;
         result->numUniformBuffers = createinfo->num_uniform_buffers;
         return (SDL_GPUShader *)result;
     }
@@ -2277,9 +2289,7 @@ static void METAL_SetStencilReference(
 
 static void METAL_BeginRenderPass(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPUColorTargetInfo *colorTargetInfos,
-    Uint32 numColorTargets,
-    const SDL_GPUDepthStencilTargetInfo *depthStencilTargetInfo)
+    const SDL_GPURenderPassInfo *renderPassInfo)
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
@@ -2290,6 +2300,10 @@ static void METAL_BeginRenderPass(
         SDL_GPUViewport viewport;
         SDL_Rect scissorRect;
         SDL_FColor blendConstants;
+
+        const SDL_GPUColorTargetInfo *colorTargetInfos = renderPassInfo->color_target_infos;
+        Uint32 numColorTargets = renderPassInfo->num_color_targets;
+        const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo = renderPassInfo->depth_stencil_target_info;
 
         for (Uint32 i = 0; i < numColorTargets; i += 1) {
             MetalTextureContainer *container = (MetalTextureContainer *)colorTargetInfos[i].texture;
@@ -2352,6 +2366,103 @@ static void METAL_BeginRenderPass(
             }
 
             METAL_INTERNAL_TrackTexture(metalCommandBuffer, texture);
+        }
+
+        // Barriers on read-write storage resources.
+
+        for (Uint32 i = 0; i < renderPassInfo->num_readwrite_vertex_storage_texture_bindings; i += 1) {
+            MetalTextureContainer *textureContainer = (MetalTextureContainer *)renderPassInfo->readwrite_vertex_storage_texture_bindings[i].texture;
+            MetalTexture *texture = METAL_INTERNAL_PrepareTextureForWrite(
+                renderer,
+                textureContainer,
+                renderPassInfo->readwrite_vertex_storage_texture_bindings[i].cycle);
+
+            METAL_INTERNAL_TrackTexture(metalCommandBuffer, texture);
+
+            id<MTLTexture> textureView = [texture->handle newTextureViewWithPixelFormat:SDLToMetal_TextureFormat(textureContainer->header.info.format)
+                                                                            textureType:SDLToMetal_TextureType(textureContainer->header.info.type, false)
+                                                                                 levels:NSMakeRange(renderPassInfo->readwrite_vertex_storage_texture_bindings[i].mip_level, 1)
+                                                                                 slices:NSMakeRange(renderPassInfo->readwrite_vertex_storage_texture_bindings[i].layer, 1)];
+
+            metalCommandBuffer->vertexReadWriteStorageTextures[i] = textureView;
+        }
+
+        for (Uint32 i = 0; i < renderPassInfo->num_readwrite_vertex_storage_buffer_bindings; i += 1) {
+            MetalBufferContainer *bufferContainer = (MetalBufferContainer*)renderPassInfo->readwrite_vertex_storage_buffer_bindings[i].buffer;
+
+            MetalBuffer *buffer = METAL_INTERNAL_PrepareBufferForWrite(
+                metalCommandBuffer->renderer,
+                bufferContainer,
+                renderPassInfo->readwrite_vertex_storage_buffer_bindings[i].cycle);
+
+            METAL_INTERNAL_TrackBuffer(
+                metalCommandBuffer,
+                buffer);
+
+            metalCommandBuffer->vertexReadWriteStorageBuffers[i] = buffer->handle;
+        }
+
+        for (Uint32 i = 0; i < renderPassInfo->num_readwrite_fragment_storage_texture_bindings; i += 1) {
+            MetalTextureContainer *textureContainer = (MetalTextureContainer*)renderPassInfo->readwrite_fragment_storage_texture_bindings[i].texture;
+            MetalTexture *texture = METAL_INTERNAL_PrepareTextureForWrite(
+                renderer,
+                textureContainer,
+                renderPassInfo->readwrite_fragment_storage_texture_bindings[i].cycle);
+
+            METAL_INTERNAL_TrackTexture(metalCommandBuffer, texture);
+
+            id<MTLTexture> textureView = [texture->handle newTextureViewWithPixelFormat:SDLToMetal_TextureFormat(textureContainer->header.info.format)
+                                                                            textureType:SDLToMetal_TextureType(textureContainer->header.info.type, false)
+                                                                                 levels:NSMakeRange(renderPassInfo->readwrite_fragment_storage_texture_bindings[i].mip_level, 1)
+                                                                                 slices:NSMakeRange(renderPassInfo->readwrite_fragment_storage_texture_bindings[i].layer, 1)];
+
+            metalCommandBuffer->fragmentReadWriteStorageTextures[i] = textureView;
+        }
+
+        for (Uint32 i = 0; i < renderPassInfo->num_readwrite_fragment_storage_buffer_bindings; i += 1) {
+            MetalBufferContainer *bufferContainer = (MetalBufferContainer*)renderPassInfo->readwrite_fragment_storage_buffer_bindings[i].buffer;
+
+            MetalBuffer *buffer = METAL_INTERNAL_PrepareBufferForWrite(
+                metalCommandBuffer->renderer,
+                bufferContainer,
+                renderPassInfo->readwrite_fragment_storage_buffer_bindings[i].cycle);
+
+            METAL_INTERNAL_TrackBuffer(
+                metalCommandBuffer,
+                buffer);
+
+            metalCommandBuffer->fragmentReadWriteStorageBuffers[i] = buffer->handle;
+        }
+
+        // Set up occlusion buffer
+
+        if (renderPassInfo->occlusion_buffer != NULL) {
+            MetalBuffer *visibilityBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                metalCommandBuffer->renderer,
+                (MetalBufferContainer*)renderPassInfo->occlusion_buffer,
+                false);
+
+            METAL_INTERNAL_TrackBuffer(metalCommandBuffer, visibilityBuffer);
+
+            passDescriptor.visibilityResultBuffer = visibilityBuffer->handle;
+        }
+
+        // Set up timestamp buffer
+
+        if (renderPassInfo->timestamp_info != NULL) {
+            MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                metalCommandBuffer->renderer,
+                (MetalBufferContainer*)renderPassInfo->timestamp_info->timestamp_buffer,
+                false);
+
+            METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
+
+            // FIXME: set up sample counter buffer, similar to vulkan query pool
+            passDescriptor.sampleBufferAttachments[0].sampleBuffer = timestampBuffer->handle;
+            passDescriptor.sampleBufferAttachments[0].startOfVertexSampleIndex = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
+            passDescriptor.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
+            passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+            passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
         }
 
         metalCommandBuffer->renderEncoder = [metalCommandBuffer->handle renderCommandEncoderWithDescriptor:passDescriptor];
@@ -2446,13 +2557,49 @@ static void METAL_BindGraphicsPipeline(
                 setDepthStencilState:pipeline->depth_stencil_state];
         }
 
+        // TODO: Apply read-write bindings
+        if (pipeline->header.num_vertex_readwrite_storage_textures > 0) {
+            [metalCommandBuffer->renderEncoder setFragmentTextures:metalCommandBuffer->vertexReadWriteStorageTextures
+                                                  withRange:NSMakeRange(
+                                                        pipeline->header.num_vertex_samplers +
+                                                            pipeline->header.num_vertex_readonly_storage_textures,
+                                                        pipeline->header.num_vertex_readwrite_storage_textures)];
+        }
+
+        NSUInteger offsets[MAX_STORAGE_WRITE_BUFFERS] = { 0 };
+        if (pipeline->header.num_vertex_readwrite_storage_buffers > 0) {
+            [metalCommandBuffer->renderEncoder setFragmentBuffers:metalCommandBuffer->vertexReadWriteStorageBuffers
+                                                   offsets:offsets
+                                                 withRange:NSMakeRange(
+                                                        pipeline->header.num_vertex_uniform_buffers +
+                                                            pipeline->header.num_fragment_readonly_storage_buffers,
+                                                        pipeline->header.num_fragment_readwrite_storage_buffers)];
+        }
+
+        if (pipeline->header.num_fragment_readwrite_storage_textures > 0) {
+            [metalCommandBuffer->renderEncoder setFragmentTextures:metalCommandBuffer->fragmentReadWriteStorageTextures
+                                                  withRange:NSMakeRange(
+                                                        pipeline->header.num_fragment_samplers +
+                                                            pipeline->header.num_fragment_readonly_storage_textures,
+                                                        pipeline->header.num_fragment_readwrite_storage_textures)];
+        }
+
+        if (pipeline->header.num_fragment_readwrite_storage_buffers > 0) {
+            [metalCommandBuffer->renderEncoder setFragmentBuffers:metalCommandBuffer->fragmentReadWriteStorageBuffers
+                                                   offsets:offsets
+                                                 withRange:NSMakeRange(
+                                                        pipeline->header.num_fragment_uniform_buffers +
+                                                            pipeline->header.num_fragment_readonly_storage_buffers,
+                                                        pipeline->header.num_fragment_readwrite_storage_buffers)];
+        }
+
         // Mark that bindings are needed
         metalCommandBuffer->needVertexSamplerBind = true;
-        metalCommandBuffer->needVertexStorageTextureBind = true;
-        metalCommandBuffer->needVertexStorageBufferBind = true;
+        metalCommandBuffer->needVertexReadOnlyStorageTextureBind = true;
+        metalCommandBuffer->needVertexReadOnlyStorageBufferBind = true;
         metalCommandBuffer->needFragmentSamplerBind = true;
-        metalCommandBuffer->needFragmentStorageTextureBind = true;
-        metalCommandBuffer->needFragmentStorageBufferBind = true;
+        metalCommandBuffer->needFragmentReadOnlyStorageTextureBind = true;
+        metalCommandBuffer->needFragmentReadOnlyStorageBufferBind = true;
 
         for (i = 0; i < MAX_UNIFORM_BUFFERS_PER_STAGE; i += 1) {
             metalCommandBuffer->needVertexUniformBufferBind[i] = true;
@@ -2554,15 +2701,15 @@ static void METAL_BindVertexStorageTextures(
     for (Uint32 i = 0; i < numBindings; i += 1) {
         textureContainer = (MetalTextureContainer *)storageTextures[i];
 
-        if (metalCommandBuffer->vertexStorageTextures[firstSlot + i] != textureContainer->activeTexture->handle) {
+        if (metalCommandBuffer->vertexReadOnlyStorageTextures[firstSlot + i] != textureContainer->activeTexture->handle) {
             METAL_INTERNAL_TrackTexture(
                 metalCommandBuffer,
                 textureContainer->activeTexture);
 
-            metalCommandBuffer->vertexStorageTextures[firstSlot + i] =
+            metalCommandBuffer->vertexReadOnlyStorageTextures[firstSlot + i] =
                 textureContainer->activeTexture->handle;
 
-            metalCommandBuffer->needVertexStorageTextureBind = true;
+            metalCommandBuffer->needVertexReadOnlyStorageTextureBind = true;
         }
     }
 }
@@ -2579,15 +2726,15 @@ static void METAL_BindVertexStorageBuffers(
     for (Uint32 i = 0; i < numBindings; i += 1) {
         bufferContainer = (MetalBufferContainer *)storageBuffers[i];
 
-        if (metalCommandBuffer->vertexStorageBuffers[firstSlot + i] != bufferContainer->activeBuffer->handle) {
+        if (metalCommandBuffer->vertexReadOnlyStorageBuffers[firstSlot + i] != bufferContainer->activeBuffer->handle) {
             METAL_INTERNAL_TrackBuffer(
                 metalCommandBuffer,
                 bufferContainer->activeBuffer);
 
-            metalCommandBuffer->vertexStorageBuffers[firstSlot + i] =
+            metalCommandBuffer->vertexReadOnlyStorageBuffers[firstSlot + i] =
                 bufferContainer->activeBuffer->handle;
 
-            metalCommandBuffer->needVertexStorageBufferBind = true;
+            metalCommandBuffer->needVertexReadOnlyStorageBufferBind = true;
         }
     }
 }
@@ -2636,15 +2783,15 @@ static void METAL_BindFragmentStorageTextures(
     for (Uint32 i = 0; i < numBindings; i += 1) {
         textureContainer = (MetalTextureContainer *)storageTextures[i];
 
-        if (metalCommandBuffer->fragmentStorageTextures[firstSlot + i] != textureContainer->activeTexture->handle) {
+        if (metalCommandBuffer->fragmentReadOnlyStorageTextures[firstSlot + i] != textureContainer->activeTexture->handle) {
             METAL_INTERNAL_TrackTexture(
                 metalCommandBuffer,
                 textureContainer->activeTexture);
 
-            metalCommandBuffer->fragmentStorageTextures[firstSlot + i] =
+            metalCommandBuffer->fragmentReadOnlyStorageTextures[firstSlot + i] =
                 textureContainer->activeTexture->handle;
 
-            metalCommandBuffer->needFragmentStorageTextureBind = true;
+            metalCommandBuffer->needFragmentReadOnlyStorageTextureBind = true;
         }
     }
 }
@@ -2661,15 +2808,15 @@ static void METAL_BindFragmentStorageBuffers(
     for (Uint32 i = 0; i < numBindings; i += 1) {
         bufferContainer = (MetalBufferContainer *)storageBuffers[i];
 
-        if (metalCommandBuffer->fragmentStorageBuffers[firstSlot + i] != bufferContainer->activeBuffer->handle) {
+        if (metalCommandBuffer->fragmentReadOnlyStorageBuffers[firstSlot + i] != bufferContainer->activeBuffer->handle) {
             METAL_INTERNAL_TrackBuffer(
                 metalCommandBuffer,
                 bufferContainer->activeBuffer);
 
-            metalCommandBuffer->fragmentStorageBuffers[firstSlot + i] =
+            metalCommandBuffer->fragmentReadOnlyStorageBuffers[firstSlot + i] =
                 bufferContainer->activeBuffer->handle;
 
-            metalCommandBuffer->needFragmentStorageBufferBind = true;
+            metalCommandBuffer->needFragmentReadOnlyStorageBufferBind = true;
         }
     }
 }
@@ -2708,25 +2855,25 @@ static void METAL_INTERNAL_BindGraphicsResources(
 
     // Vertex Storage Textures
 
-    if (commandBuffer->needVertexStorageTextureBind) {
-        if (graphicsPipeline->header.num_vertex_storage_textures > 0) {
-            [commandBuffer->renderEncoder setVertexTextures:commandBuffer->vertexStorageTextures
+    if (commandBuffer->needVertexReadOnlyStorageTextureBind) {
+        if (graphicsPipeline->header.num_vertex_readonly_storage_textures > 0) {
+            [commandBuffer->renderEncoder setVertexTextures:commandBuffer->vertexReadOnlyStorageTextures
                                                   withRange:NSMakeRange(graphicsPipeline->header.num_vertex_samplers,
-                                                                        graphicsPipeline->header.num_vertex_storage_textures)];
+                                                                        graphicsPipeline->header.num_vertex_readonly_storage_textures)];
         }
-        commandBuffer->needVertexStorageTextureBind = false;
+        commandBuffer->needVertexReadOnlyStorageTextureBind = false;
     }
 
     // Vertex Storage Buffers
 
-    if (commandBuffer->needVertexStorageBufferBind) {
-        if (graphicsPipeline->header.num_vertex_storage_buffers > 0) {
-            [commandBuffer->renderEncoder setVertexBuffers:commandBuffer->vertexStorageBuffers
+    if (commandBuffer->needVertexReadOnlyStorageBufferBind) {
+        if (graphicsPipeline->header.num_vertex_readonly_storage_buffers > 0) {
+            [commandBuffer->renderEncoder setVertexBuffers:commandBuffer->vertexReadOnlyStorageBuffers
                                                    offsets:offsets
                                                  withRange:NSMakeRange(graphicsPipeline->header.num_vertex_uniform_buffers,
-                                                                       graphicsPipeline->header.num_vertex_storage_buffers)];
+                                                                       graphicsPipeline->header.num_vertex_readonly_storage_buffers)];
         }
-        commandBuffer->needVertexStorageBufferBind = false;
+        commandBuffer->needVertexReadOnlyStorageBufferBind = false;
     }
 
     // Vertex Uniform Buffers
@@ -2757,25 +2904,25 @@ static void METAL_INTERNAL_BindGraphicsResources(
 
     // Fragment Storage Textures
 
-    if (commandBuffer->needFragmentStorageTextureBind) {
-        if (graphicsPipeline->header.num_fragment_storage_textures > 0) {
-            [commandBuffer->renderEncoder setFragmentTextures:commandBuffer->fragmentStorageTextures
+    if (commandBuffer->needFragmentReadOnlyStorageTextureBind) {
+        if (graphicsPipeline->header.num_fragment_readonly_storage_textures > 0) {
+            [commandBuffer->renderEncoder setFragmentTextures:commandBuffer->fragmentReadOnlyStorageTextures
                                                     withRange:NSMakeRange(graphicsPipeline->header.num_fragment_samplers,
-                                                                          graphicsPipeline->header.num_fragment_storage_textures)];
+                                                                          graphicsPipeline->header.num_fragment_readonly_storage_textures)];
         }
-        commandBuffer->needFragmentStorageTextureBind = false;
+        commandBuffer->needFragmentReadOnlyStorageTextureBind = false;
     }
 
     // Fragment Storage Buffers
 
-    if (commandBuffer->needFragmentStorageBufferBind) {
-        if (graphicsPipeline->header.num_fragment_storage_buffers > 0) {
-            [commandBuffer->renderEncoder setFragmentBuffers:commandBuffer->fragmentStorageBuffers
+    if (commandBuffer->needFragmentReadOnlyStorageBufferBind) {
+        if (graphicsPipeline->header.num_fragment_readonly_storage_buffers > 0) {
+            [commandBuffer->renderEncoder setFragmentBuffers:commandBuffer->fragmentReadOnlyStorageBuffers
                                                      offsets:offsets
                                                    withRange:NSMakeRange(graphicsPipeline->header.num_fragment_uniform_buffers,
-                                                                         graphicsPipeline->header.num_fragment_storage_buffers)];
+                                                                         graphicsPipeline->header.num_fragment_readonly_storage_buffers)];
         }
-        commandBuffer->needFragmentStorageBufferBind = false;
+        commandBuffer->needFragmentReadOnlyStorageBufferBind = false;
     }
 
     // Fragment Uniform Buffers
@@ -2946,6 +3093,32 @@ static void METAL_DrawIndexedPrimitivesIndirect(
     }
 }
 
+static void METAL_BeginOcclusionQuery(
+    SDL_GPUCommandBuffer *commandBuffer,
+    SDL_GPUOcclusionQueryType type,
+    Uint32 offset)
+{
+    @autoreleasepool {
+        MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer*)commandBuffer;
+
+        MTLVisibilityResultMode mode = type == SDL_GPU_OCCLUSION_QUERY_BINARY ? MTLVisibilityResultModeBoolean : MTLVisibilityResultModeCounting;
+        [metalCommandBuffer->renderEncoder setVisibilityResultMode:mode
+                                                            offset:offset];
+    }
+}
+
+static void METAL_EndOcclusionQuery(
+    SDL_GPUCommandBuffer *commandBuffer,
+    Uint32 offset)
+{
+    @autoreleasepool {
+        MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer*)commandBuffer;
+
+        [metalCommandBuffer->renderEncoder setVisibilityResultMode:MTLVisibilityResultModeDisabled
+                                                            offset:offset];
+    }
+}
+
 static void METAL_EndRenderPass(
     SDL_GPUCommandBuffer *commandBuffer)
 {
@@ -2966,12 +3139,20 @@ static void METAL_EndRenderPass(
             metalCommandBuffer->fragmentTextures[i] = nil;
         }
         for (Uint32 i = 0; i < MAX_STORAGE_TEXTURES_PER_STAGE; i += 1) {
-            metalCommandBuffer->vertexStorageTextures[i] = nil;
-            metalCommandBuffer->fragmentStorageTextures[i] = nil;
+            metalCommandBuffer->vertexReadOnlyStorageTextures[i] = nil;
+            metalCommandBuffer->fragmentReadOnlyStorageTextures[i] = nil;
+        }
+        for (Uint32 i = 0; i < MAX_STORAGE_WRITE_TEXTURES; i += 1) {
+            metalCommandBuffer->vertexReadWriteStorageTextures[i] = nil;
+            metalCommandBuffer->fragmentReadWriteStorageTextures[i] = nil;
         }
         for (Uint32 i = 0; i < MAX_STORAGE_BUFFERS_PER_STAGE; i += 1) {
-            metalCommandBuffer->vertexStorageBuffers[i] = nil;
-            metalCommandBuffer->fragmentStorageBuffers[i] = nil;
+            metalCommandBuffer->vertexReadOnlyStorageBuffers[i] = nil;
+            metalCommandBuffer->fragmentReadOnlyStorageBuffers[i] = nil;
+        }
+        for (Uint32 i = 0; i < MAX_STORAGE_WRITE_BUFFERS; i += 1) {
+            metalCommandBuffer->vertexReadWriteStorageBuffers[i] = nil;
+            metalCommandBuffer->fragmentReadWriteStorageBuffers[i] = nil;
         }
     }
 }
@@ -3200,7 +3381,7 @@ static void METAL_BindComputePipeline(
                                                         pipeline->header.numReadWriteStorageTextures)];
         }
 
-        NSUInteger offsets[MAX_COMPUTE_WRITE_BUFFERS] = { 0 };
+        NSUInteger offsets[MAX_STORAGE_WRITE_BUFFERS] = { 0 };
         if (pipeline->header.numReadWriteStorageBuffers > 0) {
             [metalCommandBuffer->computeEncoder setBuffers:metalCommandBuffer->computeReadWriteBuffers
                                                    offsets:offsets
@@ -3368,10 +3549,10 @@ static void METAL_EndComputePass(
             metalCommandBuffer->computeSamplers[i] = nil;
             metalCommandBuffer->computeSamplerTextures[i] = nil;
         }
-        for (Uint32 i = 0; i < MAX_COMPUTE_WRITE_TEXTURES; i += 1) {
+        for (Uint32 i = 0; i < MAX_STORAGE_WRITE_TEXTURES; i += 1) {
             metalCommandBuffer->computeReadWriteTextures[i] = nil;
         }
-        for (Uint32 i = 0; i < MAX_COMPUTE_WRITE_BUFFERS; i += 1) {
+        for (Uint32 i = 0; i < MAX_STORAGE_WRITE_BUFFERS; i += 1) {
             metalCommandBuffer->computeReadWriteBuffers[i] = nil;
         }
         for (Uint32 i = 0; i < MAX_STORAGE_TEXTURES_PER_STAGE; i += 1) {
@@ -3485,31 +3666,35 @@ static void METAL_INTERNAL_CleanCommandBuffer(
         commandBuffer->computeSamplerTextures[i] = nil;
     }
     for (i = 0; i < MAX_STORAGE_TEXTURES_PER_STAGE; i += 1) {
-        commandBuffer->vertexStorageTextures[i] = nil;
-        commandBuffer->fragmentStorageTextures[i] = nil;
+        commandBuffer->vertexReadOnlyStorageTextures[i] = nil;
+        commandBuffer->fragmentReadOnlyStorageTextures[i] = nil;
         commandBuffer->computeReadOnlyTextures[i] = nil;
     }
     for (i = 0; i < MAX_STORAGE_BUFFERS_PER_STAGE; i += 1) {
-        commandBuffer->vertexStorageBuffers[i] = nil;
-        commandBuffer->fragmentStorageBuffers[i] = nil;
+        commandBuffer->vertexReadOnlyStorageBuffers[i] = nil;
+        commandBuffer->fragmentReadOnlyStorageBuffers[i] = nil;
         commandBuffer->computeReadOnlyBuffers[i] = nil;
     }
-    for (i = 0; i < MAX_COMPUTE_WRITE_TEXTURES; i += 1) {
+    for (i = 0; i < MAX_STORAGE_WRITE_TEXTURES; i += 1) {
+        commandBuffer->vertexReadWriteStorageTextures[i] = nil;
+        commandBuffer->fragmentReadWriteStorageTextures[i] = nil;
         commandBuffer->computeReadWriteTextures[i] = nil;
     }
-    for (i = 0; i < MAX_COMPUTE_WRITE_BUFFERS; i += 1) {
+    for (i = 0; i < MAX_STORAGE_WRITE_BUFFERS; i += 1) {
+        commandBuffer->vertexReadWriteStorageBuffers[i] = nil;
+        commandBuffer->fragmentReadWriteStorageBuffers[i] = nil;
         commandBuffer->computeReadWriteBuffers[i] = nil;
     }
 
     commandBuffer->needVertexBufferBind = false;
     commandBuffer->needVertexSamplerBind = false;
-    commandBuffer->needVertexStorageBufferBind = false;
-    commandBuffer->needVertexStorageTextureBind = false;
+    commandBuffer->needVertexReadOnlyStorageBufferBind = false;
+    commandBuffer->needVertexReadOnlyStorageTextureBind = false;
     SDL_zeroa(commandBuffer->needVertexUniformBufferBind);
 
     commandBuffer->needFragmentSamplerBind = false;
-    commandBuffer->needFragmentStorageBufferBind = false;
-    commandBuffer->needFragmentStorageTextureBind = false;
+    commandBuffer->needFragmentReadOnlyStorageBufferBind = false;
+    commandBuffer->needFragmentReadOnlyStorageTextureBind = false;
     SDL_zeroa(commandBuffer->needFragmentUniformBufferBind);
 
     commandBuffer->needComputeSamplerBind = false;
@@ -4420,7 +4605,7 @@ static bool METAL_PrepareDriver(SDL_VideoDevice *this, SDL_PropertiesID props)
 static void METAL_INTERNAL_InitBlitResources(
     MetalRenderer *renderer)
 {
-    SDL_GPUShaderCreateInfo shaderModuleCreateInfo;
+    SDL_GPUShaderCreateInfo2 shaderModuleCreateInfo;
     SDL_GPUSamplerCreateInfo createinfo;
 
     // Allocate the dynamic blit pipeline list

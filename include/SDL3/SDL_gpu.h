@@ -4222,7 +4222,7 @@ extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass(
  * If you don't need these features, SDL_BeginGPURenderPass will continue to work just fine.
  *
  * \param command_buffer a command buffer.
- * \param begin_render_pass_info a struct describing the state of the render pass.
+ * \param render_pass_info a struct describing the state of the render pass.
  *
  * \returns a render pass handle.
  *
@@ -4232,7 +4232,7 @@ extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass(
  */
 extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass2(
     SDL_GPUCommandBuffer *command_buffer,
-    const SDL_GPURenderPassInfo *begin_render_pass_info);
+    const SDL_GPURenderPassInfo *render_pass_info);
 
 /**
  * Binds a graphics pipeline on a render pass to be used in rendering.

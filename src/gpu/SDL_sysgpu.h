@@ -109,13 +109,17 @@ typedef struct TextureCommonHeader
 typedef struct GraphicsPipelineCommonHeader
 {
     Uint32 num_vertex_samplers;
-    Uint32 num_vertex_storage_textures;
-    Uint32 num_vertex_storage_buffers;
+    Uint32 num_vertex_readonly_storage_textures;
+    Uint32 num_vertex_readonly_storage_buffers;
+    Uint32 num_vertex_readwrite_storage_textures;
+    Uint32 num_vertex_readwrite_storage_buffers;
     Uint32 num_vertex_uniform_buffers;
 
     Uint32 num_fragment_samplers;
-    Uint32 num_fragment_storage_textures;
-    Uint32 num_fragment_storage_buffers;
+    Uint32 num_fragment_readonly_storage_textures;
+    Uint32 num_fragment_readonly_storage_buffers;
+    Uint32 num_fragment_readwrite_storage_textures;
+    Uint32 num_fragment_readwrite_storage_buffers;
     Uint32 num_fragment_uniform_buffers;
 } GraphicsPipelineCommonHeader;
 
@@ -792,7 +796,7 @@ struct SDL_GPUDevice
 
     void (*BeginRenderPass)(
         SDL_GPUCommandBuffer *command_buffer,
-        const SDL_GPURenderPassInfo *begin_render_pass_info);
+        const SDL_GPURenderPassInfo *render_pass_info);
 
     void (*BindGraphicsPipeline)(
         SDL_GPUCommandBuffer *commandBuffer,
@@ -916,10 +920,7 @@ struct SDL_GPUDevice
 
     void (*BeginComputePass)(
         SDL_GPUCommandBuffer *commandBuffer,
-        const SDL_GPUStorageTextureReadWriteBinding *storageTextureBindings,
-        Uint32 numStorageTextureBindings,
-        const SDL_GPUStorageBufferReadWriteBinding *storageBufferBindings,
-        Uint32 numStorageBufferBindings);
+        const SDL_GPUComputePassInfo *computePassInfo);
 
     void (*BindComputePipeline)(
         SDL_GPUCommandBuffer *commandBuffer,
@@ -977,7 +978,8 @@ struct SDL_GPUDevice
     // Copy Pass
 
     void (*BeginCopyPass)(
-        SDL_GPUCommandBuffer *commandBuffer);
+        SDL_GPUCommandBuffer *commandBuffer,
+        SDL_GPUCopyPassInfo *copyPassInfo);
 
     void (*UploadToTexture)(
         SDL_GPUCommandBuffer *commandBuffer,
