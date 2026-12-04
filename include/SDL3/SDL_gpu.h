@@ -2335,8 +2335,8 @@ typedef struct SDL_GPUStorageTextureReadWriteBinding
 typedef struct SDL_GPUTimestampInfo
 {
     SDL_GPUBuffer *timestamp_buffer;     /**< The buffer that timestamps will write to. */
-    Uint32 pass_start_timestamp_offset;  /**< The offset in the buffer where the render pass start timestamp will be written. */
-    Uint32 pass_end_timestamp_offset;    /**< The offset in the buffer where the render pass end timestamp will be written.   */
+    Uint32 pass_start_timestamp_offset;  /**< The offset in the buffer where the render pass start timestamp will be written. Must be a multiple of 8. */
+    Uint32 pass_end_timestamp_offset;    /**< The offset in the buffer where the render pass end timestamp will be written. Must be a multiple of 8.  */
 } SDL_GPUTimestampInfo;
 
 /**
