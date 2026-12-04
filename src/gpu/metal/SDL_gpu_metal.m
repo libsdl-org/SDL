@@ -2114,7 +2114,7 @@ static void METAL_GenerateMipmaps(
 
 // Graphics State
 
-static id<MTLCounterSet> METAL_INTERNAL_GetCounterSets(id<MTLDevice> device, MTLCommonCounterSet commonSet) {
+static id<MTLCounterSet> METAL_INTERNAL_GetCounterSets(id<MTLDevice> device, MTLCommonCounterSet commonSet) API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) {
     for (id<MTLCounterSet> counterSet in device.counterSets) {
         if ([counterSet.name isEqualToString:commonSet]) {
             return counterSet;
@@ -2123,7 +2123,7 @@ static id<MTLCounterSet> METAL_INTERNAL_GetCounterSets(id<MTLDevice> device, MTL
     return nil;
 }
 
-static bool CounterSetContainsCounter(id<MTLCounterSet> counterSet, MTLCommonCounter targetCounterName) {
+static bool CounterSetContainsCounter(id<MTLCounterSet> counterSet, MTLCommonCounter targetCounterName) API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)) {
     if (!counterSet) {
         return false;
     }
@@ -5135,12 +5135,14 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
         // Check for timestamp support
         renderer->timestampCounterSet = nil;
 
-        id<MTLCounterSet> timestampCounterSet = METAL_INTERNAL_GetCounterSets(
-            renderer->device,
-            MTLCommonCounterSetTimestamp);
+        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+            id<MTLCounterSet> timestampCounterSet = METAL_INTERNAL_GetCounterSets(
+                renderer->device,
+                MTLCommonCounterSetTimestamp);
 
-        if (CounterSetContainsCounter(timestampCounterSet, MTLCommonCounterTimestamp)) {
-            renderer->timestampCounterSet = timestampCounterSet;
+            if (CounterSetContainsCounter(timestampCounterSet, MTLCommonCounterTimestamp)) {
+                renderer->timestampCounterSet = timestampCounterSet;
+            }
         }
 
         SDL_GPUDevice *result = SDL_calloc(1, sizeof(SDL_GPUDevice));
