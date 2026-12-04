@@ -5571,6 +5571,20 @@ extern SDL_DECLSPEC void SDLCALL SDL_ReleaseGPUFence(
     SDL_GPUDevice *device,
     SDL_GPUFence *fence);
 
+/**
+ * Gets GPU timestamp frequency.
+ *
+ * Use this to compute wall clock times from timestamps.
+ *
+ * \param device a GPU context.
+ * \returns the number of nanoseconds required for a timestamp query to be incremented by 1.
+ *          In other words, nanoseconds per tick.
+ *          If timestamps are not supported by the hardware, 0 will be returned.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC float SDLCALL SDL_GetGPUTimestampFrequency(SDL_GPUDevice *device);
+
 /* Format Info */
 
 /**

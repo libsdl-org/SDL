@@ -11650,6 +11650,12 @@ static bool VULKAN_Cancel(
     return true;
 }
 
+static float VULKAN_GetTimestampFrequency(SDL_GPURenderer *driverData)
+{
+    VulkanRenderer *renderer = (VulkanRenderer *)driverData;
+    return renderer->physicalDeviceProperties.properties.limits.timestampPeriod;
+}
+
 static bool VULKAN_INTERNAL_DefragmentMemory(
     VulkanRenderer *renderer,
     VulkanCommandBuffer *commandBuffer)

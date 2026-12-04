@@ -713,6 +713,10 @@ struct MetalRenderer
 
     // Timestamp support
     id<MTLCounterSet> timestampCounterSet API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0));
+    double cpuStartTimestamp;
+    double gpuStartTimestamp;
+
+    float timestampPeriod;
 };
 
 // Helper Functions
@@ -4618,6 +4622,11 @@ static bool METAL_Wait(
     }
 }
 
+float METAL_GetTimestampFrequency(SDL_GPURenderer *driverData)
+{
+    return ((MetalRenderer*)driverData)->timestampPeriod;
+}
+
 // Format Info
 
 // FIXME: Check simultaneous read-write support
@@ -5135,6 +5144,8 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
         // Initialize blit resources
         METAL_INTERNAL_InitBlitResources(renderer);
 
+        renderer->timestampPeriod = 0; // 0 indicates timestamps are not supported
+
         // Check for timestamp support
         if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
             renderer->timestampCounterSet = nil;
@@ -5145,6 +5156,33 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
 
             if (CounterSetContainsCounter(timestampCounterSet, MTLCommonCounterTimestamp)) {
                 renderer->timestampCounterSet = timestampCounterSet;
+
+                // Set up timestamp sample
+                MTLTimestamp cpuStartTimestamp = 0;
+                MTLTimestamp gpuStartTimestamp = 0;
+
+                [device sampleTimestamps:&cpuStartTimestamp
+                            gpuTimestamp:&gpuStartTimestamp];
+
+
+                renderer->cpuStartTimestamp = (double)cpuStartTimestamp;
+                renderer->gpuStartTimestamp = (double)gpuStartTimestamp;
+
+                id<MTLCommandBuffer> timestampCommandBuffer = [renderer->queue commandBuffer];
+
+                [timestampCommandBuffer addCompletedHandler:^(id<MTLCommandBuffer> _Nonnull commandBuffer) {
+                    MTLTimestamp cpuFinalTimestamp = 0;
+                    MTLTimestamp gpuFinalTimestamp = 0;
+
+                    [device sampleTimestamps:&cpuFinalTimestamp
+                                gpuTimestamp:&gpuFinalTimestamp];
+
+                    double cpuTimeSpan = (double)cpuFinalTimestamp - renderer->cpuStartTimestamp;
+                    double gpuTimeSpan = (double)gpuFinalTimestamp - renderer->gpuStartTimestamp;
+                    renderer->timestampPeriod = cpuTimeSpan / gpuTimeSpan;
+                }];
+
+                [timestampCommandBuffer commit];
             }
         }
 
