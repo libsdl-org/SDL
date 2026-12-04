@@ -712,7 +712,7 @@ struct MetalRenderer
     SDL_Mutex *windowLock;
 
     // Timestamp support
-    id<MTLCounterSet> timestampCounterSet;
+    id<MTLCounterSet> timestampCounterSet API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0));
 };
 
 // Helper Functions
