@@ -311,10 +311,7 @@ jobs:
       - name: 'Run install-time tests (CMake)'
         if: ${{ matrix.platform.run-installed-tests }}
         run: |
-          export LD_LIBRARY_PATH="${{ github.workspace }}/prefix/lib"
-          export XDG_DATA_DIRS="${{ github.workspace }}/prefix/share:/usr/local/share/:/usr/share/"
-
-          cmake/test/test_installed.sh
+          cmake/test/test_installed.sh --prefix "${{ github.workspace }}/prefix"
       - name: 'Verify CMake configuration files'
         if: ${{ steps.install.outcome == 'success' }}
 #        shell: ${{ matrix.platform.shell }}

@@ -21,16 +21,43 @@
 
 set -eu
 
-# override XDG_DATA_DIRS to test alternative prefix
+prefix=/
+libdir=lib
+
+progname=$0
+
+while [[ $# -gt 0 ]]; do
+  case $1 in
+    -h)
+      echo "Usage: $progname [--prefix|-p PREFIX] [--libdir|-l LIBDIR]"
+      exit 0
+      ;;
+    -p|--prefix)
+      prefix="$2"
+      shift # past argument
+      shift # past value
+      ;;
+    -l|--lib)
+      libdir="$2"
+      shift # past argument
+      shift # past value
+      ;;
+    *)
+      echo "Unknown option $1"
+      exit 1
+      ;;
+  esac
+done
 
 namespace=SDL3/
 
+export LD_LIBRARY_PATH="$prefix/$libdir:${LD_LIBRARY_PATH:=}"
 export SDL_AUDIO_DRIVER=dummy
 export SDL_VIDEO_DRIVER=dummy
 
-if [ -z "$(ginsttest-runner -l "$namespace")" ]; then
+if [ -z "$(ginsttest-runner -d "$prefix/share" -l "$namespace")" ]; then
     echo "Error: no installed-tests found matching $namespace" >&2
     exit 1
 fi
 
-exec ginsttest-runner --tap "$namespace"
+exec ginsttest-runner -d "$prefix/share" --tap "$namespace"
