@@ -43,6 +43,9 @@ struct joystick_hwdata
     DWORD dwPacketNumber;
 };
 
+// Index of XINPUT_GAMEPAD_GUIDE in s_XInputButtons
+#define SDL_XINPUT_GUIDE_BUTTON 10
+
 // local variables
 static bool s_bXInputEnabled = false;
 
@@ -171,6 +174,9 @@ static SDL_JoystickDevice *CreateXInputDevice(Uint8 userid, BYTE SubType)
     device->guid = SDL_CreateJoystickGUID(SDL_HARDWARE_BUS_USB, vendor, product, version, NULL, name, 'x', SubType);
     device->player_index = userid;
     device->steam_virtual_gamepad_slot = steam_virtual_gamepad_slot;
+
+    // The Xbox Nexus button can be used to open the Xbox Game Bar
+    device->system_guide_button = SDL_XINPUT_GUIDE_BUTTON;
 
     SDL_AddJoystickDeviceMatchXInput(device, userid);
     SDL_AddJoystickDeviceMatchVIDPID(device, vendor, product);

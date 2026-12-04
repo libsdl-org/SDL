@@ -241,6 +241,9 @@ typedef void (*WIN_DeviceInterfaceCallback)(void *userdata);
 extern WIN_DeviceInterfaceNotification *WIN_RegisterDeviceInterfaceNotification(WIN_DeviceInterfaceCallback callback, void *userdata);
 extern void WIN_UnregisterDeviceInterfaceNotification(WIN_DeviceInterfaceNotification *notification);
 
+// Return true if the guide button isn't being used by the Xbox Game Bar
+extern bool WIN_SystemGuideButtonAvailable(void);
+
 // Ends C function definitions when using C++
 #ifdef __cplusplus
 }

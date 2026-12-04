@@ -1065,6 +1065,13 @@ static SDL_JoystickDevice *SDL_RemoveHiddenDevices(SDL_JoystickDevice *devices)
                 hiding->system_guide_button = SDL_GAMEPAD_BUTTON_GUIDE;
             }
 #endif
+#ifdef SDL_JOYSTICK_HIDAPI
+            if (hiding->driver == &SDL_HIDAPI_JoystickDriver &&
+                device->system_guide_button >= 0) {
+                // The existing device hid a device with a system managed guide button
+                hiding->system_guide_button = SDL_GAMEPAD_BUTTON_GUIDE;
+            }
+#endif
             SDL_DestroyJoystickDevice(device);
             if (prev) {
                 prev->next = next;
@@ -1171,6 +1178,13 @@ static void SDL_ProcessPendingJoystickDevices(SDL_JoystickDevice *pending_device
                     for (SDL_Joystick *joystick = SDL_joysticks; joystick; joystick = joystick->next) {
                         if (joystick->instance_id == old->instance_id) {
                             joystick->system_guide_button = old->system_guide_button;
+
+                            SDL_PropertiesID props = SDL_GetJoystickProperties(joystick);
+                            if (joystick->system_guide_button >= 0) {
+                                SDL_SetBooleanProperty(props, SDL_PROP_JOYSTICK_SYSTEM_GUIDE_BUTTON_BOOLEAN, true);
+                            } else {
+                                SDL_SetBooleanProperty(props, SDL_PROP_JOYSTICK_SYSTEM_GUIDE_BUTTON_BOOLEAN, false);
+                            }
                         }
                     }
                 }
@@ -2414,6 +2428,9 @@ SDL_Joystick *SDL_OpenJoystick(SDL_JoystickID instance_id)
 
     if (device->container_id) {
         SDL_SetStringProperty(SDL_GetJoystickProperties(joystick), SDL_PROP_JOYSTICK_CONTAINER_ID_STRING, device->container_id);
+    }
+    if (joystick->system_guide_button >= 0) {
+        SDL_SetBooleanProperty(SDL_GetJoystickProperties(joystick), SDL_PROP_JOYSTICK_SYSTEM_GUIDE_BUTTON_BOOLEAN, true);
     }
 
     driver->Update(joystick);
@@ -3837,7 +3854,9 @@ void SDL_SendJoystickHat(Uint64 timestamp, SDL_Joystick *joystick, Uint8 hat, Ui
 
 static bool SDL_SystemGuideButtonAvailable(void)
 {
-#ifdef SDL_PLATFORM_MACOS
+#if defined(SDL_PLATFORM_WIN32) || defined(SDL_PLATFORM_WINGDK)
+    return WIN_SystemGuideButtonAvailable();
+#elif defined(SDL_PLATFORM_MACOS)
     return MAC_SystemGuideButtonAvailable();
 #else
     return true;
