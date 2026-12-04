@@ -968,10 +968,10 @@ void RemoveTrayEntry(SDL_TrayEntry *entry)
     driver->dbus->connection_flush(tray_dbus->connection);
     DestroyMenu(entry_dbus->sub_menu);
     SDL_ListRemove(&menu_dbus->menu, entry_dbus->item);
-    SDL_free(entry_dbus->item);
     if (entry_dbus->item->utf8) {
         SDL_free((void*)entry_dbus->item->utf8);
     }
+    SDL_free(entry_dbus->item);
     SDL_free(entry_dbus);
     SDL_free(entry);
 
