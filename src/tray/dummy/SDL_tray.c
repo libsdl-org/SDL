@@ -157,6 +157,11 @@ bool SDL_GetTrayVisible(SDL_Tray *tray)
     return false;
 }
 
+bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
+{
+    return SDL_Unsupported();
+}
+
 void SDL_DestroyTray(SDL_Tray *tray)
 {
 }

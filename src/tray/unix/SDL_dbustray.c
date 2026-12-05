@@ -46,9 +46,9 @@ typedef struct SDL_TrayDBus
     char *tooltip;
     SDL_Surface *surface;
 
-    SDL_TrayClickCallback l_cb;
-    SDL_TrayClickCallback r_cb;
-    SDL_TrayClickCallback m_cb;
+    SDL_TrayActivateCallback activate_cb;
+    SDL_TrayActivateCallback context_menu_cb;
+    SDL_TrayActivateCallback secondary_activate_cb;
     void *udata;
 
     bool block;
@@ -159,7 +159,7 @@ static DBusHandlerResult TrayHandleGetAllProps(SDL_Tray *tray, SDL_TrayDBus *tra
 
     key = "ItemIsMenu";
     menu_dbus = tray->menu ? (SDL_TrayMenuDBus *)tray->menu->internal : NULL;
-    if (menu_dbus && menu_dbus->menu_path) {
+    if (menu_dbus && menu_dbus->menu_path && !tray_dbus->activate_cb) {
         bool_value = TRUE;
     } else {
         bool_value = FALSE;
@@ -282,7 +282,7 @@ static DBusHandlerResult TrayHandleGetProp(SDL_Tray *tray, SDL_TrayDBus *tray_db
         driver->dbus->message_iter_append_basic(&variant_iter, DBUS_TYPE_STRING, &empty);
         driver->dbus->message_iter_close_container(&iter, &variant_iter);
     } else if (!SDL_strcmp(property, "ItemIsMenu")) {
-        if (menu_dbus && menu_dbus->menu_path) {
+        if (menu_dbus && menu_dbus->menu_path && !tray_dbus->activate_cb) {
             bool_value = TRUE;
         } else {
             bool_value = FALSE;
@@ -370,7 +370,7 @@ static const SDL_FPoint *TrayGetClickPosition(SDL_TrayDriverDBus *driver, DBusMe
     return position;
 }
 
-static DBusHandlerResult TrayHandleClick(SDL_Tray *tray, SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg, SDL_TrayClickCallback callback)
+static DBusHandlerResult TrayHandleActivate(SDL_Tray *tray, SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg, SDL_TrayActivateCallback callback)
 {
     SDL_FPoint position;
     const SDL_FPoint *click_position;
@@ -413,11 +413,11 @@ static DBusHandlerResult TrayMessageHandler(DBusConnection *connection, DBusMess
         driver->dbus->message_unref(reply);
         return DBUS_HANDLER_RESULT_HANDLED;
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "ContextMenu")) {
-        return TrayHandleClick(tray, tray_dbus, driver, msg, tray_dbus->r_cb);
+        return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->context_menu_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "Activate")) {
-        return TrayHandleClick(tray, tray_dbus, driver, msg, tray_dbus->l_cb);
+        return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->activate_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "SecondaryActivate")) {
-        return TrayHandleClick(tray, tray_dbus, driver, msg, tray_dbus->m_cb);
+        return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->secondary_activate_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "Scroll")) {
         DBusError err;
         char *orientation;
@@ -542,6 +542,12 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
         return NULL;
     }
 
+    /* Icon activation callbacks */
+    tray_dbus->activate_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER, NULL);
+    tray_dbus->context_menu_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER, NULL);
+    tray_dbus->secondary_activate_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER, NULL);
+    tray_dbus->udata = SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_USERDATA_POINTER, NULL);
+
     /* Register */
     register_name = tray_dbus->service_name;
     if (!SDL_DBus_CallVoidMethodOnConnection(tray_dbus->connection, SNI_WATCHER_SERVICE, SNI_WATCHER_PATH, SNI_WATCHER_INTERFACE, "RegisterStatusNotifierItem", DBUS_TYPE_STRING, &register_name, DBUS_TYPE_INVALID)) {
@@ -549,12 +555,6 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
         CLEANUP2();
         return NULL;
     }
-
-    /* Icon mouse event callbacks */
-    tray_dbus->l_cb = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER, NULL);
-    tray_dbus->r_cb = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER, NULL);
-    tray_dbus->m_cb = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER, NULL);
-    tray_dbus->udata = SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_USERDATA_POINTER, NULL);
 
     tray_dbus->visible = true;
 

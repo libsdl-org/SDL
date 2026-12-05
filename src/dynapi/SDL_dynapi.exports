@@ -1332,3 +1332,4 @@ _SDL_WGPU_DestroySurface
 _SDL_SetTrayMenuShownCallback
 _SDL_SetTrayVisible
 _SDL_GetTrayVisible
+_SDL_ShowTrayMenu

@@ -337,6 +337,12 @@ bool SDL_GetTrayVisible(SDL_Tray *tray)
     return tray->driver->GetTrayVisible(tray);
 }
 
+bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
+{
+    // The desktop environment decides when to show the menu
+    return SDL_Unsupported();
+}
+
 void SDL_SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata)
 {
     CHECK_PARAM(!menu) {

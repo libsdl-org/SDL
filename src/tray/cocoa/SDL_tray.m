@@ -37,6 +37,7 @@ struct SDL_Tray;
 @property (nonatomic, strong) id eventMonitor;
 - (void)handleClick:(id)sender;
 - (void)menu:(id)sender;
+- (void)showMenu;
 - (void)startMonitoringEvents;
 - (void)stopMonitoringEvents;
 @end
@@ -82,9 +83,9 @@ struct SDL_Tray {
     SDLTrayCallbackHandler *cbHandler;
 
     void *userdata;
-    SDL_TrayClickCallback left_click_callback;
-    SDL_TrayClickCallback right_click_callback;
-    SDL_TrayClickCallback middle_click_callback;
+    SDL_TrayActivateCallback activate_callback;
+    SDL_TrayActivateCallback context_menu_callback;
+    SDL_TrayActivateCallback secondary_activate_callback;
 };
 
 @implementation SDLTrayCallbackHandler
@@ -105,8 +106,8 @@ static void ConvertScreenCoords(NSPoint p, SDL_FPoint *position)
     NSEvent *event = [NSApp currentEvent];
     NSPoint pointerCoords = [NSEvent mouseLocation];
     NSInteger buttonNumber = 0;
+    SDL_TrayActivateCallback callback = NULL;
     SDL_FPoint position;
-    bool show_menu = false;
 
     if (event) {
         NSEventType type = [event type];
@@ -124,27 +125,27 @@ static void ConvertScreenCoords(NSPoint p, SDL_FPoint *position)
     ConvertScreenCoords(pointerCoords, &position);
 
     if (buttonNumber == 0) {
-        /* Left click */
-        if (self.tray->left_click_callback) {
-            show_menu = self.tray->left_click_callback(self.tray->userdata, self.tray, &position);
-        } else {
-            show_menu = true;
-        }
+        callback = self.tray->activate_callback;
     } else if (buttonNumber == 1) {
-        /* Right click */
-        if (self.tray->right_click_callback) {
-            show_menu = self.tray->right_click_callback(self.tray->userdata, self.tray, &position);
-        } else {
-            show_menu = true;
-        }
+        callback = self.tray->context_menu_callback;
     } else if (buttonNumber == 2) {
-        /* Middle click */
-        if (self.tray->middle_click_callback) {
-            self.tray->middle_click_callback(self.tray->userdata, self.tray, &position);
+        callback = self.tray->secondary_activate_callback;
+        if (!callback) {
+            return;
         }
     }
 
-    if (show_menu && self.tray->menu) {
+    if (callback) {
+        // The callback may destroy the tray, so don't touch it after this
+        callback(self.tray->userdata, self.tray, &position);
+    } else if (self.tray->menu) {
+        [self.tray->statusItem popUpStatusItemMenu:self.tray->menu->nsmenu];
+    }
+}
+
+- (void)showMenu
+{
+    if (self.tray && self.tray->menu) {
         [self.tray->statusItem popUpStatusItemMenu:self.tray->menu->nsmenu];
     }
 }
@@ -190,12 +191,12 @@ static void ConvertScreenCoords(NSPoint p, SDL_FPoint *position)
 
         NSEventType type = [event type];
         if (type == NSEventTypeOtherMouseUp) {
-            if ([event buttonNumber] == 2 && strongSelf.tray->middle_click_callback) {
+            if ([event buttonNumber] == 2 && strongSelf.tray->secondary_activate_callback) {
                 NSPoint screenCoords = [statusItemWindow convertPointToScreen:eventLocation];
                 SDL_FPoint position;
                 ConvertScreenCoords(screenCoords, &position);
 
-                strongSelf.tray->middle_click_callback(strongSelf.tray->userdata, strongSelf.tray, &position);
+                strongSelf.tray->secondary_activate_callback(strongSelf.tray->userdata, strongSelf.tray, &position);
             }
         }
 
@@ -287,9 +288,9 @@ SDL_Tray *SDL_CreateTrayWithProperties(SDL_PropertiesID props)
     }
 
     tray->userdata = SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_USERDATA_POINTER, NULL);
-    tray->left_click_callback = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER, NULL);
-    tray->right_click_callback = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER, NULL);
-    tray->middle_click_callback = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER, NULL);
+    tray->activate_callback = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER, NULL);
+    tray->context_menu_callback = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER, NULL);
+    tray->secondary_activate_callback = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER, NULL);
 
     tray->statusItem = nil;
     tray->statusBar = [NSStatusBar systemStatusBar];
@@ -768,6 +769,22 @@ bool SDL_GetTrayVisible(SDL_Tray *tray)
     return tray->statusItem.visible ? true : false;
 }
 
+bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        return SDL_InvalidParamError("tray");
+    }
+
+    if (!tray->menu) {
+        return SDL_SetError("The tray doesn't have a menu");
+    }
+
+    // Show the menu after control returns to the event loop
+    [NSObject cancelPreviousPerformRequestsWithTarget:tray->cbHandler selector:@selector(showMenu) object:nil];
+    [tray->cbHandler performSelector:@selector(showMenu) withObject:nil afterDelay:0];
+    return true;
+}
+
 void SDL_DestroyTray(SDL_Tray *tray)
 {
     if (!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
@@ -783,6 +800,7 @@ void SDL_DestroyTray(SDL_Tray *tray)
     }
 
     if (tray->cbHandler) {
+        [NSObject cancelPreviousPerformRequestsWithTarget:tray->cbHandler selector:@selector(showMenu) object:nil];
         [tray->cbHandler stopMonitoringEvents];
         tray->cbHandler.tray = nil;
         tray->cbHandler = nil;
