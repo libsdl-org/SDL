@@ -1330,7 +1330,7 @@ SDL3_0.0.0 {
     SDL_SetWindowMousePassthrough;
     SDL_WGPU_CreateSurface;
     SDL_WGPU_DestroySurface;
-    SDL_SetTrayMenuShownCallback;
+    SDL_SetTrayMenuOpenCallback;
     SDL_SetTrayVisible;
     SDL_GetTrayVisible;
     SDL_ShowTrayMenu;

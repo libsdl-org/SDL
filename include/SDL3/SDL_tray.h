@@ -98,18 +98,18 @@ typedef Uint32 SDL_TrayEntryFlags;
 typedef void (SDLCALL *SDL_TrayCallback)(void *userdata, SDL_TrayEntry *entry);
 
 /**
- * A callback that is invoked when a tray menu is shown or hidden.
+ * A callback that is invoked when a tray menu is opened or closed.
  *
  * \param userdata an optional pointer to pass extra data to the callback when
  *                 it will be invoked.
- * \param menu the tray menu that was shown or hidden.
- * \param shown true if the menu is shown, false if it is hidden.
+ * \param menu the tray menu that was opened or closed.
+ * \param open true if the menu is opening, false if it has closed.
  *
  * \since This datatype is available since SDL 3.6.0.
  *
- * \sa SDL_SetTrayMenuShownCallback
+ * \sa SDL_SetTrayMenuOpenCallback
  */
-typedef void (SDLCALL *SDL_TrayMenuShownCallback)(void *userdata, SDL_TrayMenu *menu, bool shown);
+typedef void (SDLCALL *SDL_TrayMenuOpenCallback)(void *userdata, SDL_TrayMenu *menu, bool open);
 
 /**
  * A callback that is invoked when the tray icon is activated.
@@ -179,7 +179,7 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTray(SDL_Surface *icon, const c
  * - `SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER`: an SDL_TrayActivateCallback to be invoked when the context menu for the tray icon is requested, usually by a right click. If this is set, the tray menu is not shown on this request. May be NULL. On Linux, the desktop environment usually shows the tray menu itself and doesn't make this request when a tray menu is set.
  * - `SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER`: an SDL_TrayActivateCallback to be invoked when the tray icon gets a secondary activation, usually by a middle click. May be NULL.
  *
- * When a tray menu is set and there is no callback for an activation or context menu request, the tray menu will be shown. You can use SDL_SetTrayMenuShownCallback() to be notified when a menu is shown.
+ * When a tray menu is set and there is no callback for an activation or context menu request, the tray menu will be shown. You can use SDL_SetTrayMenuOpenCallback() to be notified when a menu is opened.
  *
  * \param props the properties to use.
  * \returns The newly created system tray icon.
@@ -544,18 +544,21 @@ extern SDL_DECLSPEC bool SDLCALL SDL_GetTrayEntryEnabled(SDL_TrayEntry *entry);
 extern SDL_DECLSPEC void SDLCALL SDL_SetTrayEntryCallback(SDL_TrayEntry *entry, SDL_TrayCallback callback, void *userdata);
 
 /**
- * Sets a callback to be invoked when the menu is shown or hidden.
+ * Sets a callback to be invoked when the menu is opened or closed.
  *
  * The callback is invoked before the menu is displayed, so it can be used to
- * update the menu contents. This works for both tray menus and submenus.
+ * update the menu contents, and again after the menu has closed. This works
+ * for both tray menus and submenus.
  *
- * On Linux, the desktop environment may report that a menu is being shown
- * more than once, and may not report when it is hidden.
+ * This is not supported on Linux, where the desktop environment doesn't
+ * reliably report when a menu is opened and closed.
  *
  * \param menu the menu to be updated.
- * \param callback a callback to be invoked when the menu is shown or hidden.
+ * \param callback a callback to be invoked when the menu is opened or closed.
  * \param userdata an optional pointer to pass extra data to the callback when
  *                 it will be invoked.
+ * \returns true on success or false on failure; call SDL_GetError() for more
+ *          information.
  *
  * \threadsafety This function should be called on the thread that created the
  *               tray.
@@ -563,9 +566,9 @@ extern SDL_DECLSPEC void SDLCALL SDL_SetTrayEntryCallback(SDL_TrayEntry *entry, 
  * \since This function is available since SDL 3.6.0.
  *
  * \sa SDL_GetTraySubmenu
- * \sa SDL_TrayMenuShownCallback
+ * \sa SDL_TrayMenuOpenCallback
  */
-extern SDL_DECLSPEC void SDLCALL SDL_SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata);
+extern SDL_DECLSPEC bool SDLCALL SDL_SetTrayMenuOpenCallback(SDL_TrayMenu *menu, SDL_TrayMenuOpenCallback callback, void *userdata);
 
 /**
  * Simulate a click on a tray entry.

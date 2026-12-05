@@ -52,7 +52,6 @@ typedef struct SDL_TrayDriver
     void (*SetTrayEntryEnabled)(SDL_TrayEntry *, bool);
     bool (*GetTrayEntryEnabled)(SDL_TrayEntry *);
     void (*SetTrayEntryCallback)(SDL_TrayEntry *, SDL_TrayCallback, void *);
-    void (*SetTrayMenuShownCallback)(SDL_TrayMenu *, SDL_TrayMenuShownCallback, void *);
     bool (*SetTrayVisible)(SDL_Tray *, bool);
     bool (*GetTrayVisible)(SDL_Tray *);
     void (*DestroyDriver)(struct SDL_TrayDriver *);

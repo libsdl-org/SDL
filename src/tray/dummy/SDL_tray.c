@@ -142,8 +142,9 @@ SDL_Tray *SDL_GetTrayMenuParentTray(SDL_TrayMenu *menu)
     return NULL;
 }
 
-void SDL_SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata)
+bool SDL_SetTrayMenuOpenCallback(SDL_TrayMenu *menu, SDL_TrayMenuOpenCallback callback, void *userdata)
 {
+    return SDL_Unsupported();
 }
 
 bool SDL_SetTrayVisible(SDL_Tray *tray, bool visible)

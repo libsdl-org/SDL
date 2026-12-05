@@ -43,10 +43,10 @@ struct SDL_Tray;
 @end
 
 @interface SDLMenuDelegate : NSObject<NSMenuDelegate>
-@property (nonatomic, assign) SDL_TrayMenuShownCallback callback;
+@property (nonatomic, assign) SDL_TrayMenuOpenCallback callback;
 @property (nonatomic, assign) void *userdata;
 @property (nonatomic, assign) SDL_TrayMenu *tray_menu;
-- (instancetype)initWithCallback:(SDL_TrayMenuShownCallback) cb
+- (instancetype)initWithCallback:(SDL_TrayMenuOpenCallback) cb
                         userdata:(void *)udata
                             menu:(SDL_TrayMenu *)menu;
 @end
@@ -215,7 +215,7 @@ static void ConvertScreenCoords(NSPoint p, SDL_FPoint *position)
 
 @implementation SDLMenuDelegate
 
-- (instancetype)initWithCallback:(SDL_TrayMenuShownCallback) cb
+- (instancetype)initWithCallback:(SDL_TrayMenuOpenCallback) cb
                         userdata:(void *)udata
                             menu:(SDL_TrayMenu *)menu
 {
@@ -508,23 +508,23 @@ SDL_TrayMenu *SDL_GetTraySubmenu(SDL_TrayEntry *entry)
     return entry->submenu;
 }
 
-void SDL_SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata)
+bool SDL_SetTrayMenuOpenCallback(SDL_TrayMenu *menu, SDL_TrayMenuOpenCallback callback, void *userdata)
 {
     CHECK_PARAM(!menu) {
-        SDL_InvalidParamError("menu");
-        return;
+        return SDL_InvalidParamError("menu");
     }
 
     if (!callback) {
         menu->nsmenu.delegate = NULL;
         menu->delegate = NULL;
-        return;
+        return true;
     }
 
     SDLMenuDelegate *delegate = [[SDLMenuDelegate alloc] initWithCallback:callback userdata:userdata menu:menu];
 
     menu->delegate = delegate;
     menu->nsmenu.delegate = delegate;
+    return true;
 }
 
 const SDL_TrayEntry **SDL_GetTrayEntries(SDL_TrayMenu *menu, int *count)

@@ -39,10 +39,6 @@ typedef struct SDL_DBusMenuItem
     SDL_DBusContext *dbus;
     dbus_int32_t id;
     dbus_uint32_t revision;
-
-    /* Menu and submenu shown/hidden handler */
-    void *shown_cbdata;
-    bool (*shown_cb)(SDL_MenuItem *, SDL_DBusMenuShownEvent, void *);
 } SDL_DBusMenuItem;
 
 // we never link directly to libdbus.
@@ -1359,33 +1355,6 @@ static DBusHandlerResult MenuHandleGetLayout(SDL_DBusContext *ctx, SDL_ListNode 
     return DBUS_HANDLER_RESULT_HANDLED;
 }
 
-// The callback may modify the menu, so it must not be used after this returns
-static bool MenuNotifyShown(SDL_ListNode *menu, dbus_int32_t id, SDL_DBusMenuShownEvent event)
-{
-    SDL_DBusMenuItem *root;
-    SDL_MenuItem *parent;
-
-    if (!menu || !menu->entry) {
-        return false;
-    }
-
-    root = (SDL_DBusMenuItem *)menu->entry;
-    if (!root->shown_cb) {
-        return false;
-    }
-
-    // The root menu has id 0, submenus are identified by the item that owns them
-    if (id == 0) {
-        parent = NULL;
-    } else {
-        parent = (SDL_MenuItem *)MenuGetItemById(menu, id);
-        if (!parent || !parent->sub_menu) {
-            return false;
-        }
-    }
-    return root->shown_cb(parent, event, root->shown_cbdata);
-}
-
 static DBusHandlerResult MenuHandleEvent(SDL_DBusContext *ctx, SDL_ListNode *menu, DBusConnection *conn, DBusMessage *msg)
 {
     SDL_MenuItem *item;
@@ -1420,10 +1389,6 @@ static DBusHandlerResult MenuHandleEvent(SDL_DBusContext *ctx, SDL_ListNode *men
         if (item->cb) {
             item->cb(item, item->cb_data);
         }
-    } else if (!SDL_strcmp(event_id, "opened")) {
-        MenuNotifyShown(menu, (dbus_int32_t)id, SDL_DBUS_MENU_OPENED);
-    } else if (!SDL_strcmp(event_id, "closed")) {
-        MenuNotifyShown(menu, (dbus_int32_t)id, SDL_DBUS_MENU_CLOSED);
     }
 
     return DBUS_HANDLER_RESULT_HANDLED;
@@ -1467,10 +1432,6 @@ static DBusHandlerResult MenuHandleEventGroup(SDL_DBusContext *ctx, SDL_ListNode
                                 item->cb(item, item->cb_data);
                             }
                         }
-                    } else if (!SDL_strcmp(event_id, "opened")) {
-                        MenuNotifyShown(menu, id, SDL_DBUS_MENU_OPENED);
-                    } else if (!SDL_strcmp(event_id, "closed")) {
-                        MenuNotifyShown(menu, id, SDL_DBUS_MENU_CLOSED);
                     }
                 }
             }
@@ -1782,8 +1743,6 @@ SDL_MenuItem *SDL_DBus_CreateMenuItem(void)
     item = SDL_malloc(sizeof(SDL_DBusMenuItem));
     item->id = 0;
     item->revision = 0;
-    item->shown_cb = NULL;
-    item->shown_cbdata = NULL;
     return (SDL_MenuItem *)item;
 }
 
@@ -1813,19 +1772,7 @@ static DBusHandlerResult MenuMessageHandler(DBusConnection *conn, DBusMessage *m
         return MenuHandleEventGroup(ctx, menu, conn, msg);
     } else if (ctx->message_is_method_call(msg, DBUS_MENU_INTERFACE, "AboutToShow")) {
         DBusMessage *reply;
-        DBusError err;
-        dbus_int32_t id = 0;
         dbus_bool_t need_update = FALSE;
-
-        ctx->error_init(&err);
-        if (!ctx->message_get_args(msg, &err, DBUS_TYPE_INT32, &id, DBUS_TYPE_INVALID)) {
-            ctx->error_free(&err);
-        }
-
-        // The callback may modify the menu, so don't touch it after this
-        if (MenuNotifyShown(menu, id, SDL_DBUS_MENU_ABOUT_TO_SHOW)) {
-            need_update = TRUE;
-        }
 
         reply = ctx->message_new_method_return(msg);
         ctx->message_append_args(reply, DBUS_TYPE_BOOLEAN, &need_update, DBUS_TYPE_INVALID);
@@ -2104,15 +2051,6 @@ SEND_SIGNAL:
     }
 }
 
-void SDL_DBus_RegisterMenuShownCallback(SDL_ListNode *menu, bool (*cb)(SDL_MenuItem *, SDL_DBusMenuShownEvent, void *), void *cbdata)
-{
-    SDL_DBusMenuItem *item;
-
-    item = (SDL_DBusMenuItem *)menu->entry;
-    item->shown_cb = cb;
-    item->shown_cbdata = cbdata;
-}
-
 void SDL_DBus_TransferMenuItemProperties(SDL_MenuItem *src, SDL_MenuItem *dst)
 {
     SDL_DBusMenuItem *src_dbus;
@@ -2122,8 +2060,6 @@ void SDL_DBus_TransferMenuItemProperties(SDL_MenuItem *src, SDL_MenuItem *dst)
     dst_dbus = (SDL_DBusMenuItem *)dst;
     dst_dbus->dbus = src_dbus->dbus;
     dst_dbus->revision = src_dbus->revision;
-    dst_dbus->shown_cb = src_dbus->shown_cb;
-    dst_dbus->shown_cbdata = src_dbus->shown_cbdata;
 }
 
 void SDL_DBus_RetractMenu(SDL_DBusContext *ctx, DBusConnection *conn, const char **path)

@@ -94,9 +94,9 @@ static void SDLCALL tray2_secondary_activate(void *userdata, SDL_Tray *tray, con
     print_click_info(position);
 }
 
-static void SDLCALL tray_menu_shown(void *ptr, SDL_TrayMenu *menu, bool shown)
+static void SDLCALL tray_menu_open(void *ptr, SDL_TrayMenu *menu, bool open)
 {
-    SDL_Log(shown ? "Control tray menu shown" : "Control tray menu hidden");
+    SDL_Log(open ? "Control tray menu opened" : "Control tray menu closed");
 }
 
 static void SDLCALL change_vis_show(void *ptr, SDL_TrayEntry *entry)
@@ -709,7 +709,9 @@ int main(int argc, char **argv)
 
     SDL_SetTrayEntryCallback(entry_quit, tray_quit, NULL);
     SDL_SetTrayEntryCallback(entry_close, tray_close, trays);
-    SDL_SetTrayMenuShownCallback(menu, tray_menu_shown, NULL);
+    if (!SDL_SetTrayMenuOpenCallback(menu, tray_menu_open, NULL)) {
+        SDL_Log("Couldn't set tray menu open callback: %s", SDL_GetError());
+    }
 
     SDL_InsertTrayEntryAt(menu, -1, NULL, 0);
 

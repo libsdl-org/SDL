@@ -64,7 +64,7 @@ struct SDL_TrayMenu {
     SDL_TrayEntry *parent_entry;
 
     void *userdata;
-    SDL_TrayMenuShownCallback callback;
+    SDL_TrayMenuOpenCallback callback;
 };
 
 struct SDL_TrayEntry {
@@ -921,14 +921,15 @@ void SDL_SetTrayEntryCallback(SDL_TrayEntry *entry, SDL_TrayCallback callback, v
     entry->userdata = userdata;
 }
 
-void SDL_SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata)
+bool SDL_SetTrayMenuOpenCallback(SDL_TrayMenu *menu, SDL_TrayMenuOpenCallback callback, void *userdata)
 {
-    if (!menu) {
-        return;
+    CHECK_PARAM(!menu) {
+        return SDL_InvalidParamError("menu");
     }
 
     menu->callback = callback;
     menu->userdata = userdata;
+    return true;
 }
 
 void SDL_ClickTrayEntry(SDL_TrayEntry *entry)
