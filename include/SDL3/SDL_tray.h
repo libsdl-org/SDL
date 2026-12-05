@@ -117,10 +117,12 @@ typedef void (SDLCALL *SDL_TrayMenuShownCallback)(void *userdata, SDL_TrayMenu *
  * \param userdata an optional pointer to pass extra data to the callback when
  *                 it will be invoked. May be NULL.
  * \param tray the tray that was clicked.
- * \param position the position of the click in global screen coordinates, or NULL if the position isn't available.
+ * \param position the position of the click in global screen coordinates, or
+ *                 NULL if the position isn't available.
  * \returns true to show the tray menu after the callback returns, false to
  *          skip showing the menu. This return value is only used for left and
- *          right click callbacks, and is ignored on Linux, where the desktop environment decides whether to show the menu.
+ *          right click callbacks, and is ignored on Linux, where the desktop
+ *          environment decides whether to show the menu.
  *
  * \since This datatype is available since SDL 3.6.0.
  *
@@ -180,23 +182,22 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTray(SDL_Surface *icon, const c
  * - `SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER`: an
  *   SDL_TrayClickCallback to be invoked when the tray icon is left-clicked.
  *   Not supported on all platforms. The callback should return true to show
- *   the default menu, or false to skip showing it. May be NULL.
- *   On Linux, this will only run when the "Activate" signal is sent from
- *   the SNI host to the client. This does not occur when a tray menu is
- *   registered.
+ *   the default menu, or false to skip showing it. May be NULL. On Linux,
+ *   this will only run when the "Activate" signal is sent from the SNI host
+ *   to the client. This does not occur when a tray menu is registered.
  * - `SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER`: an
  *   SDL_TrayClickCallback to be invoked when the tray icon is right-clicked.
  *   Not supported on all platforms. The callback should return true to show
- *   the default menu, or false to skip showing it. May be NULL.
- *   On Linux, this will only run when the "ContextMenu" signal is sent from
- *   the SNI host to the client. This does not usually occur when a tray menu
- *   is registered; use SDL_SetTrayMenuShownCallback() to be notified when
- *   the menu is shown.
+ *   the default menu, or false to skip showing it. May be NULL. On Linux,
+ *   this will only run when the "ContextMenu" signal is sent from the SNI
+ *   host to the client. This does not usually occur when a tray menu is
+ *   registered; use SDL_SetTrayMenuShownCallback() to be notified when the
+ *   menu is shown.
  * - `SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER`: an
  *   SDL_TrayClickCallback to be invoked when the tray icon is middle-clicked.
- *   Not supported on all platforms. May be NULL.
- *   On Linux, this is only sent when the "SecondaryActivate" signal is sent
- *   from the SNI host to the client.
+ *   Not supported on all platforms. May be NULL. On Linux, this is only sent
+ *   when the "SecondaryActivate" signal is sent from the SNI host to the
+ *   client.
  *
  * \param props the properties to use.
  * \returns The newly created system tray icon.
