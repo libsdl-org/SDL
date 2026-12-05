@@ -1368,3 +1368,4 @@ SDL_DYNAPI_PROC(void,SDL_SetTrayMenuShownCallback,(SDL_TrayMenu *a,SDL_TrayMenuS
 SDL_DYNAPI_PROC(bool,SDL_SetTrayVisible,(SDL_Tray *a,bool b),(a,b),return)
 SDL_DYNAPI_PROC(bool,SDL_GetTrayVisible,(SDL_Tray *a),(a),return)
 SDL_DYNAPI_PROC(bool,SDL_ShowTrayMenu,(SDL_Tray *a,const SDL_FPoint *b),(a,b),return)
+SDL_DYNAPI_PROC(bool,SDL_GetTrayIconRect,(SDL_Tray *a,SDL_Rect *b),(a,b),return)

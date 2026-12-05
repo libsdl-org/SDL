@@ -40,6 +40,17 @@
 #define NIN_KEYSELECT (NIN_SELECT | 0x1)
 #endif
 
+// Shell_NotifyIconGetRect() requires Windows 7, so it's loaded dynamically
+typedef struct SDL_NOTIFYICONIDENTIFIER
+{
+    DWORD cbSize;
+    HWND hWnd;
+    UINT uID;
+    GUID guidItem;
+} SDL_NOTIFYICONIDENTIFIER;
+
+typedef HRESULT (WINAPI *pfnShell_NotifyIconGetRect)(const SDL_NOTIFYICONIDENTIFIER *identifier, RECT *iconLocation);
+
 #define WM_TRAYICON (WM_USER + 1)
 #define WM_TRAYSHOWMENU (WM_USER + 2)
 
@@ -822,6 +833,42 @@ bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
         return WIN_SetError("PostMessage");
     }
     tray->menu_pending = true;
+    return true;
+}
+
+bool SDL_GetTrayIconRect(SDL_Tray *tray, SDL_Rect *rect)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        return SDL_InvalidParamError("tray");
+    }
+    CHECK_PARAM(!rect) {
+        return SDL_InvalidParamError("rect");
+    }
+
+    pfnShell_NotifyIconGetRect pShell_NotifyIconGetRect = NULL;
+    HMODULE lib = GetModuleHandle(TEXT("shell32.dll"));
+    if (lib) {
+        pShell_NotifyIconGetRect = (pfnShell_NotifyIconGetRect)GetProcAddress(lib, "Shell_NotifyIconGetRect");
+    }
+    if (!pShell_NotifyIconGetRect) {
+        return SDL_Unsupported();
+    }
+
+    RECT location;
+    SDL_NOTIFYICONIDENTIFIER identifier;
+    SDL_zero(identifier);
+    identifier.cbSize = sizeof(identifier);
+    identifier.hWnd = tray->hwnd;
+    identifier.uID = tray->nid.uID;
+    HRESULT result = pShell_NotifyIconGetRect(&identifier, &location);
+    if (FAILED(result)) {
+        return WIN_SetErrorFromHRESULT("Shell_NotifyIconGetRect", result);
+    }
+
+    rect->x = location.left;
+    rect->y = location.top;
+    rect->w = location.right - location.left;
+    rect->h = location.bottom - location.top;
     return true;
 }
 

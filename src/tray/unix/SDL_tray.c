@@ -343,6 +343,12 @@ bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
     return SDL_Unsupported();
 }
 
+bool SDL_GetTrayIconRect(SDL_Tray *tray, SDL_Rect *rect)
+{
+    // The desktop environment doesn't report where the tray icon is
+    return SDL_Unsupported();
+}
+
 void SDL_SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata)
 {
     CHECK_PARAM(!menu) {

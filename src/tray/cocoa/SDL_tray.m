@@ -785,6 +785,33 @@ bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
     return true;
 }
 
+bool SDL_GetTrayIconRect(SDL_Tray *tray, SDL_Rect *rect)
+{
+    NSStatusBarButton *button;
+    NSRect frame;
+
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        return SDL_InvalidParamError("tray");
+    }
+    CHECK_PARAM(!rect) {
+        return SDL_InvalidParamError("rect");
+    }
+
+    button = tray->statusItem.button;
+    if (!button || !button.window || !tray->statusItem.visible) {
+        return SDL_SetError("The tray icon isn't visible");
+    }
+
+    frame = [button.window convertRectToScreen:[button convertRect:button.bounds toView:nil]];
+
+    // Convert to SDL global coordinates, which have the origin at the top left of the main display
+    rect->x = (int)SDL_floor(frame.origin.x);
+    rect->y = (int)SDL_floor(CGDisplayBounds(CGMainDisplayID()).size.height - (frame.origin.y + frame.size.height));
+    rect->w = (int)SDL_ceil(frame.size.width);
+    rect->h = (int)SDL_ceil(frame.size.height);
+    return true;
+}
+
 void SDL_DestroyTray(SDL_Tray *tray)
 {
     if (!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {

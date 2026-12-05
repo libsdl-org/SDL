@@ -1360,3 +1360,4 @@
 #define SDL_SetTrayVisible SDL_SetTrayVisible_REAL
 #define SDL_GetTrayVisible SDL_GetTrayVisible_REAL
 #define SDL_ShowTrayMenu SDL_ShowTrayMenu_REAL
+#define SDL_GetTrayIconRect SDL_GetTrayIconRect_REAL

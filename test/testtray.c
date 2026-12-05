@@ -61,10 +61,22 @@ static void print_click_info(const SDL_FPoint *position)
     }
 }
 
+static void print_tray_icon_rect(SDL_Tray *tray)
+{
+    SDL_Rect rect;
+
+    if (SDL_GetTrayIconRect(tray, &rect)) {
+        SDL_Log("-Tray icon rect: (%d, %d) %dx%d", rect.x, rect.y, rect.w, rect.h);
+    } else {
+        SDL_Log("-Tray icon rect not available: %s", SDL_GetError());
+    }
+}
+
 static void SDLCALL tray2_activate(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
 {
     SDL_Log("Example tray activated (showing menu):");
     print_click_info(position);
+    print_tray_icon_rect(tray);
     if (!SDL_ShowTrayMenu(tray, position)) {
         SDL_Log("Couldn't show tray menu: %s", SDL_GetError());
     }

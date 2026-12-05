@@ -218,6 +218,27 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTrayWithProperties(SDL_Properti
 extern SDL_DECLSPEC void SDLCALL SDL_SetTrayIcon(SDL_Tray *tray, SDL_Surface *icon);
 
 /**
+ * Get the area of a tray icon in global screen coordinates.
+ *
+ * This can be used to position a window next to the tray icon.
+ *
+ * This is not supported on Linux, where the desktop environment doesn't
+ * report where the tray icon is. The area may also not be available if the
+ * tray icon is hidden.
+ *
+ * \param tray the tray icon to query.
+ * \param rect a pointer filled in with the tray icon area.
+ * \returns true on success or false on failure; call SDL_GetError() for more
+ *          information.
+ *
+ * \threadsafety This function should be called on the thread that created the
+ *               tray.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC bool SDLCALL SDL_GetTrayIconRect(SDL_Tray *tray, SDL_Rect *rect);
+
+/**
  * Updates the system tray icon's tooltip.
  *
  * \param tray the tray icon to be updated.
