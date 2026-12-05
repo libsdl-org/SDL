@@ -175,11 +175,23 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTray(SDL_Surface *icon, const c
  *   May be NULL.
  * - `SDL_PROP_TRAY_CREATE_USERDATA_POINTER`: an optional pointer to associate
  *   with the tray, which will be passed to activate callbacks. May be NULL.
- * - `SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER`: an SDL_TrayActivateCallback to be invoked when the tray icon is activated, usually by a left click or by selecting it with the keyboard. If this is set, the tray menu is not shown on activation. May be NULL.
- * - `SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER`: an SDL_TrayActivateCallback to be invoked when the context menu for the tray icon is requested, usually by a right click. If this is set, the tray menu is not shown on this request. May be NULL. On Linux, the desktop environment usually shows the tray menu itself and doesn't make this request when a tray menu is set.
- * - `SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER`: an SDL_TrayActivateCallback to be invoked when the tray icon gets a secondary activation, usually by a middle click. May be NULL.
+ * - `SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER`: an
+ *   SDL_TrayActivateCallback to be invoked when the tray icon is activated,
+ *   usually by a left click or by selecting it with the keyboard. If this is
+ *   set, the tray menu is not shown on activation. May be NULL.
+ * - `SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER`: an
+ *   SDL_TrayActivateCallback to be invoked when the context menu for the tray
+ *   icon is requested, usually by a right click. If this is set, the tray
+ *   menu is not shown on this request. May be NULL. On Linux, the desktop
+ *   environment usually shows the tray menu itself and doesn't make this
+ *   request when a tray menu is set.
+ * - `SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER`: an
+ *   SDL_TrayActivateCallback to be invoked when the tray icon gets a
+ *   secondary activation, usually by a middle click. May be NULL.
  *
- * When a tray menu is set and there is no callback for an activation or context menu request, the tray menu will be shown. You can use SDL_SetTrayMenuOpenCallback() to be notified when a menu is opened.
+ * When a tray menu is set and there is no callback for an activation or
+ * context menu request, the tray menu will be shown. You can use
+ * SDL_SetTrayMenuOpenCallback() to be notified when a menu is opened.
  *
  * \param props the properties to use.
  * \returns The newly created system tray icon.
@@ -691,11 +703,16 @@ extern SDL_DECLSPEC bool SDLCALL SDL_GetTrayVisible(SDL_Tray *tray);
 /**
  * Show the tray menu.
  *
- * This can be used to show the tray menu from an activate callback, for example to decide whether to show the menu based on application state.
+ * This can be used to show the tray menu from an activate callback, for
+ * example to decide whether to show the menu based on application state.
  *
- * On Windows, the menu is shown at the given position, or at the mouse position if it's NULL. To show the menu where the tray icon was activated, pass the position given to the activate callback. On macOS, the menu is always shown below the tray icon.
+ * On Windows, the menu is shown at the given position, or at the mouse
+ * position if it's NULL. To show the menu where the tray icon was activated,
+ * pass the position given to the activate callback. On macOS, the menu is
+ * always shown below the tray icon.
  *
- * This is not supported on Linux, where the desktop environment decides when to show the tray menu.
+ * This is not supported on Linux, where the desktop environment decides when
+ * to show the tray menu.
  *
  * \param tray the tray icon whose menu should be shown.
  * \param position the position to show the menu in global screen coordinates,
