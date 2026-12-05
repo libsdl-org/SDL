@@ -308,6 +308,10 @@ jobs:
            echo "Package creation failed after $max_tries attempts."
            exit 1
           fi
+      - name: 'Run install-time tests (CMake)'
+        if: ${{ matrix.platform.run-installed-tests }}
+        run: |
+          cmake/test/test_installed.sh --prefix "${{ github.workspace }}/prefix"
       - name: 'Verify CMake configuration files'
         if: ${{ steps.install.outcome == 'success' }}
 #        shell: ${{ matrix.platform.shell }}
