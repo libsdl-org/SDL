@@ -52,22 +52,53 @@ static void SDLCALL tray_quit(void *ptr, SDL_TrayEntry *entry)
     SDL_PushEvent(&e);
 }
 
-static bool SDLCALL tray2_leftclick(void *userdata, SDL_Tray *tray)
+static void print_click_info(const SDL_FPoint *position)
 {
-    SDL_Log("Left click on example tray - menu shown");
+    if (position) {
+        SDL_Log("-Click position: (%g, %g)", position->x, position->y);
+    } else {
+        SDL_Log("-Click position not available");
+    }
+}
+
+static bool SDLCALL tray2_leftclick(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
+{
+    SDL_Log("Left click on example tray (attempting to show menu):");
+    print_click_info(position);
     return true;
 }
 
-static bool SDLCALL tray2_rightclick(void *userdata, SDL_Tray *tray)
+static bool SDLCALL tray2_rightclick(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
 {
-    SDL_Log("Right click on example tray - menu suppressed");
+    SDL_Log("Right click on example tray (attempting to suppress menu):");
+    print_click_info(position);
     return false;
 }
 
-static bool SDLCALL tray2_middleclick(void *userdata, SDL_Tray *tray)
+static bool SDLCALL tray2_middleclick(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
 {
-    SDL_Log("Middle click on example tray - menu doesn't show for middle click");
+    SDL_Log("Middle click on example tray (menu doesn't show for middle click):");
+    print_click_info(position);
     return false;
+}
+
+static void SDLCALL tray_menu_shown(void *ptr, SDL_TrayMenu *menu, bool shown)
+{
+    SDL_Log(shown ? "Control tray menu shown" : "Control tray menu hidden");
+}
+
+static void SDLCALL change_vis_show(void *ptr, SDL_TrayEntry *entry)
+{
+    if (!SDL_SetTrayVisible((SDL_Tray *)ptr, true)) {
+        SDL_Log("Couldn't show tray: %s", SDL_GetError());
+    }
+}
+
+static void SDLCALL change_vis_hide(void *ptr, SDL_TrayEntry *entry)
+{
+    if (!SDL_SetTrayVisible((SDL_Tray *)ptr, false)) {
+        SDL_Log("Couldn't hide tray: %s", SDL_GetError());
+    }
 }
 
 static bool trays_destroyed = false;
@@ -666,6 +697,7 @@ int main(int argc, char **argv)
 
     SDL_SetTrayEntryCallback(entry_quit, tray_quit, NULL);
     SDL_SetTrayEntryCallback(entry_close, tray_close, trays);
+    SDL_SetTrayMenuShownCallback(menu, tray_menu_shown, NULL);
 
     SDL_InsertTrayEntryAt(menu, -1, NULL, 0);
 
@@ -680,6 +712,20 @@ int main(int argc, char **argv)
     CHECK(entry_icon);
 
     SDL_SetTrayEntryCallback(entry_icon, change_icon, tray2);
+
+    SDL_InsertTrayEntryAt(menu, -1, NULL, 0);
+
+    SDL_TrayEntry *entry_show = SDL_InsertTrayEntryAt(menu, -1, "Show secondary tray icon", SDL_TRAYENTRY_BUTTON);
+
+    CHECK(entry_show);
+
+    SDL_SetTrayEntryCallback(entry_show, change_vis_show, tray2);
+
+    SDL_TrayEntry *entry_hide = SDL_InsertTrayEntryAt(menu, -1, "Hide secondary tray icon", SDL_TRAYENTRY_BUTTON);
+
+    CHECK(entry_hide);
+
+    SDL_SetTrayEntryCallback(entry_hide, change_vis_hide, tray2);
 
     SDL_InsertTrayEntryAt(menu, -1, NULL, 0);
 

@@ -1356,3 +1356,6 @@
 #define SDL_SetWindowMousePassthrough SDL_SetWindowMousePassthrough_REAL
 #define SDL_WGPU_CreateSurface SDL_WGPU_CreateSurface_REAL
 #define SDL_WGPU_DestroySurface SDL_WGPU_DestroySurface_REAL
+#define SDL_SetTrayMenuShownCallback SDL_SetTrayMenuShownCallback_REAL
+#define SDL_SetTrayVisible SDL_SetTrayVisible_REAL
+#define SDL_GetTrayVisible SDL_GetTrayVisible_REAL

@@ -318,6 +318,35 @@ SDL_Tray *SDL_GetTrayMenuParentTray(SDL_TrayMenu *menu)
     return menu->parent_tray;
 }
 
+bool SDL_SetTrayVisible(SDL_Tray *tray, bool visible)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        return SDL_InvalidParamError("tray");
+    }
+
+    return tray->driver->SetTrayVisible(tray, visible);
+}
+
+bool SDL_GetTrayVisible(SDL_Tray *tray)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        SDL_InvalidParamError("tray");
+        return false;
+    }
+
+    return tray->driver->GetTrayVisible(tray);
+}
+
+void SDL_SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata)
+{
+    CHECK_PARAM(!menu) {
+        SDL_InvalidParamError("menu");
+        return;
+    }
+
+    menu->parent_tray->driver->SetTrayMenuShownCallback(menu, callback, userdata);
+}
+
 void SDL_DestroyTray(SDL_Tray *tray)
 {
     if (!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {

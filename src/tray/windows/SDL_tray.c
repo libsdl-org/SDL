@@ -44,6 +44,9 @@ struct SDL_TrayMenu {
 
     SDL_Tray *parent_tray;
     SDL_TrayEntry *parent_entry;
+
+    void *userdata;
+    SDL_TrayMenuShownCallback callback;
 };
 
 struct SDL_TrayEntry {
@@ -105,8 +108,30 @@ static SDL_TrayEntry *find_entry_with_id(SDL_Tray *tray, UINT_PTR id)
     return find_entry_in_menu(tray->menu, id);
 }
 
+static SDL_TrayMenu *find_menu_from_hmenu(SDL_TrayMenu *menu, HMENU hMenu)
+{
+    if (menu->hMenu == hMenu) {
+        return menu;
+    }
+
+    for (int i = 0; i < menu->nEntries; i++) {
+        SDL_TrayEntry *entry = menu->entries[i];
+
+        if (entry->submenu) {
+            SDL_TrayMenu *m = find_menu_from_hmenu(entry->submenu, hMenu);
+
+            if (m) {
+                return m;
+            }
+        }
+    }
+
+    return NULL;
+}
+
 LRESULT CALLBACK TrayWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     SDL_Tray *tray = (SDL_Tray *) GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    SDL_TrayMenu *menu = NULL;
     SDL_TrayEntry *entry = NULL;
 
     if (!tray) {
@@ -125,12 +150,17 @@ LRESULT CALLBACK TrayWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
     switch (uMsg) {
         case WM_TRAYICON:
             {
+                SDL_FPoint position;
                 bool show_menu = false;
+
+                // With NOTIFYICON_VERSION_4, wParam has the anchor point in screen coordinates
+                position.x = (float)GET_X_LPARAM(wParam);
+                position.y = (float)GET_Y_LPARAM(wParam);
 
                 switch (LOWORD(lParam)) {
                     case WM_LBUTTONUP:
                         if (tray->left_click_callback) {
-                            show_menu = tray->left_click_callback(tray->userdata, tray);
+                            show_menu = tray->left_click_callback(tray->userdata, tray, &position);
                         } else {
                             show_menu = true;
                         }
@@ -138,7 +168,7 @@ LRESULT CALLBACK TrayWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 
                     case WM_CONTEXTMENU:
                         if (tray->right_click_callback) {
-                            show_menu = tray->right_click_callback(tray->userdata, tray);
+                            show_menu = tray->right_click_callback(tray->userdata, tray, &position);
                         } else {
                             show_menu = true;
                         }
@@ -146,7 +176,7 @@ LRESULT CALLBACK TrayWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
 
                     case WM_MBUTTONUP:
                         if (tray->middle_click_callback) {
-                            tray->middle_click_callback(tray->userdata, tray);
+                            tray->middle_click_callback(tray->userdata, tray, &position);
                         }
                         break;
                 }
@@ -173,6 +203,31 @@ LRESULT CALLBACK TrayWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
         case WM_SETTINGCHANGE:
             if (wParam == 0 && lParam != 0 && SDL_wcscmp((wchar_t *)lParam, L"ImmersiveColorSet") == 0) {
                 WIN_UpdateDarkModeForHWND(hwnd);
+            }
+            break;
+
+
+        case WM_INITMENUPOPUP:
+            if (!tray->menu) {
+                break;
+            }
+
+            menu = find_menu_from_hmenu(tray->menu, (HMENU) wParam);
+
+            if (menu && menu->callback) {
+                menu->callback(menu->userdata, menu, true);
+            }
+            break;
+
+        case WM_UNINITMENUPOPUP:
+            if (!tray->menu) {
+                break;
+            }
+
+            menu = find_menu_from_hmenu(tray->menu, (HMENU) wParam);
+
+            if (menu && menu->callback) {
+                menu->callback(menu->userdata, menu, false);
             }
             break;
 
@@ -333,7 +388,9 @@ SDL_Tray *SDL_CreateTrayWithProperties(SDL_PropertiesID props)
     tray->nid.cbSize = sizeof(NOTIFYICONDATAW);
     tray->nid.hWnd = tray->hwnd;
     tray->nid.uID = (UINT) get_next_id();
-    tray->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
+    tray->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP | NIF_STATE;
+    tray->nid.dwStateMask = NIS_HIDDEN;
+    tray->nid.dwState = 0;
     tray->nid.uCallbackMessage = WM_TRAYICON;
     tray->nid.uVersion = NOTIFYICON_VERSION_4;
     if (tooltip) {
@@ -686,6 +743,33 @@ void SDL_SetTrayEntryChecked(SDL_TrayEntry *entry, bool checked)
     CheckMenuItem(entry->parent->hMenu, (UINT) entry->id, checked ? MF_CHECKED : MF_UNCHECKED);
 }
 
+bool SDL_SetTrayVisible(SDL_Tray *tray, bool visible)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        return SDL_InvalidParamError("tray");
+    }
+
+    if (visible) {
+        tray->nid.dwState = 0;
+    } else {
+        tray->nid.dwState = NIS_HIDDEN;
+    }
+    if (!Shell_NotifyIconW(NIM_MODIFY, &tray->nid)) {
+        return WIN_SetError("Shell_NotifyIcon");
+    }
+    return true;
+}
+
+bool SDL_GetTrayVisible(SDL_Tray *tray)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        SDL_InvalidParamError("tray");
+        return false;
+    }
+
+    return !(tray->nid.dwState & NIS_HIDDEN);
+}
+
 bool SDL_GetTrayEntryChecked(SDL_TrayEntry *entry)
 {
     if (!entry || !(entry->flags & SDL_TRAYENTRY_CHECKBOX)) {
@@ -733,6 +817,16 @@ void SDL_SetTrayEntryCallback(SDL_TrayEntry *entry, SDL_TrayCallback callback, v
 
     entry->callback = callback;
     entry->userdata = userdata;
+}
+
+void SDL_SetTrayMenuShownCallback(SDL_TrayMenu *menu, SDL_TrayMenuShownCallback callback, void *userdata)
+{
+    if (!menu) {
+        return;
+    }
+
+    menu->callback = callback;
+    menu->userdata = userdata;
 }
 
 void SDL_ClickTrayEntry(SDL_TrayEntry *entry)
