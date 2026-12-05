@@ -1095,13 +1095,13 @@ struct D3D12CommandBuffer
     D3D12Texture *computeReadOnlyStorageTextures[MAX_STORAGE_TEXTURES_PER_STAGE];
     D3D12Buffer *computeReadOnlyStorageBuffers[MAX_STORAGE_BUFFERS_PER_STAGE];
 
-    D3D12_CPU_DESCRIPTOR_HANDLE computeReadWriteStorageTextureDescriptorHandles[MAX_COMPUTE_WRITE_TEXTURES];
-    D3D12_CPU_DESCRIPTOR_HANDLE computeReadWriteStorageBufferDescriptorHandles[MAX_COMPUTE_WRITE_BUFFERS];
+    D3D12_CPU_DESCRIPTOR_HANDLE computeReadWriteStorageTextureDescriptorHandles[MAX_STORAGE_WRITE_TEXTURES];
+    D3D12_CPU_DESCRIPTOR_HANDLE computeReadWriteStorageBufferDescriptorHandles[MAX_STORAGE_WRITE_BUFFERS];
 
     // Track these separately because they are bound when the compute pass begins
-    D3D12TextureSubresource *computeReadWriteStorageTextureSubresources[MAX_COMPUTE_WRITE_TEXTURES];
+    D3D12TextureSubresource *computeReadWriteStorageTextureSubresources[MAX_STORAGE_WRITE_TEXTURES];
     Uint32 computeReadWriteStorageTextureSubresourceCount;
-    D3D12Buffer *computeReadWriteStorageBuffers[MAX_COMPUTE_WRITE_BUFFERS];
+    D3D12Buffer *computeReadWriteStorageBuffers[MAX_STORAGE_WRITE_BUFFERS];
     Uint32 computeReadWriteStorageBufferCount;
 
     D3D12UniformBuffer *computeUniformBuffers[MAX_UNIFORM_BUFFERS_PER_STAGE];
