@@ -136,7 +136,7 @@ typedef void (SDLCALL *SDL_TrayActivateCallback)(void *userdata, SDL_Tray *tray,
  * You should set the SDL_PROP_APP_METADATA_IDENTIFIER_STRING property to
  * ensure correct behaviour on some platforms like Linux.
  *
- * Using tray icons require the video subsystem.
+ * If you add alternate images to the icon with SDL_AddSurfaceAlternateImage(), SDL will use the size closest to the one requested by the system.
  *
  * \param icon a surface to be used as icon. May be NULL.
  * \param tooltip a tooltip to be displayed when the mouse hovers the icon in
@@ -147,6 +147,7 @@ typedef void (SDLCALL *SDL_TrayActivateCallback)(void *userdata, SDL_Tray *tray,
  *
  * \since This function is available since SDL 3.2.0.
  *
+ * \sa SDL_AddSurfaceAlternateImage
  * \sa SDL_CreateTrayWithProperties
  * \sa SDL_CreateTrayMenu
  * \sa SDL_GetTrayMenu
@@ -164,12 +165,10 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTray(SDL_Surface *icon, const c
  * You should set the SDL_PROP_APP_METADATA_IDENTIFIER_STRING property to
  * ensure correct behaviour on some platforms like Linux.
  *
- * Using tray icons require the video subsystem.
- *
  * These are the supported properties:
  *
  * - `SDL_PROP_TRAY_CREATE_ICON_POINTER`: an SDL_Surface to be used as the
- *   tray icon. May be NULL.
+ *   tray icon. May be NULL. If you add alternate images to the icon with SDL_AddSurfaceAlternateImage(), SDL will use the size closest to the one requested by the system.
  * - `SDL_PROP_TRAY_CREATE_TOOLTIP_STRING`: a tooltip to be displayed when the
  *   mouse hovers the icon in UTF-8 encoding. Not supported on all platforms.
  *   May be NULL.
@@ -217,6 +216,8 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTrayWithProperties(SDL_Properti
 /**
  * Updates the system tray icon's icon.
  *
+ * If you add alternate images to the icon with SDL_AddSurfaceAlternateImage(), SDL will use the size closest to the one requested by the system.
+ *
  * \param tray the tray icon to be updated.
  * \param icon the new icon. May be NULL.
  *
@@ -225,6 +226,7 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTrayWithProperties(SDL_Properti
  *
  * \since This function is available since SDL 3.2.0.
  *
+ * \sa SDL_AddSurfaceAlternateImage
  * \sa SDL_CreateTray
  */
 extern SDL_DECLSPEC void SDLCALL SDL_SetTrayIcon(SDL_Tray *tray, SDL_Surface *icon);

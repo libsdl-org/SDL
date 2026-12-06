@@ -23,6 +23,7 @@
 
 #include "../SDL_tray_utils.h"
 #include "../../core/windows/SDL_windows.h"
+#include "../../video/SDL_surface_c.h"
 
 #include <windowsx.h>
 #include <shellapi.h>
@@ -50,6 +51,10 @@ typedef struct SDL_NOTIFYICONIDENTIFIER
 } SDL_NOTIFYICONIDENTIFIER;
 
 typedef HRESULT (WINAPI *pfnShell_NotifyIconGetRect)(const SDL_NOTIFYICONIDENTIFIER *identifier, RECT *iconLocation);
+
+// SetThreadDpiAwarenessContext() requires Windows 10 version 1607, so it's loaded dynamically
+typedef HANDLE (WINAPI *pfnSetThreadDpiAwarenessContext)(HANDLE context);
+#define SDL_DPI_AWARENESS_CONTEXT_SYSTEM_AWARE ((HANDLE)-2)
 
 #define WM_TRAYICON (WM_USER + 1)
 #define WM_TRAYSHOWMENU (WM_USER + 2)
@@ -315,7 +320,7 @@ static wchar_t *escape_label(const char *in)
     return out;
 }
 
-static HICON load_default_icon(void)
+static HICON LoadDefaultIcon(void)
 {
     HINSTANCE hInstance = GetModuleHandle(NULL);
     if (!hInstance) {
@@ -335,6 +340,36 @@ static HICON load_default_icon(void)
     }
 
     return LoadIcon(NULL, IDI_APPLICATION);
+}
+
+static HICON CreateTrayIcon(SDL_Surface *icon)
+{
+    HICON hicon = NULL;
+    const int icon_size = SDL_max(icon->w, icon->h);
+
+    if (icon_size <= 0) {
+        return NULL;
+    }
+
+    // The notification area shows small square icons, so use the image closest to that size.
+    // The taskbar uses the system DPI even if we're not DPI aware, so get the size for that.
+    int size;
+    pfnSetThreadDpiAwarenessContext pSetThreadDpiAwarenessContext = (pfnSetThreadDpiAwarenessContext)GetProcAddress(GetModuleHandle(TEXT("user32.dll")), "SetThreadDpiAwarenessContext");
+    if (pSetThreadDpiAwarenessContext) {
+        HANDLE previous_context = pSetThreadDpiAwarenessContext(SDL_DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+        size = GetSystemMetrics(SM_CXSMICON);
+        if (previous_context) {
+            pSetThreadDpiAwarenessContext(previous_context);
+        }
+    } else {
+        size = GetSystemMetrics(SM_CXSMICON);
+    }
+    SDL_Surface *image = SDL_GetSurfaceImage(icon, (float)size / icon_size);
+    if (image) {
+        hicon = WIN_CreateIconFromSurface(image);
+        SDL_DestroySurface(image);
+    }
+    return hicon;
 }
 
 void SDL_UpdateTrays(void)
@@ -435,17 +470,14 @@ SDL_Tray *SDL_CreateTrayWithProperties(SDL_PropertiesID props)
         }
     }
 
+    // Only icons we create are owned by the tray, the default icon is shared
     if (icon) {
-        tray->nid.hIcon = WIN_CreateIconFromSurface(icon);
-
-        if (!tray->nid.hIcon) {
-            tray->nid.hIcon = load_default_icon();
-        }
-
-        tray->icon = tray->nid.hIcon;
+        tray->icon = CreateTrayIcon(icon);
+    }
+    if (tray->icon) {
+        tray->nid.hIcon = tray->icon;
     } else {
-        tray->nid.hIcon = load_default_icon();
-        tray->icon = tray->nid.hIcon;
+        tray->nid.hIcon = LoadDefaultIcon();
     }
 
     Shell_NotifyIconW(NIM_ADD, &tray->nid);
@@ -482,24 +514,24 @@ void SDL_SetTrayIcon(SDL_Tray *tray, SDL_Surface *icon)
         return;
     }
 
-    if (tray->icon) {
-        DestroyIcon(tray->icon);
-    }
+    HICON old_icon = tray->icon;
 
+    // Only icons we create are owned by the tray, the default icon is shared
+    tray->icon = NULL;
     if (icon) {
-        tray->nid.hIcon = WIN_CreateIconFromSurface(icon);
-
-        if (!tray->nid.hIcon) {
-            tray->nid.hIcon = load_default_icon();
-        }
-
-        tray->icon = tray->nid.hIcon;
+        tray->icon = CreateTrayIcon(icon);
+    }
+    if (tray->icon) {
+        tray->nid.hIcon = tray->icon;
     } else {
-        tray->nid.hIcon = load_default_icon();
-        tray->icon = tray->nid.hIcon;
+        tray->nid.hIcon = LoadDefaultIcon();
     }
 
     Shell_NotifyIconW(NIM_MODIFY, &tray->nid);
+
+    if (old_icon) {
+        DestroyIcon(old_icon);
+    }
 }
 
 void SDL_SetTrayTooltip(SDL_Tray *tray, const char *tooltip)

@@ -603,6 +603,43 @@ static void SDLCALL append_submenu_to(void *ptr, SDL_TrayEntry *entry)
     SDL_InsertTrayEntryAt(submenu, -1, NULL, 0);
 }
 
+static SDL_Surface *CreateTrayIcon(void)
+{
+    static int icon_sizes[] = {
+        32, 16, 22, 24, 44, 48, 64, 128, 256
+    };
+
+    SDL_Surface *icon = NULL;
+    for (int i = 0; i < SDL_arraysize(icon_sizes); ++i) {
+        int size = icon_sizes[i];
+        SDL_Surface *surface = SDL_CreateSurface(size, size, SDL_PIXELFORMAT_RGBA32);
+        SDL_Renderer *software = SDL_CreateSoftwareRenderer(surface);
+
+        // Clear the icon to white
+        SDL_SetRenderDrawColor(software, 255, 255, 255, SDL_ALPHA_OPAQUE);
+        SDL_RenderFillRect(software, NULL);
+
+        // Center and draw the icon size in black
+        char label[8];
+        SDL_snprintf(label, sizeof(label), "%d", size);
+        float x = (size - (SDL_strlen(label) * SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE)) / 2.0f;
+        float y = (size - SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE) / 2.0f;
+        SDL_SetRenderDrawColor(software, 0, 0, 0, SDL_ALPHA_OPAQUE);
+        SDL_RenderDebugText(software, x, y, label);
+
+        SDL_RenderPresent(software);
+        SDL_DestroyRenderer(software);
+
+        if (!icon) {
+            icon = surface;
+        } else {
+            SDL_AddSurfaceAlternateImage(icon, surface);
+            SDL_DestroySurface(surface);
+        }
+    }
+    return icon;
+}
+
 int main(int argc, char **argv)
 {
     SDL_Tray **trays = NULL;
@@ -640,15 +677,12 @@ int main(int argc, char **argv)
         goto quit;
     }
 
-    char *icon1filename = GetResourceFilename(NULL, "sdl-test_round.png");
-    SDL_Surface *icon = SDL_LoadPNG(icon1filename);
-    SDL_free(icon1filename);
-
+    SDL_Surface *icon = CreateTrayIcon();
     if (!icon) {
-        SDL_Log("Couldn't load icon 1, proceeding without: %s", SDL_GetError());
+        SDL_Log("Couldn't create icon 1, proceeding without: %s", SDL_GetError());
     }
 
-    char *icon2filename = GetResourceFilename(NULL, "speaker.png");
+    char *icon2filename = GetResourceFilename(NULL, "sdl-test_round.png");
     SDL_Surface *icon2 = SDL_LoadPNG(icon2filename);
     SDL_free(icon2filename);
 

@@ -27,6 +27,12 @@
 
 extern bool MAC_SystemGuideButtonAvailable(void);
 
+#ifdef __OBJC__
+@class NSImage;
+
+extern NSImage *MAC_CreateImage(SDL_Surface *surface);
+#endif
+
 #endif // SDL_PLATFORM_MACOS
 
 #endif // SDL_macos_h_

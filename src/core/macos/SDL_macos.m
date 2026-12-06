@@ -22,9 +22,14 @@
 
 #if defined(SDL_PLATFORM_MACOS)
 
+#include <AppKit/AppKit.h>
 #include <AppKit/NSRunningApplication.h>
 #include <AppKit/NSWorkspace.h>
 #include <unistd.h>
+
+#include "../../video/SDL_surface_c.h"
+
+#include "SDL_macos.h"
 
 #if (__MAC_OS_X_VERSION_MAX_ALLOWED >= 270000) && defined(SDL_JOYSTICK_MFI)
 
@@ -144,5 +149,59 @@ bool MAC_SystemGuideButtonAvailable(void)
 }
 
 #endif // __MAC_OS_X_VERSION_MAX_ALLOWED >= 270000 && SDL_JOYSTICK_MFI
+
+// This function assumes that it's called from within an autorelease pool
+NSImage *MAC_CreateImage(SDL_Surface *surface)
+{
+    NSImage *img;
+
+    img = [[NSImage alloc] initWithSize:NSMakeSize(surface->w, surface->h)];
+    if (img == nil) {
+        return nil;
+    }
+
+    SDL_Surface **images = SDL_GetSurfaceImages(surface, NULL);
+    if (!images) {
+        return nil;
+    }
+
+    for (int i = 0; images[i]; ++i) {
+        SDL_Surface *converted = SDL_ConvertSurface(images[i], SDL_PIXELFORMAT_RGBA32);
+        if (!converted) {
+            SDL_free(images);
+            return nil;
+        }
+
+        // Premultiply the alpha channel
+        SDL_PremultiplySurfaceAlpha(converted, false);
+
+        NSBitmapImageRep *imgrep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
+                                                                           pixelsWide:converted->w
+                                                                           pixelsHigh:converted->h
+                                                                        bitsPerSample:8
+                                                                      samplesPerPixel:4
+                                                                             hasAlpha:YES
+                                                                             isPlanar:NO
+                                                                       colorSpaceName:NSDeviceRGBColorSpace
+                                                                          bytesPerRow:converted->pitch
+                                                                         bitsPerPixel:SDL_BITSPERPIXEL(converted->format)];
+        if (imgrep == nil) {
+            SDL_free(images);
+            SDL_DestroySurface(converted);
+            return nil;
+        }
+
+        // Copy the pixels
+        Uint8 *pixels = [imgrep bitmapData];
+        SDL_memcpy(pixels, converted->pixels, (size_t)converted->h * converted->pitch);
+        SDL_DestroySurface(converted);
+
+        // Add the image representation
+        [img addRepresentation:imgrep];
+    }
+    SDL_free(images);
+
+    return img;
+}
 
 #endif // SDL_PLATFORM_MACOS

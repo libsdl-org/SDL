@@ -267,60 +267,6 @@ SDL_SystemTheme Cocoa_GetSystemTheme(void)
     return SDL_SYSTEM_THEME_LIGHT;
 }
 
-// This function assumes that it's called from within an autorelease pool
-NSImage *Cocoa_CreateImage(SDL_Surface *surface)
-{
-    NSImage *img;
-
-    img = [[NSImage alloc] initWithSize:NSMakeSize(surface->w, surface->h)];
-    if (img == nil) {
-        return nil;
-    }
-
-    SDL_Surface **images = SDL_GetSurfaceImages(surface, NULL);
-    if (!images) {
-        return nil;
-    }
-
-    for (int i = 0; images[i]; ++i) {
-        SDL_Surface *converted = SDL_ConvertSurface(images[i], SDL_PIXELFORMAT_RGBA32);
-        if (!converted) {
-            SDL_free(images);
-            return nil;
-        }
-
-        // Premultiply the alpha channel
-        SDL_PremultiplySurfaceAlpha(converted, false);
-
-        NSBitmapImageRep *imgrep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
-                                                                           pixelsWide:converted->w
-                                                                           pixelsHigh:converted->h
-                                                                        bitsPerSample:8
-                                                                      samplesPerPixel:4
-                                                                             hasAlpha:YES
-                                                                             isPlanar:NO
-                                                                       colorSpaceName:NSDeviceRGBColorSpace
-                                                                          bytesPerRow:converted->pitch
-                                                                         bitsPerPixel:SDL_BITSPERPIXEL(converted->format)];
-        if (imgrep == nil) {
-            SDL_free(images);
-            SDL_DestroySurface(converted);
-            return nil;
-        }
-
-        // Copy the pixels
-        Uint8 *pixels = [imgrep bitmapData];
-        SDL_memcpy(pixels, converted->pixels, (size_t)converted->h * converted->pitch);
-        SDL_DestroySurface(converted);
-
-        // Add the image representation
-        [img addRepresentation:imgrep];
-    }
-    SDL_free(images);
-
-    return img;
-}
-
 /*
  * macOS log support.
  *

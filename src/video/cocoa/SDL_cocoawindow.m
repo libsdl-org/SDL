@@ -2697,7 +2697,7 @@ bool Cocoa_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface
             return true;
         }
 
-        NSImage *nsimage = Cocoa_CreateImage(icon);
+        NSImage *nsimage = MAC_CreateImage(icon);
 
         if (nsimage) {
             [NSApp setApplicationIconImage:nsimage];

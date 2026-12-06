@@ -27,6 +27,7 @@
 
 #include "../SDL_tray_utils.h"
 #include "../../video/SDL_surface_c.h"
+#include "../../core/macos/SDL_macos.h"
 
 /* Forward declaration */
 struct SDL_Tray;
@@ -264,6 +265,21 @@ void SDL_UpdateTrays(void)
 {
 }
 
+static NSImage *CreateTrayImage(SDL_Surface *icon)
+{
+    @autoreleasepool {
+        NSImage *image = nil;
+        if (icon && icon->h > 0) {
+            image = MAC_CreateImage(icon);
+
+            // Set the image height to the normal tray icon size on macOS
+            const CGFloat height = 22.0;
+            [image setSize:NSMakeSize(height * icon->w / icon->h, height)];
+        }
+        return image;
+    }
+}
+
 SDL_Tray *SDL_CreateTrayWithProperties(SDL_PropertiesID props)
 {
     if (!SDL_IsMainThread()) {
@@ -274,16 +290,8 @@ SDL_Tray *SDL_CreateTrayWithProperties(SDL_PropertiesID props)
     SDL_Surface *icon = (SDL_Surface *)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_ICON_POINTER, NULL);
     const char *tooltip = SDL_GetStringProperty(props, SDL_PROP_TRAY_CREATE_TOOLTIP_STRING, NULL);
 
-    if (icon) {
-        icon = SDL_ConvertSurface(icon, SDL_PIXELFORMAT_RGBA32);
-        if (!icon) {
-            return NULL;
-        }
-    }
-
     SDL_Tray *tray = (SDL_Tray *)SDL_calloc(1, sizeof(*tray));
     if (!tray) {
-        SDL_DestroySurface(icon);
         return NULL;
     }
 
@@ -306,30 +314,7 @@ SDL_Tray *SDL_CreateTrayWithProperties(SDL_PropertiesID props)
     }
 
     if (icon) {
-        NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:(unsigned char **)&icon->pixels
-                                                                           pixelsWide:icon->w
-                                                                           pixelsHigh:icon->h
-                                                                        bitsPerSample:8
-                                                                      samplesPerPixel:4
-                                                                             hasAlpha:YES
-                                                                             isPlanar:NO
-                                                                       colorSpaceName:NSCalibratedRGBColorSpace
-                                                                          bytesPerRow:icon->pitch
-                                                                         bitsPerPixel:32];
-        NSImage *iconimg = [[NSImage alloc] initWithSize:NSMakeSize(icon->w, icon->h)];
-        [iconimg addRepresentation:bitmap];
-
-        /* A typical icon size is 22x22 on macOS. Failing to resize the icon
-           may give oversized status bar buttons. */
-        NSImage *iconimg22 = [[NSImage alloc] initWithSize:NSMakeSize(22, 22)];
-        [iconimg22 lockFocus];
-        [iconimg setSize:NSMakeSize(22, 22)];
-        [iconimg drawInRect:NSMakeRect(0, 0, 22, 22)];
-        [iconimg22 unlockFocus];
-
-        tray->statusItem.button.image = iconimg22;
-
-        SDL_DestroySurface(icon);
+        tray->statusItem.button.image = CreateTrayImage(icon);
     }
 
     /* Create click handler and set up button to receive clicks */
@@ -372,41 +357,11 @@ void SDL_SetTrayIcon(SDL_Tray *tray, SDL_Surface *icon)
         return;
     }
 
-    if (!icon) {
+    if (icon) {
+        tray->statusItem.button.image = CreateTrayImage(icon);
+    } else {
         tray->statusItem.button.image = nil;
-        return;
     }
-
-    icon = SDL_ConvertSurface(icon, SDL_PIXELFORMAT_RGBA32);
-    if (!icon) {
-        tray->statusItem.button.image = nil;
-        return;
-    }
-
-    NSBitmapImageRep *bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:(unsigned char **)&icon->pixels
-                                                                       pixelsWide:icon->w
-                                                                       pixelsHigh:icon->h
-                                                                    bitsPerSample:8
-                                                                  samplesPerPixel:4
-                                                                         hasAlpha:YES
-                                                                         isPlanar:NO
-                                                                   colorSpaceName:NSCalibratedRGBColorSpace
-                                                                      bytesPerRow:icon->pitch
-                                                                     bitsPerPixel:32];
-    NSImage *iconimg = [[NSImage alloc] initWithSize:NSMakeSize(icon->w, icon->h)];
-    [iconimg addRepresentation:bitmap];
-
-    /* A typical icon size is 22x22 on macOS. Failing to resize the icon
-       may give oversized status bar buttons. */
-    NSImage *iconimg22 = [[NSImage alloc] initWithSize:NSMakeSize(22, 22)];
-    [iconimg22 lockFocus];
-    [iconimg setSize:NSMakeSize(22, 22)];
-    [iconimg drawInRect:NSMakeRect(0, 0, 22, 22)];
-    [iconimg22 unlockFocus];
-
-    tray->statusItem.button.image = iconimg22;
-
-    SDL_DestroySurface(icon);
 }
 
 void SDL_SetTrayTooltip(SDL_Tray *tray, const char *tooltip)

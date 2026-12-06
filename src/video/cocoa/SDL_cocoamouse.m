@@ -88,7 +88,7 @@ static SDL_Cursor *Cocoa_CreateAnimatedCursor(SDL_CursorFrameInfo *frames, int f
             cursor->internal = cdata;
 
             for (int i = 0; i < frame_count; ++i) {
-                nsimage = Cocoa_CreateImage(frames[i].surface);
+                nsimage = MAC_CreateImage(frames[i].surface);
                 if (nsimage) {
                     nscursor = [[NSCursor alloc] initWithImage:nsimage hotSpot:NSMakePoint(hot_x, hot_y)];
                 }

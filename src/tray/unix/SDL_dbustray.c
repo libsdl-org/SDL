@@ -44,7 +44,8 @@ typedef struct SDL_TrayDBus
     char *service_name;
 
     char *tooltip;
-    SDL_Surface *surface;
+    int num_icons;
+    SDL_Surface **icons;
 
     SDL_TrayActivateCallback activate_cb;
     SDL_TrayActivateCallback context_menu_cb;
@@ -76,6 +77,82 @@ typedef struct SDL_TrayEntryDBus
 #define SNI_WATCHER_INTERFACE "org.kde.StatusNotifierWatcher"
 #define SNI_OBJECT_PATH       "/StatusNotifierItem"
 static const char *sni_introspect = "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<node>\n  <interface name=\"org.kde.StatusNotifierItem\">\n\n    <property name=\"Category\" type=\"s\" access=\"read\"/>\n    <property name=\"Id\" type=\"s\" access=\"read\"/>\n    <property name=\"Title\" type=\"s\" access=\"read\"/>\n    <property name=\"Status\" type=\"s\" access=\"read\"/>\n    <property name=\"WindowId\" type=\"i\" access=\"read\"/>\n\n    <!-- An additional path to add to the theme search path to find the icons specified above. -->\n    <property name=\"IconThemePath\" type=\"s\" access=\"read\"/>\n    <property name=\"Menu\" type=\"o\" access=\"read\"/>\n    <property name=\"ItemIsMenu\" type=\"b\" access=\"read\"/>\n\n\n    <!-- main icon -->\n    <!-- names are preferred over pixmaps -->\n    <property name=\"IconName\" type=\"s\" access=\"read\"/>\n\n    <!--struct containing width, height and image data-->\n    <property name=\"IconPixmap\" type=\"a(iiay)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\n    </property>\n\n    <property name=\"OverlayIconName\" type=\"s\" access=\"read\"/>\n\n    <property name=\"OverlayIconPixmap\" type=\"a(iiay)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\n    </property>\n\n\n    <!-- Requesting attention icon -->\n    <property name=\"AttentionIconName\" type=\"s\" access=\"read\"/>\n\n    <!--same definition as image-->\n    <property name=\"AttentionIconPixmap\" type=\"a(iiay)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\n    </property>\n\n    <property name=\"AttentionMovieName\" type=\"s\" access=\"read\"/>\n\n    <!-- tooltip data -->\n\n    <!--(iiay) is an image-->\n    <property name=\"ToolTip\" type=\"(sa(iiay)ss)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusToolTipStruct\"/>\n    </property>\n\n    <method name=\"ProvideXdgActivationToken\">\n        <arg name=\"token\" type=\"s\" direction=\"in\"/>\n    </method>\n\n    <!-- interaction: the systemtray wants the application to do something -->\n    <method name=\"ContextMenu\">\n        <!-- we\'re passing the coordinates of the icon, so the app knows where to put the popup window -->\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\n    </method>\n\n    <method name=\"Activate\">\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\n    </method>\n\n    <method name=\"SecondaryActivate\">\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\n    </method>\n\n    <method name=\"Scroll\">\n      <arg name=\"delta\" type=\"i\" direction=\"in\"/>\n      <arg name=\"orientation\" type=\"s\" direction=\"in\"/>\n    </method>\n\n    <!-- Signals: the client wants to change something in the status-->\n    <signal name=\"NewTitle\">\n    </signal>\n\n    <signal name=\"NewIcon\">\n    </signal>\n\n    <signal name=\"NewAttentionIcon\">\n    </signal>\n\n    <signal name=\"NewOverlayIcon\">\n    </signal>\n\n    <signal name=\"NewMenu\">\n    </signal>\n\n    <signal name=\"NewToolTip\">\n    </signal>\n\n    <signal name=\"NewStatus\">\n      <arg name=\"status\" type=\"s\"/>\n    </signal>\n\n  </interface>\n</node>";
+
+static int SDLCALL CompareIconSizes(const void *a, const void *b)
+{
+    const SDL_Surface *icon_a = *(const SDL_Surface **)a;
+    const SDL_Surface *icon_b = *(const SDL_Surface **)b;
+    const int size_a = icon_a->w * icon_a->h;
+    const int size_b = icon_b->w * icon_b->h;
+
+    if (size_a < size_b) {
+        return -1;
+    } else if (size_a > size_b) {
+        return 1;
+    }
+    return 0;
+}
+
+static void DestroyTrayIcons(SDL_TrayDBus *tray_dbus)
+{
+    for (int i = 0; i < tray_dbus->num_icons; ++i) {
+        SDL_DestroySurface(tray_dbus->icons[i]);
+    }
+    SDL_free(tray_dbus->icons);
+    tray_dbus->icons = NULL;
+    tray_dbus->num_icons = 0;
+}
+
+static void SetTrayIcons(SDL_TrayDBus *tray_dbus, SDL_Surface *icon)
+{
+    DestroyTrayIcons(tray_dbus);
+
+    if (!icon) {
+        return;
+    }
+
+    int num_icons = 0;
+    SDL_Surface **icons = SDL_GetSurfaceImages(icon, &num_icons);
+    if (!icons) {
+        return;
+    }
+
+    tray_dbus->icons = (SDL_Surface **)SDL_calloc(num_icons, sizeof(*tray_dbus->icons));
+    if (tray_dbus->icons) {
+        for (int i = 0; i < num_icons; ++i) {
+            SDL_Surface *converted = SDL_ConvertSurface(icons[i], SDL_PIXELFORMAT_ARGB32);
+            if (converted) {
+                tray_dbus->icons[tray_dbus->num_icons++] = converted;
+            }
+        }
+    }
+    SDL_free(icons);
+
+    if (tray_dbus->num_icons > 0) {
+        SDL_qsort(tray_dbus->icons, tray_dbus->num_icons, sizeof(*tray_dbus->icons), CompareIconSizes);
+    }
+}
+
+static void AppendTrayIcons(SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessageIter *iter)
+{
+    DBusMessageIter variant_iter, array_iter, struct_iter, byte_array_iter;
+
+    driver->dbus->message_iter_open_container(iter, DBUS_TYPE_VARIANT, "a(iiay)", &variant_iter);
+    driver->dbus->message_iter_open_container(&variant_iter, DBUS_TYPE_ARRAY, "(iiay)", &array_iter);
+    for (int i = 0; i < tray_dbus->num_icons; ++i) {
+        SDL_Surface *icon = tray_dbus->icons[i];
+
+        driver->dbus->message_iter_open_container(&array_iter, DBUS_TYPE_STRUCT, NULL, &struct_iter);
+        driver->dbus->message_iter_append_basic(&struct_iter, DBUS_TYPE_INT32, &icon->w);
+        driver->dbus->message_iter_append_basic(&struct_iter, DBUS_TYPE_INT32, &icon->h);
+        driver->dbus->message_iter_open_container(&struct_iter, DBUS_TYPE_ARRAY, "y", &byte_array_iter);
+        driver->dbus->message_iter_append_fixed_array(&byte_array_iter, DBUS_TYPE_BYTE, &icon->pixels, icon->pitch * icon->h);
+        driver->dbus->message_iter_close_container(&struct_iter, &byte_array_iter);
+        driver->dbus->message_iter_close_container(&array_iter, &struct_iter);
+    }
+    driver->dbus->message_iter_close_container(&variant_iter, &array_iter);
+    driver->dbus->message_iter_close_container(iter, &variant_iter);
+}
 
 static DBusHandlerResult TrayHandleGetAllProps(SDL_Tray *tray, SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg)
 {
@@ -187,23 +264,11 @@ static DBusHandlerResult TrayHandleGetAllProps(SDL_Tray *tray, SDL_TrayDBus *tra
         driver->dbus->message_iter_close_container(&dict_iter, &entry_iter);
     }
 
-    if (tray_dbus->surface) {
-        DBusMessageIter pixmap_array_iter, pixmap_struct_iter, pixmap_byte_array_iter;
-
+    if (tray_dbus->num_icons > 0) {
         key = "IconPixmap";
         driver->dbus->message_iter_open_container(&dict_iter, DBUS_TYPE_DICT_ENTRY, NULL, &entry_iter);
         driver->dbus->message_iter_append_basic(&entry_iter, DBUS_TYPE_STRING, &key);
-        driver->dbus->message_iter_open_container(&entry_iter, DBUS_TYPE_VARIANT, "a(iiay)", &variant_iter);
-        driver->dbus->message_iter_open_container(&variant_iter, DBUS_TYPE_ARRAY, "(iiay)", &pixmap_array_iter);
-        driver->dbus->message_iter_open_container(&pixmap_array_iter, DBUS_TYPE_STRUCT, NULL, &pixmap_struct_iter);
-        driver->dbus->message_iter_append_basic(&pixmap_struct_iter, DBUS_TYPE_INT32, &tray_dbus->surface->w);
-        driver->dbus->message_iter_append_basic(&pixmap_struct_iter, DBUS_TYPE_INT32, &tray_dbus->surface->h);
-        driver->dbus->message_iter_open_container(&pixmap_struct_iter, DBUS_TYPE_ARRAY, "y", &pixmap_byte_array_iter);
-        driver->dbus->message_iter_append_fixed_array(&pixmap_byte_array_iter, DBUS_TYPE_BYTE, &tray_dbus->surface->pixels, tray_dbus->surface->pitch * tray_dbus->surface->h);
-        driver->dbus->message_iter_close_container(&pixmap_struct_iter, &pixmap_byte_array_iter);
-        driver->dbus->message_iter_close_container(&pixmap_array_iter, &pixmap_struct_iter);
-        driver->dbus->message_iter_close_container(&variant_iter, &pixmap_array_iter);
-        driver->dbus->message_iter_close_container(&entry_iter, &variant_iter);
+        AppendTrayIcons(tray_dbus, driver, &entry_iter);
         driver->dbus->message_iter_close_container(&dict_iter, &entry_iter);
     }
 
@@ -298,21 +363,8 @@ static DBusHandlerResult TrayHandleGetProp(SDL_Tray *tray, SDL_TrayDBus *tray_db
             driver->dbus->message_iter_append_basic(&variant_iter, DBUS_TYPE_OBJECT_PATH, &value);
             driver->dbus->message_iter_close_container(&iter, &variant_iter);
         }
-    } else if (!SDL_strcmp(property, "IconPixmap") && tray_dbus->surface) {
-        DBusMessageIter array_iter, struct_iter;
-        DBusMessageIter byte_array_iter;
-
-        driver->dbus->message_iter_open_container(&iter, DBUS_TYPE_VARIANT, "a(iiay)", &variant_iter);
-        driver->dbus->message_iter_open_container(&variant_iter, DBUS_TYPE_ARRAY, "(iiay)", &array_iter);
-        driver->dbus->message_iter_open_container(&array_iter, DBUS_TYPE_STRUCT, NULL, &struct_iter);
-        driver->dbus->message_iter_append_basic(&struct_iter, DBUS_TYPE_INT32, &tray_dbus->surface->w);
-        driver->dbus->message_iter_append_basic(&struct_iter, DBUS_TYPE_INT32, &tray_dbus->surface->h);
-        driver->dbus->message_iter_open_container(&struct_iter, DBUS_TYPE_ARRAY, "y", &byte_array_iter);
-        driver->dbus->message_iter_append_fixed_array(&byte_array_iter, DBUS_TYPE_BYTE, &tray_dbus->surface->pixels, tray_dbus->surface->pitch * tray_dbus->surface->h);
-        driver->dbus->message_iter_close_container(&struct_iter, &byte_array_iter);
-        driver->dbus->message_iter_close_container(&array_iter, &struct_iter);
-        driver->dbus->message_iter_close_container(&variant_iter, &array_iter);
-        driver->dbus->message_iter_close_container(&iter, &variant_iter);
+    } else if (!SDL_strcmp(property, "IconPixmap") && tray_dbus->num_icons > 0) {
+        AppendTrayIcons(tray_dbus, driver, &iter);
     } else if (!SDL_strcmp(property, "ToolTip") && tray_dbus->tooltip) {
         DBusMessageIter struct_iter, array_iter;
 
@@ -449,10 +501,10 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
     DBusError err;
     int status;
     dbus_bool_t bool_status;
-#define CLEANUP()                           \
-    SDL_free(tray_dbus->tooltip);           \
-    SDL_DestroySurface(tray_dbus->surface); \
-    SDL_free(tray);                         \
+#define CLEANUP()                 \
+    SDL_free(tray_dbus->tooltip); \
+    DestroyTrayIcons(tray_dbus);  \
+    SDL_free(tray);               \
     SDL_free(tray_dbus)
 #define CLEANUP2()                                              \
     dbus_driver->dbus->connection_close(tray_dbus->connection); \
@@ -464,7 +516,7 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
     icon = (SDL_Surface *)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_ICON_POINTER, NULL);
 
     /* Allocate the tray structure */
-    tray_dbus = SDL_malloc(sizeof(SDL_TrayDBus));
+    tray_dbus = (SDL_TrayDBus *)SDL_calloc(1, sizeof(*tray_dbus));
     if (!tray_dbus) {
         return NULL;
     }
@@ -483,7 +535,7 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
     } else {
         tray_dbus->tooltip = NULL;
     }
-    tray_dbus->surface = SDL_ConvertSurface(icon, SDL_PIXELFORMAT_ARGB32);
+    SetTrayIcons(tray_dbus, icon);
     tray_dbus->block = false;
 
     /* Connect */
@@ -625,7 +677,7 @@ void DestroyTray(SDL_Tray *tray)
 
     /* Destroy icon and tooltip */
     SDL_free(tray_dbus->tooltip);
-    SDL_DestroySurface(tray_dbus->surface);
+    DestroyTrayIcons(tray_dbus);
 
     /* Destroy the menus and entries */
     if (tray->menu) {
@@ -678,10 +730,7 @@ void SetTrayIcon(SDL_Tray *tray, SDL_Surface *surface)
     driver = (SDL_TrayDriverDBus *)tray->driver->internal;
     tray_dbus = (SDL_TrayDBus *)tray->internal;
 
-    if (tray_dbus->surface) {
-        SDL_DestroySurface(tray_dbus->surface);
-    }
-    tray_dbus->surface = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB32);
+    SetTrayIcons(tray_dbus, surface);
 
     signal = driver->dbus->message_new_signal(SNI_OBJECT_PATH, SNI_INTERFACE, "NewIcon");
     driver->dbus->connection_send(tray_dbus->connection, signal, NULL);
