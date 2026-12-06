@@ -833,9 +833,12 @@ void WIN_PollRawInput(SDL_VideoDevice *_this, Uint64 poll_start)
 
     if (data->rawinput_offset == 0) {
         BOOL isWow64;
+        typedef BOOL (WINAPI *pfnIsWow64Process)(HANDLE hProcess, PBOOL Wow64Process);
+        pfnIsWow64Process pIsWow64Process;
 
         data->rawinput_offset = sizeof(RAWINPUTHEADER);
-        if (IsWow64Process(GetCurrentProcess(), &isWow64) && isWow64) {
+        pIsWow64Process = (pfnIsWow64Process)GetProcAddress(GetModuleHandle(TEXT("kernel32.dll")), "IsWow64Process");
+        if (pIsWow64Process && (*pIsWow64Process)(GetCurrentProcess(), &isWow64) && isWow64) {
             // We're going to get 64-bit data, so use the 64-bit RAWINPUTHEADER size
             data->rawinput_offset += 8;
         }
