@@ -75,6 +75,7 @@ typedef struct SDL_TrayEntryDBus
 #define SNI_WATCHER_SERVICE   "org.kde.StatusNotifierWatcher"
 #define SNI_WATCHER_PATH      "/StatusNotifierWatcher"
 #define SNI_WATCHER_INTERFACE "org.kde.StatusNotifierWatcher"
+#define SNI_WATCHER_OWNER_CHANGED_RULE "type='signal',sender='org.freedesktop.DBus',interface='org.freedesktop.DBus',member='NameOwnerChanged',arg0='" SNI_WATCHER_SERVICE "'"
 #define SNI_OBJECT_PATH       "/StatusNotifierItem"
 static const char *sni_introspect = "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<node>\n  <interface name=\"org.kde.StatusNotifierItem\">\n\n    <property name=\"Category\" type=\"s\" access=\"read\"/>\n    <property name=\"Id\" type=\"s\" access=\"read\"/>\n    <property name=\"Title\" type=\"s\" access=\"read\"/>\n    <property name=\"Status\" type=\"s\" access=\"read\"/>\n    <property name=\"WindowId\" type=\"i\" access=\"read\"/>\n\n    <!-- An additional path to add to the theme search path to find the icons specified above. -->\n    <property name=\"IconThemePath\" type=\"s\" access=\"read\"/>\n    <property name=\"Menu\" type=\"o\" access=\"read\"/>\n    <property name=\"ItemIsMenu\" type=\"b\" access=\"read\"/>\n\n\n    <!-- main icon -->\n    <!-- names are preferred over pixmaps -->\n    <property name=\"IconName\" type=\"s\" access=\"read\"/>\n\n    <!--struct containing width, height and image data-->\n    <property name=\"IconPixmap\" type=\"a(iiay)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\n    </property>\n\n    <property name=\"OverlayIconName\" type=\"s\" access=\"read\"/>\n\n    <property name=\"OverlayIconPixmap\" type=\"a(iiay)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\n    </property>\n\n\n    <!-- Requesting attention icon -->\n    <property name=\"AttentionIconName\" type=\"s\" access=\"read\"/>\n\n    <!--same definition as image-->\n    <property name=\"AttentionIconPixmap\" type=\"a(iiay)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\n    </property>\n\n    <property name=\"AttentionMovieName\" type=\"s\" access=\"read\"/>\n\n    <!-- tooltip data -->\n\n    <!--(iiay) is an image-->\n    <property name=\"ToolTip\" type=\"(sa(iiay)ss)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusToolTipStruct\"/>\n    </property>\n\n    <method name=\"ProvideXdgActivationToken\">\n        <arg name=\"token\" type=\"s\" direction=\"in\"/>\n    </method>\n\n    <!-- interaction: the systemtray wants the application to do something -->\n    <method name=\"ContextMenu\">\n        <!-- we\'re passing the coordinates of the icon, so the app knows where to put the popup window -->\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\n    </method>\n\n    <method name=\"Activate\">\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\n    </method>\n\n    <method name=\"SecondaryActivate\">\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\n    </method>\n\n    <method name=\"Scroll\">\n      <arg name=\"delta\" type=\"i\" direction=\"in\"/>\n      <arg name=\"orientation\" type=\"s\" direction=\"in\"/>\n    </method>\n\n    <!-- Signals: the client wants to change something in the status-->\n    <signal name=\"NewTitle\">\n    </signal>\n\n    <signal name=\"NewIcon\">\n    </signal>\n\n    <signal name=\"NewAttentionIcon\">\n    </signal>\n\n    <signal name=\"NewOverlayIcon\">\n    </signal>\n\n    <signal name=\"NewMenu\">\n    </signal>\n\n    <signal name=\"NewToolTip\">\n    </signal>\n\n    <signal name=\"NewStatus\">\n      <arg name=\"status\" type=\"s\"/>\n    </signal>\n\n  </interface>\n</node>";
 
@@ -439,6 +440,39 @@ static DBusHandlerResult TrayHandleActivate(SDL_Tray *tray, SDL_TrayDBus *tray_d
     return DBUS_HANDLER_RESULT_HANDLED;
 }
 
+static bool RegisterTray(SDL_TrayDBus *tray_dbus)
+{
+    const char *service_name = tray_dbus->service_name;
+
+    return SDL_DBus_CallVoidMethodOnConnection(tray_dbus->connection, SNI_WATCHER_SERVICE, SNI_WATCHER_PATH, SNI_WATCHER_INTERFACE, "RegisterStatusNotifierItem", DBUS_TYPE_STRING, &service_name, DBUS_TYPE_INVALID);
+}
+
+static DBusHandlerResult TrayWatcherFilter(DBusConnection *connection, DBusMessage *msg, void *user_data)
+{
+    SDL_Tray *tray = (SDL_Tray *)user_data;
+    SDL_TrayDBus *tray_dbus = (SDL_TrayDBus *)tray->internal;
+    SDL_TrayDriverDBus *driver = (SDL_TrayDriverDBus *)tray->driver->internal;
+    const char *name, *old_owner, *new_owner;
+
+    if (!driver->dbus->message_is_signal(msg, "org.freedesktop.DBus", "NameOwnerChanged")) {
+        return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    }
+
+    if (!driver->dbus->message_get_args(msg, NULL,
+                                        DBUS_TYPE_STRING, &name,
+                                        DBUS_TYPE_STRING, &old_owner,
+                                        DBUS_TYPE_STRING, &new_owner,
+                                        DBUS_TYPE_INVALID)) {
+        return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    }
+
+    // The watcher started or was restarted, so register with it to show the tray icon
+    if (SDL_strcmp(name, SNI_WATCHER_SERVICE) == 0 && *new_owner) {
+        RegisterTray(tray_dbus);
+    }
+    return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+}
+
 static DBusHandlerResult TrayMessageHandler(DBusConnection *connection, DBusMessage *msg, void *user_data)
 {
     SDL_Tray *tray;
@@ -496,7 +530,6 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
     SDL_Surface *icon;
     const char *tooltip;
     const char *object_path;
-    char *register_name;
     DBusObjectPathVTable vtable;
     DBusError err;
     int status;
@@ -508,6 +541,7 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
     SDL_free(tray_dbus)
 #define CLEANUP2()                                              \
     dbus_driver->dbus->connection_close(tray_dbus->connection); \
+    dbus_driver->dbus->connection_unref(tray_dbus->connection); \
     SDL_free(tray_dbus->service_name);                          \
     CLEANUP()
 
@@ -596,9 +630,17 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
     tray_dbus->secondary_activate_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER, NULL);
     tray_dbus->udata = SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_USERDATA_POINTER, NULL);
 
+    // Register again whenever the watcher starts, so the icon appears if the
+    // watcher isn't running yet, and comes back if the watcher is restarted
+    if (!dbus_driver->dbus->connection_add_filter(tray_dbus->connection, TrayWatcherFilter, tray, NULL)) {
+        SDL_OutOfMemory();
+        CLEANUP2();
+        return NULL;
+    }
+    dbus_driver->dbus->bus_add_match(tray_dbus->connection, SNI_WATCHER_OWNER_CHANGED_RULE, NULL);
+
     /* Register */
-    register_name = tray_dbus->service_name;
-    if (!SDL_DBus_CallVoidMethodOnConnection(tray_dbus->connection, SNI_WATCHER_SERVICE, SNI_WATCHER_PATH, SNI_WATCHER_INTERFACE, "RegisterStatusNotifierItem", DBUS_TYPE_STRING, &register_name, DBUS_TYPE_INVALID)) {
+    if (!RegisterTray(tray_dbus)) {
         SDL_SetError("Unable to create tray: unable to register status notifier item!");
         CLEANUP2();
         return NULL;
@@ -670,9 +712,11 @@ void DestroyTray(SDL_Tray *tray)
     tray_dbus = (SDL_TrayDBus *)tray->internal;
 
     /* Destroy connection */
+    driver->dbus->connection_remove_filter(tray_dbus->connection, TrayWatcherFilter, tray);
     driver->dbus->connection_flush(tray_dbus->connection);
     tray_dbus->block = true;
     driver->dbus->connection_close(tray_dbus->connection);
+    driver->dbus->connection_unref(tray_dbus->connection);
     tray_dbus->connection = NULL;
 
     /* Destroy icon and tooltip */
@@ -1244,11 +1288,6 @@ SDL_TrayDriver *SDL_Tray_CreateDBusDriver(void)
     SDL_TrayDriverDBus *dbus_driver;
     SDL_TrayDriver *driver;
     SDL_DBusContext *ctx;
-    DBusMessage *saved;
-    char **paths;
-    int count;
-    int i;
-    bool sni_supported;
 
     /* Init DBus and get context */
     SDL_DBus_Init();
@@ -1257,52 +1296,16 @@ SDL_TrayDriver *SDL_Tray_CreateDBusDriver(void)
         return NULL;
     }
 
-    /* SNI support detection */
-    sni_supported = false;
-    paths = NULL;
-    count = 0;
-
-    if (SDL_DBus_CallMethod(&saved, "org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "ListNames", DBUS_TYPE_INVALID, DBUS_TYPE_ARRAY, DBUS_TYPE_STRING, &paths, &count, DBUS_TYPE_INVALID)) {
-        SDL_DBus_FreeReply(&saved);
-
-        if (paths) {
-            bool watcher_found;
-
-            watcher_found = false;
-            for (i = 0; i < count; i++) {
-                if (!SDL_strcmp(paths[i], SNI_WATCHER_SERVICE)) {
-                    watcher_found = true;
-                }
-            }
-            ctx->free_string_array(paths);
-
-            if (watcher_found) {
-                dbus_bool_t host_registered;
-
-                host_registered = FALSE;
-                SDL_DBus_QueryProperty(&saved, SNI_WATCHER_SERVICE, SNI_WATCHER_PATH, SNI_WATCHER_INTERFACE, "IsStatusNotifierHostRegistered", DBUS_TYPE_BOOLEAN, &host_registered);
-                SDL_DBus_FreeReply(&saved);
-                if (host_registered) {
-                    sni_supported = true;
-                }
-            }
-        }
-    }
-
-    if (!sni_supported) {
-        SDL_SetError("Unable to create tray: no SNI support!");
-        SDL_DBus_Quit();
-        return NULL;
-    }
-
     /* Allocate the driver struct */
     dbus_driver = SDL_malloc(sizeof(SDL_TrayDriverDBus));
     if (!dbus_driver) {
+        SDL_DBus_Quit();
         return NULL;
     }
     driver = SDL_malloc(sizeof(SDL_TrayDriver));
     if (!driver) {
         SDL_free(dbus_driver);
+        SDL_DBus_Quit();
         return NULL;
     }
 
