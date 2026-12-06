@@ -1320,3 +1320,17 @@ _SDL_SetSoftwareRendererSurface
 _SDL_EncodeURL
 _SDL_SetRenderHDRHeadroom
 _SDL_GetRenderHDRHeadroom
+_SDL_GetCurrentThreadName
+_SDL_LoadTexture_IO
+_SDL_LoadTexture
+_SDL_GetCachePath
+_SDL_SetRenderLogicalPresentationRect
+_SDL_IsGooglePlayOnPC
+_SDL_SetWindowMousePassthrough
+_SDL_WGPU_CreateSurface
+_SDL_WGPU_DestroySurface
+_SDL_SetTrayMenuOpenCallback
+_SDL_SetTrayVisible
+_SDL_GetTrayVisible
+_SDL_ShowTrayMenu
+_SDL_GetTrayIconRect

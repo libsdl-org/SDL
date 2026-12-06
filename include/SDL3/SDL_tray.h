@@ -98,20 +98,33 @@ typedef Uint32 SDL_TrayEntryFlags;
 typedef void (SDLCALL *SDL_TrayCallback)(void *userdata, SDL_TrayEntry *entry);
 
 /**
- * A callback that is invoked when the tray icon is clicked.
+ * A callback that is invoked when a tray menu is opened or closed.
+ *
+ * \param userdata an optional pointer to pass extra data to the callback when
+ *                 it will be invoked.
+ * \param menu the tray menu that was opened or closed.
+ * \param open true if the menu is opening, false if it has closed.
+ *
+ * \since This datatype is available since SDL 3.6.0.
+ *
+ * \sa SDL_SetTrayMenuOpenCallback
+ */
+typedef void (SDLCALL *SDL_TrayMenuOpenCallback)(void *userdata, SDL_TrayMenu *menu, bool open);
+
+/**
+ * A callback that is invoked when the tray icon is activated.
  *
  * \param userdata an optional pointer to pass extra data to the callback when
  *                 it will be invoked. May be NULL.
- * \param tray the tray that was clicked.
- * \returns true to show the tray menu after the callback returns, false to
- *          skip showing the menu. This return value is only used for left and
- *          right click callbacks; other mouse events ignore the return value.
+ * \param tray the tray that was activated.
+ * \param position the position of the activation in global screen
+ *                 coordinates, or NULL if the position isn't available.
  *
  * \since This datatype is available since SDL 3.6.0.
  *
  * \sa SDL_CreateTrayWithProperties
  */
-typedef bool (SDLCALL *SDL_TrayClickCallback)(void *userdata, SDL_Tray *tray);
+typedef void (SDLCALL *SDL_TrayActivateCallback)(void *userdata, SDL_Tray *tray, const SDL_FPoint *position);
 
 /**
  * Create an icon to be placed in the operating system's tray, or equivalent.
@@ -161,18 +174,24 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTray(SDL_Surface *icon, const c
  *   mouse hovers the icon in UTF-8 encoding. Not supported on all platforms.
  *   May be NULL.
  * - `SDL_PROP_TRAY_CREATE_USERDATA_POINTER`: an optional pointer to associate
- *   with the tray, which will be passed to click callbacks. May be NULL.
- * - `SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER`: an
- *   SDL_TrayClickCallback to be invoked when the tray icon is left-clicked.
- *   Not supported on all platforms. The callback should return true to show
- *   the default menu, or false to skip showing it. May be NULL.
- * - `SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER`: an
- *   SDL_TrayClickCallback to be invoked when the tray icon is right-clicked.
- *   Not supported on all platforms. The callback should return true to show
- *   the default menu, or false to skip showing it. May be NULL.
- * - `SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER`: an
- *   SDL_TrayClickCallback to be invoked when the tray icon is middle-clicked.
- *   Not supported on all platforms. May be NULL.
+ *   with the tray, which will be passed to activate callbacks. May be NULL.
+ * - `SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER`: an
+ *   SDL_TrayActivateCallback to be invoked when the tray icon is activated,
+ *   usually by a left click or by selecting it with the keyboard. If this is
+ *   set, the tray menu is not shown on activation. May be NULL.
+ * - `SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER`: an
+ *   SDL_TrayActivateCallback to be invoked when the context menu for the tray
+ *   icon is requested, usually by a right click. If this is set, the tray
+ *   menu is not shown on this request. May be NULL. On Linux, the desktop
+ *   environment usually shows the tray menu itself and doesn't make this
+ *   request when a tray menu is set.
+ * - `SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER`: an
+ *   SDL_TrayActivateCallback to be invoked when the tray icon gets a
+ *   secondary activation, usually by a middle click. May be NULL.
+ *
+ * When a tray menu is set and there is no callback for an activation or
+ * context menu request, the tray menu will be shown. You can use
+ * SDL_SetTrayMenuOpenCallback() to be notified when a menu is opened.
  *
  * \param props the properties to use.
  * \returns The newly created system tray icon.
@@ -188,12 +207,12 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTray(SDL_Surface *icon, const c
  */
 extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTrayWithProperties(SDL_PropertiesID props);
 
-#define SDL_PROP_TRAY_CREATE_ICON_POINTER                 "SDL.tray.create.icon"
-#define SDL_PROP_TRAY_CREATE_TOOLTIP_STRING               "SDL.tray.create.tooltip"
-#define SDL_PROP_TRAY_CREATE_USERDATA_POINTER             "SDL.tray.create.userdata"
-#define SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER   "SDL.tray.create.leftclick_callback"
-#define SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER  "SDL.tray.create.rightclick_callback"
-#define SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER "SDL.tray.create.middleclick_callback"
+#define SDL_PROP_TRAY_CREATE_ICON_POINTER                         "SDL.tray.create.icon"
+#define SDL_PROP_TRAY_CREATE_TOOLTIP_STRING                       "SDL.tray.create.tooltip"
+#define SDL_PROP_TRAY_CREATE_USERDATA_POINTER                     "SDL.tray.create.userdata"
+#define SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER            "SDL.tray.create.activate_callback"
+#define SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER        "SDL.tray.create.context_menu_callback"
+#define SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER  "SDL.tray.create.secondary_activate_callback"
 
 /**
  * Updates the system tray icon's icon.
@@ -209,6 +228,27 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTrayWithProperties(SDL_Properti
  * \sa SDL_CreateTray
  */
 extern SDL_DECLSPEC void SDLCALL SDL_SetTrayIcon(SDL_Tray *tray, SDL_Surface *icon);
+
+/**
+ * Get the area of a tray icon in global screen coordinates.
+ *
+ * This can be used to position a window next to the tray icon.
+ *
+ * This is not supported on Linux, where the desktop environment doesn't
+ * report where the tray icon is. The area may also not be available if the
+ * tray icon is hidden.
+ *
+ * \param tray the tray icon to query.
+ * \param rect a pointer filled in with the tray icon area.
+ * \returns true on success or false on failure; call SDL_GetError() for more
+ *          information.
+ *
+ * \threadsafety This function should be called on the thread that created the
+ *               tray.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC bool SDLCALL SDL_GetTrayIconRect(SDL_Tray *tray, SDL_Rect *rect);
 
 /**
  * Updates the system tray icon's tooltip.
@@ -516,6 +556,33 @@ extern SDL_DECLSPEC bool SDLCALL SDL_GetTrayEntryEnabled(SDL_TrayEntry *entry);
 extern SDL_DECLSPEC void SDLCALL SDL_SetTrayEntryCallback(SDL_TrayEntry *entry, SDL_TrayCallback callback, void *userdata);
 
 /**
+ * Sets a callback to be invoked when the menu is opened or closed.
+ *
+ * The callback is invoked before the menu is displayed, so it can be used to
+ * update the menu contents, and again after the menu has closed. This works
+ * for both tray menus and submenus.
+ *
+ * This is not supported on Linux, where the desktop environment doesn't
+ * reliably report when a menu is opened and closed.
+ *
+ * \param menu the menu to be updated.
+ * \param callback a callback to be invoked when the menu is opened or closed.
+ * \param userdata an optional pointer to pass extra data to the callback when
+ *                 it will be invoked.
+ * \returns true on success or false on failure; call SDL_GetError() for more
+ *          information.
+ *
+ * \threadsafety This function should be called on the thread that created the
+ *               tray.
+ *
+ * \since This function is available since SDL 3.6.0.
+ *
+ * \sa SDL_GetTraySubmenu
+ * \sa SDL_TrayMenuOpenCallback
+ */
+extern SDL_DECLSPEC bool SDLCALL SDL_SetTrayMenuOpenCallback(SDL_TrayMenu *menu, SDL_TrayMenuOpenCallback callback, void *userdata);
+
+/**
  * Simulate a click on a tray entry.
  *
  * \param entry The entry to activate.
@@ -597,6 +664,68 @@ extern SDL_DECLSPEC SDL_TrayEntry * SDLCALL SDL_GetTrayMenuParentEntry(SDL_TrayM
  * \sa SDL_GetTrayMenuParentEntry
  */
 extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_GetTrayMenuParentTray(SDL_TrayMenu *menu);
+
+/**
+ * Show or hide a tray icon.
+ *
+ * Tray icons are visible when they are created.
+ *
+ * \param tray the tray icon to be updated.
+ * \param visible true to show the tray icon, false to hide it.
+ * \returns true on success or false on failure; call SDL_GetError() for more
+ *          information.
+ *
+ * \threadsafety This function should be called on the thread that created the
+ *               tray.
+ *
+ * \since This function is available since SDL 3.6.0.
+ *
+ * \sa SDL_GetTrayVisible
+ */
+extern SDL_DECLSPEC bool SDLCALL SDL_SetTrayVisible(SDL_Tray *tray, bool visible);
+
+/**
+ * Get whether a tray icon is visible.
+ *
+ * \param tray the tray icon to query.
+ * \returns true if the tray icon is visible, false if it is hidden or on
+ *          failure; call SDL_GetError() for more information.
+ *
+ * \threadsafety This function should be called on the thread that created the
+ *               tray.
+ *
+ * \since This function is available since SDL 3.6.0.
+ *
+ * \sa SDL_SetTrayVisible
+ */
+extern SDL_DECLSPEC bool SDLCALL SDL_GetTrayVisible(SDL_Tray *tray);
+
+/**
+ * Show the tray menu.
+ *
+ * This can be used to show the tray menu from an activate callback, for
+ * example to decide whether to show the menu based on application state.
+ *
+ * On Windows, the menu is shown at the given position, or at the mouse
+ * position if it's NULL. To show the menu where the tray icon was activated,
+ * pass the position given to the activate callback. On macOS, the menu is
+ * always shown below the tray icon.
+ *
+ * This is not supported on Linux, where the desktop environment decides when
+ * to show the tray menu.
+ *
+ * \param tray the tray icon whose menu should be shown.
+ * \param position the position to show the menu in global screen coordinates,
+ *                 or NULL to use the default position.
+ * \returns true on success or false on failure; call SDL_GetError() for more
+ *          information.
+ *
+ * \threadsafety This function should be called on the thread that created the
+ *               tray.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC bool SDLCALL SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position);
 
 /**
  * Update the trays.

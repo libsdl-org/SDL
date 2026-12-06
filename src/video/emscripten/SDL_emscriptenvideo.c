@@ -32,6 +32,7 @@
 #include "SDL_emscriptenframebuffer.h"
 #include "SDL_emscriptenevents.h"
 #include "SDL_emscriptenmouse.h"
+#include "SDL_emscriptenwgpu.h"
 
 #define EMSCRIPTENVID_DRIVER_NAME "emscripten"
 
@@ -186,6 +187,11 @@ static SDL_VideoDevice *Emscripten_CreateDevice(void)
     device->GL_GetSwapInterval = Emscripten_GLES_GetSwapInterval;
     device->GL_SwapWindow = Emscripten_GLES_SwapWindow;
     device->GL_DestroyContext = Emscripten_GLES_DestroyContext;
+
+#ifdef SDL_VIDEO_WEBGPU
+    device->WGPU_CreateSurface = Emscripten_WGPU_CreateSurface;
+    device->WGPU_DestroySurface = Emscripten_WGPU_DestroySurface;
+#endif
 
     device->free = Emscripten_DeleteDevice;
 
@@ -773,6 +779,18 @@ static void Emscripten_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window
 
 static bool Emscripten_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *icon)
 {
+    if (!icon) {
+        // Remove the favicon we set, if any
+        MAIN_THREAD_EM_ASM({
+            var link = document.querySelector("link[rel~='icon']");
+            if (link && link.href && link.href.startsWith('blob:')) {
+                URL.revokeObjectURL(link.href);
+                link.parentNode.removeChild(link);
+            }
+        });
+        return true;
+    }
+
     // Create dynamic memory stream for PNG encoding
     SDL_IOStream *stream = SDL_IOFromDynamicMem();
     if (!stream) {
@@ -797,7 +815,9 @@ static bool Emscripten_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window,
     MAIN_THREAD_EM_ASM({
         // Use `.slice` to make a copy of the data if we are dealing with a SharedArrayBuffer, or `.subarray` to create a
         // view into the existing buffer if its non-shared.
-        var pngData = HEAPU8.buffer instanceof ArrayBuffer ? HEAPU8.subarray($0, $0 + $1) : HEAPU8.slice($0, $0 + $1);
+        var ptr = Number($0);
+        var len = Number($1);
+        var pngData = HEAPU8.buffer instanceof ArrayBuffer ? HEAPU8.subarray(ptr, ptr + len) : HEAPU8.slice(ptr, ptr + len);
 
         var blob = new Blob([pngData], {type: 'image/png'});
         var url = URL.createObjectURL(blob);

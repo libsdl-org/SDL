@@ -47,12 +47,19 @@
 
 // These headers have system specific definitions, so aren't included above
 #include <SDL3/SDL_vulkan.h>
+#include <SDL3/SDL_wgpu.h>
 
 #if defined(WIN32) || defined(_WIN32) || defined(__CYGWIN__)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN 1
 #endif
 #include <windows.h>
+#endif
+
+#ifdef SDL_ThreadID
+/* prevent the SDL_ThreadID() define from SDL_oldnames.h from breaking
+   function pointer definitions */
+#undef SDL_ThreadID
 #endif
 
 /* This is the version of the dynamic API. This doesn't match the SDL version

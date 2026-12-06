@@ -19,14 +19,14 @@
   3. This notice may not be removed or altered from any source distribution.
 */
 #include "SDL_internal.h"
-#include "../../core/windows/SDL_windows.h"
 
-// Return true if the RawInput driver is enabled
-extern bool RAWINPUT_IsEnabled(void);
+#ifndef SDL_macos_h_
+#define SDL_macos_h_
 
-// Registers for input events
-extern bool RAWINPUT_RegisterNotifications(HWND hWnd);
-extern bool RAWINPUT_UnregisterNotifications(void);
+#ifdef SDL_PLATFORM_MACOS
 
-// Returns 0 if message was handled
-extern LRESULT CALLBACK RAWINPUT_WindowProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+extern bool MAC_SystemGuideButtonAvailable(void);
+
+#endif // SDL_PLATFORM_MACOS
+
+#endif // SDL_macos_h_

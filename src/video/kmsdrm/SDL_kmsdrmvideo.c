@@ -179,20 +179,23 @@ static int get_driindex(void)
 
 static void CalculateRefreshRate(drmModeModeInfo *mode, int *numerator, int *denominator)
 {
-    *numerator = mode->clock * 1000;
-    *denominator = mode->htotal * mode->vtotal;
+    // The clock is in kHz, so the pixel clock in Hz can exceed INT_MAX for high bandwidth modes (e.g. 4K at 240 Hz)
+    Uint64 num = (Uint64)mode->clock * 1000;
+    Uint64 den = (Uint64)mode->htotal * mode->vtotal;
 
     if (mode->flags & DRM_MODE_FLAG_INTERLACE) {
-        *numerator *= 2;
+        num *= 2;
     }
 
     if (mode->flags & DRM_MODE_FLAG_DBLSCAN) {
-        *denominator *= 2;
+        den *= 2;
     }
 
     if (mode->vscan > 1) {
-        *denominator *= mode->vscan;
+        den *= mode->vscan;
     }
+
+    SDL_ReduceFraction(num, den, numerator, denominator);
 }
 
 
@@ -1735,9 +1738,13 @@ static void KMSDRM_GetModeToSet(SDL_Window *window, drmModeModeInfo *out_mode)
 {
     SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
     SDL_DisplayData *dispdata = display->internal;
+    SDL_WindowData *windata = window->internal;
 
     if (window->fullscreen_exclusive) {
         *out_mode = dispdata->fullscreen_mode;
+    } else if (windata->fullscreen) {
+        // Fullscreen desktop windows keep the desktop mode, whatever their windowed size is
+        *out_mode = dispdata->original_mode;
     } else {
         drmModeModeInfo *mode = KMSDRM_GetClosestDisplayMode(display, window->windowed.w, window->windowed.h);
         if (mode) {
@@ -1817,7 +1824,7 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
     for (int i = 0; i < SDL_arraysize(gbm_formats); i++) {
         const uint32_t surface_fmt = gbm_formats[i].fmt;
 
-        SDL_Log("KMSDRM: Trying format GBM_FORMAT_%s", gbm_formats[i].name);
+        //SDL_Log("KMSDRM: Trying format GBM_FORMAT_%s", gbm_formats[i].name);
 
         if (!KMSDRM_gbm_device_is_format_supported(viddata->gbm_dev, surface_fmt, surface_flags)) {
             SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: GBM_FORMAT_%s is not supported.", gbm_formats[i].name);
@@ -1863,7 +1870,6 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
         result = SDL_EGL_MakeCurrent(_this, windata->egl_surface, egl_context);
         if (!result) {
             SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: SDL_EGL_MakeCurrent with GBM_FORMAT_%s failed: %s", gbm_formats[i].name, SDL_GetError());
-            continue;
         }
 
         _this->gl_config.red_size = gbm_formats[i].r;
@@ -1890,6 +1896,24 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
     }
 
     return result;
+}
+
+// Called from SwapWindow when the surfaces have been marked dirty.
+// Returns true if the surfaces were recreated and a modeset is needed.
+bool KMSDRM_UpdateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    SDL_WindowData *windata = window->internal;
+    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
+    drmModeModeInfo mode;
+
+    KMSDRM_GetModeToSet(window, &mode);
+    if (windata->gs && SDL_memcmp(&mode, &dispdata->mode, sizeof(mode)) == 0) {
+        windata->egl_surface_dirty = false;
+        return false;
+    }
+
+    KMSDRM_CreateSurfaces(_this, window);
+    return true;
 }
 
 #ifdef SDL_INPUT_LINUXEV
@@ -2280,6 +2304,15 @@ void KMSDRM_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
 SDL_FullscreenResult KMSDRM_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen)
 {
     SDL_VideoData *viddata = _this->internal;
+    SDL_WindowData *windata = window->internal;
+
+    // The window flags aren't updated until this returns, so remember the state for KMSDRM_GetModeToSet()
+    if (fullscreen == SDL_FULLSCREEN_OP_LEAVE) {
+        windata->fullscreen = false;
+    } else {
+        windata->fullscreen = true;
+    }
+
     if (!viddata->vulkan_mode) {
         KMSDRM_DirtySurfaces(window);
     }

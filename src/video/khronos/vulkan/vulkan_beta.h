@@ -19,40 +19,6 @@ extern "C" {
 
 
 
-// VK_KHR_portability_subset is a preprocessor guard. Do not pass it to API calls.
-#define VK_KHR_portability_subset 1
-
-#define VK_KHR_PORTABILITY_SUBSET_SPEC_VERSION 1
-#define VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME "VK_KHR_portability_subset"
-
-typedef struct VkPhysicalDevicePortabilitySubsetFeaturesKHR {
-    VkStructureType    sType;
-    void*              pNext;
-    VkBool32           constantAlphaColorBlendFactors;
-    VkBool32           events;
-    VkBool32           imageViewFormatReinterpretation;
-    VkBool32           imageViewFormatSwizzle;
-    VkBool32           imageView2DOn3DImage;
-    VkBool32           multisampleArrayImage;
-    VkBool32           mutableComparisonSamplers;
-    VkBool32           pointPolygons;
-    VkBool32           samplerMipLodBias;
-    VkBool32           separateStencilMaskRef;
-    VkBool32           shaderSampleRateInterpolationFunctions;
-    VkBool32           tessellationIsolines;
-    VkBool32           tessellationPointMode;
-    VkBool32           triangleFans;
-    VkBool32           vertexAttributeAccessBeyondStride;
-} VkPhysicalDevicePortabilitySubsetFeaturesKHR;
-
-typedef struct VkPhysicalDevicePortabilitySubsetPropertiesKHR {
-    VkStructureType    sType;
-    void*              pNext;
-    uint32_t           minVertexInputBindingStrideAlignment;
-} VkPhysicalDevicePortabilitySubsetPropertiesKHR;
-
-
-
 // VK_AMDX_shader_enqueue is a preprocessor guard. Do not pass it to API calls.
 #define VK_AMDX_shader_enqueue 1
 
@@ -370,6 +336,20 @@ typedef struct VkAccelerationStructureDenseGeometryFormatTrianglesDataAMDX {
     uint32_t                          maxGeometryIndex;
     VkCompressedTriangleFormatAMDX    format;
 } VkAccelerationStructureDenseGeometryFormatTrianglesDataAMDX;
+
+
+
+// VK_AMDX_multi_level_acceleration_structure is a preprocessor guard. Do not pass it to API calls.
+#define VK_AMDX_multi_level_acceleration_structure 1
+
+#define VK_AMDX_MULTI_LEVEL_ACCELERATION_STRUCTURE_SPEC_VERSION 1
+#define VK_AMDX_MULTI_LEVEL_ACCELERATION_STRUCTURE_EXTENSION_NAME "VK_AMDX_multi_level_acceleration_structure"
+
+typedef struct VkPhysicalDeviceMultiLevelAccelerationStructureFeaturesAMDX {
+    VkStructureType    sType;
+    void*              pNext;
+    VkBool32           multiLevelAccelerationStructure;
+} VkPhysicalDeviceMultiLevelAccelerationStructureFeaturesAMDX;
 
 
 #ifdef __cplusplus

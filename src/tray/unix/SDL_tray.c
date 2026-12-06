@@ -318,6 +318,43 @@ SDL_Tray *SDL_GetTrayMenuParentTray(SDL_TrayMenu *menu)
     return menu->parent_tray;
 }
 
+bool SDL_SetTrayVisible(SDL_Tray *tray, bool visible)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        return SDL_InvalidParamError("tray");
+    }
+
+    return tray->driver->SetTrayVisible(tray, visible);
+}
+
+bool SDL_GetTrayVisible(SDL_Tray *tray)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        SDL_InvalidParamError("tray");
+        return false;
+    }
+
+    return tray->driver->GetTrayVisible(tray);
+}
+
+bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
+{
+    // The desktop environment decides when to show the menu
+    return SDL_Unsupported();
+}
+
+bool SDL_GetTrayIconRect(SDL_Tray *tray, SDL_Rect *rect)
+{
+    // The desktop environment doesn't report where the tray icon is
+    return SDL_Unsupported();
+}
+
+bool SDL_SetTrayMenuOpenCallback(SDL_TrayMenu *menu, SDL_TrayMenuOpenCallback callback, void *userdata)
+{
+    // The desktop environment doesn't reliably report when menus are opened and closed
+    return SDL_Unsupported();
+}
+
 void SDL_DestroyTray(SDL_Tray *tray)
 {
     if (!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {

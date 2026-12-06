@@ -329,6 +329,9 @@ static const SDL_GPUBootstrap *backends[] = {
 #ifdef SDL_GPU_VULKAN
     &VulkanDriver,
 #endif
+#ifdef SDL_GPU_WEBGPU
+    &WebGPUDriver,
+#endif
     NULL
 };
 #endif // !SDL_GPU_DISABLED
@@ -672,6 +675,9 @@ static void SDL_GPU_FillProperties(
     if (format_flags & SDL_GPU_SHADERFORMAT_METALLIB) {
         SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_METALLIB_BOOLEAN, true);
     }
+    if (format_flags & SDL_GPU_SHADERFORMAT_WGSL) {
+        SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_WGSL_BOOLEAN, true);
+    }
     SDL_SetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, debug_mode);
     SDL_SetStringProperty(props, SDL_PROP_GPU_DEVICE_CREATE_NAME_STRING, name);
 }
@@ -748,10 +754,6 @@ SDL_GPUDevice *SDL_CreateGPUDeviceWithProperties(SDL_PropertiesID props)
             }
             if (!SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_ANISOTROPY_BOOLEAN, true)) {
                 result->validate_feature_anisotropy_disabled = true;
-            }
-            if (result->debug_mode) {
-                result->max_viewport_width = SDL_MAX_UINT32;
-                result->max_viewport_height = SDL_MAX_UINT32;
             }
         }
     }
@@ -1411,6 +1413,11 @@ SDL_GPUBuffer *SDL_CreateGPUBuffer(
         }
     }
 
+    if (createinfo->size < 4) {
+        SDL_SetError("Cannot create a buffer with size less than 4 bytes");
+        return NULL;
+    }
+
     const char *debugName = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, NULL);
 
     return device->CreateBuffer(
@@ -1436,6 +1443,15 @@ SDL_GPUTransferBuffer *SDL_CreateGPUTransferBuffer(
             createinfo->usage != SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD) {
             SDL_assert_release(!"Invalid transfer buffer usage!");
         }
+
+        if (createinfo->size < 4) {
+            SDL_assert_release(!"Cannot create a transfer buffer with size less than 4 bytes!");
+        }
+    }
+
+    if (createinfo->size < 4) {
+        SDL_SetError("Cannot create a transfer buffer with size less than 4 bytes");
+        return NULL;
     }
 
     const char *debugName = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_TRANSFERBUFFER_CREATE_NAME_STRING, NULL);
@@ -1826,14 +1842,8 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
         CHECK_COMMAND_BUFFER_RETURN_NULL
         CHECK_ANY_PASS_IN_PROGRESS("Cannot begin render pass during another pass!", NULL);
 
-        COMMAND_BUFFER_DEVICE->max_viewport_width = SDL_MAX_UINT32;
-        COMMAND_BUFFER_DEVICE->max_viewport_height = SDL_MAX_UINT32;
-
         for (Uint32 i = 0; i < num_color_targets; i += 1) {
             TextureCommonHeader *textureHeader = (TextureCommonHeader *)color_target_infos[i].texture;
-
-            COMMAND_BUFFER_DEVICE->max_viewport_width = SDL_min(COMMAND_BUFFER_DEVICE->max_viewport_width, textureHeader->info.width);
-            COMMAND_BUFFER_DEVICE->max_viewport_height = SDL_min(COMMAND_BUFFER_DEVICE->max_viewport_height, textureHeader->info.height);
 
             if (color_target_infos[i].cycle && color_target_infos[i].load_op == SDL_GPU_LOADOP_LOAD) {
                 SDL_assert_release(!"Cannot cycle color target when load op is LOAD!");
@@ -1882,6 +1892,7 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
 
         if (depth_stencil_target_info != NULL) {
             TextureCommonHeader *textureHeader = (TextureCommonHeader *)depth_stencil_target_info->texture;
+
             if (!(textureHeader->info.usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
                 SDL_assert_release(!"Depth target must have been created with the DEPTH_STENCIL_TARGET usage flag!");
                 return NULL;
@@ -1917,12 +1928,23 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass(
 
     if (COMMAND_BUFFER_DEVICE->debug_mode) {
         commandBufferHeader->render_pass.in_progress = true;
+        commandBufferHeader->render_pass.max_viewport_width = SDL_MAX_UINT32;
+        commandBufferHeader->render_pass.max_viewport_height = SDL_MAX_UINT32;
+
         for (Uint32 i = 0; i < num_color_targets; i += 1) {
             commandBufferHeader->render_pass.color_targets[i] = color_target_infos[i].texture;
+
+            TextureCommonHeader *textureHeader = (TextureCommonHeader *)color_target_infos[i].texture;
+            commandBufferHeader->render_pass.max_viewport_width = SDL_min(commandBufferHeader->render_pass.max_viewport_width, textureHeader->info.width);
+            commandBufferHeader->render_pass.max_viewport_height = SDL_min(commandBufferHeader->render_pass.max_viewport_height, textureHeader->info.height);
         }
         commandBufferHeader->render_pass.num_color_targets = num_color_targets;
         if (depth_stencil_target_info != NULL) {
             commandBufferHeader->render_pass.depth_stencil_target = depth_stencil_target_info->texture;
+
+            TextureCommonHeader *textureHeader = (TextureCommonHeader *)depth_stencil_target_info->texture;
+            commandBufferHeader->render_pass.max_viewport_width = SDL_min(commandBufferHeader->render_pass.max_viewport_width, textureHeader->info.width);
+            commandBufferHeader->render_pass.max_viewport_height = SDL_min(commandBufferHeader->render_pass.max_viewport_height, textureHeader->info.height);
         } else {
             commandBufferHeader->render_pass.depth_stencil_target = NULL;
         }
@@ -1970,8 +1992,9 @@ void SDL_SetGPUViewport(
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
 
-        if (((viewport->x + viewport->w) > RENDERPASS_DEVICE->max_viewport_width) ||
-            ((viewport->y + viewport->h) > RENDERPASS_DEVICE->max_viewport_height)) {
+        RenderPass *pass = (RenderPass *)render_pass;
+        if (((viewport->x + viewport->w) > pass->max_viewport_width) ||
+            ((viewport->y + viewport->h) > pass->max_viewport_height)) {
             SDL_assert_release(!"Viewport size exceeds current render target dimensions");
             return;
         }
@@ -1998,8 +2021,9 @@ void SDL_SetGPUScissor(
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
 
-        if (((Uint32) (scissor->x + scissor->w) > RENDERPASS_DEVICE->max_viewport_width) ||
-            ((Uint32) (scissor->y + scissor->h) > RENDERPASS_DEVICE->max_viewport_height)) {
+        RenderPass *pass = (RenderPass *)render_pass;
+        if (((Uint32) (scissor->x + scissor->w) > pass->max_viewport_width) ||
+            ((Uint32) (scissor->y + scissor->h) > pass->max_viewport_height)) {
             SDL_assert_release(!"Scissor rectangle size exceeds current render target dimensions");
             return;
         }
@@ -3537,6 +3561,13 @@ bool SDL_WaitForGPUFences(
     CHECK_PARAM(fences == NULL) {
         SDL_InvalidParamError("fences");
         return false;
+    }
+
+    for (Uint32 i = 0; i < num_fences; ++i) {
+        CHECK_PARAM(fences[i] == NULL) {
+            SDL_InvalidParamError("fences");
+            return false;
+        }
     }
 
     return device->WaitForFences(

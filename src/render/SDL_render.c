@@ -351,6 +351,19 @@ static bool FlushRenderCommandsIfTextureNeeded(SDL_Texture *texture)
     return true;
 }
 
+static Uint32 SDLCALL HashTexturePaletteKey(void *unused, const void *key)
+{
+    const SDL_TexturePaletteKey *palette_key = (const SDL_TexturePaletteKey *)key;
+    return SDL_murmur3_32(&palette_key->palette, sizeof(palette_key->palette), (Uint32)palette_key->colorkey);
+}
+
+static bool SDLCALL MatchTexturePaletteKey(void *unused, const void *a, const void *b)
+{
+    const SDL_TexturePaletteKey *A = (const SDL_TexturePaletteKey *)a;
+    const SDL_TexturePaletteKey *B = (const SDL_TexturePaletteKey *)b;
+    return A->palette == B->palette && A->colorkey == B->colorkey;
+}
+
 static bool FlushRenderCommandsIfPaletteNeeded(SDL_Renderer *renderer, SDL_TexturePalette *palette)
 {
     if (palette->last_command_generation == renderer->render_command_generation) {
@@ -753,7 +766,22 @@ static bool UpdateTexturePalette(SDL_Texture *texture)
             return false;
         }
 
-        if (!renderer->UpdatePalette(renderer, palette, public->ncolors, public->colors)) {
+        SDL_Color *colors = public->colors;
+        int colorkey = palette->key.colorkey;
+        if (colorkey >= 0 && colorkey < public->ncolors) {
+            colors = SDL_stack_alloc(SDL_Color, public->ncolors);
+            if (!colors) {
+                return false;
+            }
+            SDL_memcpy(colors, public->colors, public->ncolors * sizeof(*colors));
+            colors[colorkey].a = SDL_ALPHA_TRANSPARENT;
+        }
+
+        bool result = renderer->UpdatePalette(renderer, palette, public->ncolors, colors);
+        if (colors != public->colors) {
+            SDL_stack_free(colors);
+        }
+        if (!result) {
             return false;
         }
 
@@ -878,6 +906,14 @@ static void UpdateHDRProperties(SDL_Renderer *renderer)
             renderer->SDR_white_point = SDR_reference_white_nits / SCRGB_NITS;
         } else
 #endif
+#ifdef SDL_PLATFORM_ANDROID
+        if (renderer->output_colorspace == SDL_COLORSPACE_HDR10) {
+            // Android composites PQ in absolute nits, and the SDR white level isn't
+            // available, so assume the BT.2408 reference white of 203 nits for now.
+            const float SDR_reference_white_nits = 203.0f;
+            renderer->SDR_white_point = SDR_reference_white_nits / SCRGB_NITS;
+        } else
+#endif
         if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "wayland") == 0) {
             // The Vulkan drivers don't set luminance for HDR10 swapchains, so the
             // protocol default reference white of 203 nits is used. For linear
@@ -894,6 +930,20 @@ static void UpdateHDRProperties(SDL_Renderer *renderer)
         } else {
             renderer->HDR_headroom = SDL_GetFloatProperty(window_props, SDL_PROP_WINDOW_HDR_HEADROOM_FLOAT, 1.0f);
         }
+#ifdef SDL_PLATFORM_ANDROID
+        if (SDL_GetAndroidSDKVersion() < 35) {
+            if (renderer->output_colorspace == SDL_COLORSPACE_SRGB_LINEAR) {
+                // Requesting HDR headroom needs Android 15, and without it Android clips
+                // extended range content to SDR white, so tone map to that instead.
+                renderer->HDR_headroom = 1.0f;
+            }
+        } else {
+            // Ask for as much headroom as the display can do, which lets us report the headroom
+            // that's actually available, and applications can tone map to that. Android only shows
+            // extended range content above SDR white if it requests more than 1.01 headroom.
+            Android_JNI_SetDesiredHDRHeadroom(10000.0f);
+        }
+#endif
     } else {
         renderer->SDR_white_point = 1.0f;
         renderer->HDR_headroom = 1.0f;
@@ -1341,7 +1391,7 @@ SDL_Renderer *SDL_CreateRendererWithProperties(SDL_PropertiesID props)
     UpdatePixelClipRect(renderer, &renderer->main_view);
     UpdateMainViewDimensions(renderer);
 
-    renderer->palettes = SDL_CreateHashTable(0, false, SDL_HashPointer, SDL_KeyMatchPointer, SDL_DestroyHashValue, NULL);
+    renderer->palettes = SDL_CreateHashTable(0, false, HashTexturePaletteKey, MatchTexturePaletteKey, SDL_DestroyHashValue, NULL);
     if (!renderer->palettes) {
         goto error;
     }
@@ -1350,13 +1400,13 @@ SDL_Renderer *SDL_CreateRendererWithProperties(SDL_PropertiesID props)
     renderer->render_command_generation = 1;
 
     if (renderer->software) {
-        // Software renderer always uses line method, for speed
+        // The software renderer prefers these, for speed
         renderer->line_method = SDL_RENDERLINEMETHOD_LINES;
+        renderer->scale_mode = SDL_SCALEMODE_NEAREST;
     } else {
         renderer->line_method = SDL_GetRenderLineMethod();
+        renderer->scale_mode = SDL_SCALEMODE_LINEAR;
     }
-
-    renderer->scale_mode = SDL_SCALEMODE_LINEAR;
 
     renderer->SDR_white_point = 1.0f;
     renderer->HDR_headroom = 1.0f;
@@ -1721,6 +1771,7 @@ SDL_Texture *SDL_CreateTextureWithProperties(SDL_Renderer *renderer, SDL_Propert
     texture->view.logical_scale.y = 1.0f;
     texture->view.current_scale.x = 1.0f;
     texture->view.current_scale.y = 1.0f;
+    texture->palette_colorkey = -1;
     texture->renderer = renderer;
     texture->next = renderer->textures;
     if (renderer->textures) {
@@ -1863,7 +1914,7 @@ static bool SDL_UpdateTextureFromSurface(SDL_Texture *texture, SDL_Rect *rect, S
     if (surface->format == texture->format &&
         SDL_GetSurfaceColorspace(surface) == texture->colorspace) {
         if (SDL_ISPIXELFORMAT_INDEXED(surface->format)) {
-            // Update Texture directly - the color key is handled later
+            // Update Texture directly - the color key is handled by the texture palette
             direct_update = true;
         } else if (SDL_ISPIXELFORMAT_ALPHA(surface->format) && SDL_SurfaceHasColorKey(surface)) {
             /* Surface and Renderer formats are identical.
@@ -1896,21 +1947,6 @@ static bool SDL_UpdateTextureFromSurface(SDL_Texture *texture, SDL_Rect *rect, S
         } else {
             return false;
         }
-    }
-
-    if (SDL_ISPIXELFORMAT_INDEXED(texture->format) && SDL_SurfaceHasColorKey(surface)) {
-        Uint32 key;
-        SDL_Color col;
-        SDL_Palette *palette;
-
-        palette = SDL_GetTexturePalette(texture);
-        if (!palette || !SDL_GetSurfaceColorKey(surface, &key) || key >= (Uint32)palette->ncolors) {
-            return false;
-        }
-
-        col = palette->colors[key];
-        col.a = SDL_ALPHA_TRANSPARENT;
-        SDL_SetPaletteColors(palette, &col, key, 1);
     }
 
     {
@@ -1954,24 +1990,11 @@ SDL_Texture *SDL_CreateTextureFromSurface(SDL_Renderer *renderer, SDL_Surface *s
     // Try to have the best pixel format for the texture
     // No alpha, but a colorkey => promote to alpha
     if (!SDL_ISPIXELFORMAT_ALPHA(surface->format) && SDL_SurfaceHasColorKey(surface)) {
-        if (surface->format == SDL_PIXELFORMAT_XRGB8888) {
+        SDL_PixelFormat alpha_format = SDL_PromotePixelFormatToAlpha(surface->format);
+        if (alpha_format != SDL_PIXELFORMAT_UNKNOWN) {
             for (i = 0; i < renderer->num_texture_formats; ++i) {
-                if (renderer->texture_formats[i] == SDL_PIXELFORMAT_ARGB8888) {
-                    format = SDL_PIXELFORMAT_ARGB8888;
-                    break;
-                }
-            }
-        } else if (surface->format == SDL_PIXELFORMAT_XBGR8888) {
-            for (i = 0; i < renderer->num_texture_formats; ++i) {
-                if (renderer->texture_formats[i] == SDL_PIXELFORMAT_ABGR8888) {
-                    format = SDL_PIXELFORMAT_ABGR8888;
-                    break;
-                }
-            }
-        } else if (surface->format == SDL_PIXELFORMAT_XRGB4444) {
-            for (i = 0; i < renderer->num_texture_formats; ++i) {
-                if (renderer->texture_formats[i] == SDL_PIXELFORMAT_ARGB4444) {
-                    format = SDL_PIXELFORMAT_ARGB4444;
+                if (renderer->texture_formats[i] == alpha_format) {
+                    format = alpha_format;
                     break;
                 }
             }
@@ -2023,12 +2046,22 @@ SDL_Texture *SDL_CreateTextureFromSurface(SDL_Renderer *renderer, SDL_Surface *s
     SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_ACCESS_NUMBER, SDL_TEXTUREACCESS_STATIC);
     SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_WIDTH_NUMBER, surface->w);
     SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_HEIGHT_NUMBER, surface->h);
-    SDL_SetPointerProperty(props, SDL_PROP_TEXTURE_CREATE_PALETTE_POINTER, surface->palette);
 
     texture = SDL_CreateTextureWithProperties(renderer, props);
     SDL_DestroyProperties(props);
     if (!texture) {
         return NULL;
+    }
+
+    if (SDL_ISPIXELFORMAT_INDEXED(texture->format) && surface->palette) {
+        Uint32 key;
+        if (SDL_GetSurfaceColorKey(surface, &key)) {
+            texture->palette_colorkey = (int)key;
+        }
+        if (!SDL_SetTexturePalette(texture, surface->palette)) {
+            SDL_DestroyTexture(texture);
+            return NULL;
+        }
     }
 
     if (!SDL_UpdateTextureFromSurface(texture, NULL, surface)) {
@@ -2094,13 +2127,13 @@ bool SDL_SetTexturePalette(SDL_Texture *texture, SDL_Palette *palette)
         if (texture->public_palette) {
             SDL_DestroyPalette(texture->public_palette);
 
-            if (!texture->native) {
+            if (texture->palette) {
                 // Clean up the texture palette
                 --texture->palette->refcount;
                 if (texture->palette->refcount == 0) {
                     FlushRenderCommandsIfPaletteNeeded(renderer, texture->palette);
                     renderer->DestroyPalette(renderer, texture->palette);
-                    SDL_RemoveFromHashTable(renderer->palettes, texture->public_palette);
+                    SDL_RemoveFromHashTable(renderer->palettes, &texture->palette->key);
                 }
                 texture->palette = NULL;
             }
@@ -2113,7 +2146,8 @@ bool SDL_SetTexturePalette(SDL_Texture *texture, SDL_Palette *palette)
             ++texture->public_palette->refcount;
 
             if (!texture->native) {
-                if (SDL_FindInHashTable(renderer->palettes, palette, (const void **)&texture->palette)) {
+                SDL_TexturePaletteKey key = { palette, texture->palette_colorkey };
+                if (SDL_FindInHashTable(renderer->palettes, &key, (const void **)&texture->palette)) {
                     ++texture->palette->refcount;
                 } else {
                     SDL_TexturePalette *texture_palette = (SDL_TexturePalette *)SDL_calloc(1, sizeof(*texture_palette));
@@ -2123,16 +2157,20 @@ bool SDL_SetTexturePalette(SDL_Texture *texture, SDL_Palette *palette)
                     }
                     if (!renderer->CreatePalette(renderer, texture_palette)) {
                         renderer->DestroyPalette(renderer, texture_palette);
+                        SDL_free(texture_palette);
+                        SDL_SetTexturePalette(texture, NULL);
+                        return false;
+                    }
+                    texture_palette->refcount = 1;
+                    texture_palette->key = key;
+
+                    if (!SDL_InsertIntoHashTable(renderer->palettes, &texture_palette->key, texture_palette, false)) {
+                        renderer->DestroyPalette(renderer, texture_palette);
+                        SDL_free(texture_palette);
                         SDL_SetTexturePalette(texture, NULL);
                         return false;
                     }
                     texture->palette = texture_palette;
-                    texture->palette->refcount = 1;
-
-                    if (!SDL_InsertIntoHashTable(renderer->palettes, palette, texture->palette, false)) {
-                        SDL_SetTexturePalette(texture, NULL);
-                        return false;
-                    }
                 }
             }
 
@@ -3020,6 +3058,15 @@ static void UpdateLogicalPresentation(SDL_Renderer *renderer)
             view->logical_dst_rect.y = 0.0f;
             view->logical_dst_rect.w = output_w;
             view->logical_dst_rect.h = output_h;
+        } else if (view->logical_presentation_mode == SDL_LOGICAL_PRESENTATION_CUSTOM) {
+            if (view->custom_dst_rect.w > 0.0f && view->custom_dst_rect.h > 0.0f) {
+                SDL_copyp(&view->logical_dst_rect, &view->custom_dst_rect);
+            } else {
+                view->logical_dst_rect.x = 0.0f;
+                view->logical_dst_rect.y = 0.0f;
+                view->logical_dst_rect.w = output_w;
+                view->logical_dst_rect.h = output_h;
+            }
         } else if (view->logical_presentation_mode == SDL_LOGICAL_PRESENTATION_INTEGER_SCALE) {
             float scale;
             if (want_aspect > real_aspect) {
@@ -3139,6 +3186,25 @@ bool SDL_GetRenderLogicalPresentation(SDL_Renderer *renderer, int *w, int *h, SD
     SETVAL(mode, view->logical_presentation_mode);
 
     #undef SETVAL
+
+    return true;
+}
+
+bool SDL_SetRenderLogicalPresentationRect(SDL_Renderer *renderer, const SDL_FRect *rect)
+{
+    CHECK_RENDERER_MAGIC(renderer, false);
+
+    SDL_RenderViewState *view = renderer->view;
+    if (rect) {
+        CHECK_PARAM(rect->w <= 0.0f || rect->h <= 0.0f) {
+            return SDL_InvalidParamError("rect");
+        }
+        SDL_copyp(&view->custom_dst_rect, rect);
+    } else {
+        SDL_zero(view->custom_dst_rect);
+    }
+
+    UpdateLogicalPresentation(renderer);
 
     return true;
 }
@@ -4659,6 +4725,10 @@ static bool SDL_RenderTextureTiled_Iterate(SDL_Renderer *renderer, SDL_Texture *
 {
     float tile_width = srcrect->w * scale;
     float tile_height = srcrect->h * scale;
+    if (tile_width <= 0.0f || tile_height <= 0.0f) {
+        return true;
+    }
+
     float float_rows, float_cols;
     float remaining_w = SDL_modff(dstrect->w / tile_width, &float_cols);
     float remaining_h = SDL_modff(dstrect->h / tile_height, &float_rows);
@@ -4739,7 +4809,7 @@ bool SDL_RenderTextureTiled(SDL_Renderer *renderer, SDL_Texture *texture, const 
     real_srcrect.w = (float)texture->w;
     real_srcrect.h = (float)texture->h;
     if (srcrect) {
-        if (!SDL_GetRectIntersectionFloat(srcrect, &real_srcrect, &real_srcrect)) {
+        if (!SDL_GetRectIntersectionFloat(srcrect, &real_srcrect, &real_srcrect) || real_srcrect.w == 0.0f || real_srcrect.h == 0.0f) {
             return true;
         }
     }
@@ -5670,10 +5740,7 @@ SDL_Surface *SDL_RenderReadPixels(SDL_Renderer *renderer, const SDL_Rect *rect)
             SDL_SetFloatProperty(props, SDL_PROP_SURFACE_HDR_HEADROOM_FLOAT, target->HDR_headroom);
 
             // Set the expected surface format
-            if ((surface->format == SDL_PIXELFORMAT_ARGB8888 && expected_format == SDL_PIXELFORMAT_XRGB8888) ||
-                (surface->format == SDL_PIXELFORMAT_RGBA8888 && expected_format == SDL_PIXELFORMAT_RGBX8888) ||
-                (surface->format == SDL_PIXELFORMAT_ABGR8888 && expected_format == SDL_PIXELFORMAT_XBGR8888) ||
-                (surface->format == SDL_PIXELFORMAT_BGRA8888 && expected_format == SDL_PIXELFORMAT_BGRX8888)) {
+            if (surface->format != expected_format && surface->format == SDL_PromotePixelFormatToAlpha(expected_format)) {
                 surface->format = expected_format;
                 surface->fmt = SDL_GetPixelFormatDetails(expected_format);
             }
@@ -5875,6 +5942,14 @@ void SDL_DestroyRendererWithoutFreeing(SDL_Renderer *renderer)
     SDL_assert(!renderer->destroyed);
 
     renderer->destroyed = true;
+
+#ifdef SDL_PLATFORM_ANDROID
+    if (renderer->output_colorspace == SDL_COLORSPACE_SRGB_LINEAR ||
+        renderer->output_colorspace == SDL_COLORSPACE_HDR10) {
+        // We're no longer showing HDR content, so stop requesting HDR headroom
+        Android_JNI_SetDesiredHDRHeadroom(0.0f);
+    }
+#endif
 
     if (renderer->window) {
         SDL_RemoveWindowEventWatch(SDL_WINDOW_EVENT_WATCH_NORMAL, SDL_RendererEventWatch, renderer);
@@ -6096,7 +6171,7 @@ bool SDL_SetRenderVSync(SDL_Renderer *renderer, int vsync)
 
     renderer->wanted_vsync = vsync ? true : false;
 
-    // for the software renderer, forward the call to the WindowTexture renderer
+    // for the software renderer, forward the call to the presentation renderer
 #ifdef SDL_VIDEO_RENDER_SW
     if (renderer->software) {
         if (!renderer->window) {
@@ -6106,7 +6181,7 @@ bool SDL_SetRenderVSync(SDL_Renderer *renderer, int vsync)
                 return SDL_Unsupported();
             }
         }
-        if (SDL_SetWindowTextureVSync(NULL, renderer->window, vsync)) {
+        if (SDL_SetWindowSurfaceVSync(renderer->window, vsync)) {
             renderer->simulate_vsync = false;
             return true;
         }
@@ -6225,7 +6300,7 @@ static bool DrawDebugCharacter(SDL_Renderer *renderer, float x, float y, Uint32 
     Uint32 ci = c;
     if ((ci <= 32) || ((ci >= 127) && (ci <= 160))) {
         return true;  // these are just completely blank chars, don't bother doing anything.
-    } else if (ci >= SDL_DEBUG_FONT_NUM_GLYPHS) {
+    } else if (ci > 255) {
         ci = SDL_DEBUG_FONT_NUM_GLYPHS - 1;  // use our "not a valid/supported character" glyph.
     } else if (ci < 127) {
         ci -= 33;     // adjust for the 33 blank glyphs at the start
@@ -6318,6 +6393,28 @@ bool SDL_GetDefaultTextureScaleMode(SDL_Renderer *renderer, SDL_ScaleMode *scale
         *scale_mode = renderer->scale_mode;
     }
     return true;
+}
+
+SDL_Texture *SDL_LoadTexture(SDL_Renderer *renderer, const char *file)
+{
+    SDL_Texture *texture = NULL;
+    SDL_Surface *surface = SDL_LoadSurface(file);
+    if (surface) {
+        texture = SDL_CreateTextureFromSurface(renderer, surface);
+        SDL_DestroySurface(surface);
+    }
+    return texture;
+}
+
+SDL_Texture *SDL_LoadTexture_IO(SDL_Renderer *renderer, SDL_IOStream *src, bool closeio)
+{
+    SDL_Texture *texture = NULL;
+    SDL_Surface *surface = SDL_LoadSurface_IO(src, closeio);
+    if (surface) {
+        texture = SDL_CreateTextureFromSurface(renderer, surface);
+        SDL_DestroySurface(surface);
+    }
+    return texture;
 }
 
 SDL_GPURenderState *SDL_CreateGPURenderState(SDL_Renderer *renderer, const SDL_GPURenderStateCreateInfo *createinfo)

@@ -411,6 +411,17 @@ extern SDL_DECLSPEC bool SDLCALL SDL_IsChromebook(void);
 extern SDL_DECLSPEC bool SDLCALL SDL_IsDeXMode(void);
 
 /**
+ * Query if the application is running on Google Play Games on PC
+ *
+ * \returns true if this is Google Play Games on PC, false otherwise.
+ *
+ * \threadsafety It is safe to call this function from any thread.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC bool SDLCALL SDL_IsGooglePlayOnPC(void);
+
+/**
  * Trigger the Android system back button behavior.
  *
  * \threadsafety It is safe to call this function from any thread.
@@ -756,7 +767,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_IsTV(void);
 /**
  * The possible form factors for a device.
  *
- * \since This enum is available since SDL 3.4.0.
+ * \since This enum is available since SDL 3.6.0.
  *
  * \sa SDL_GetDeviceFormFactor
  * \sa SDL_GetDeviceFormFactorName
@@ -824,11 +835,14 @@ typedef enum SDL_Sandbox
     SDL_SANDBOX_FLATPAK,
     SDL_SANDBOX_SNAP,
     SDL_SANDBOX_MACOS,
-    SDL_SANDBOX_LOMIRI
+    SDL_SANDBOX_LOMIRI      /**< Available since SDL 3.6.0 */
 } SDL_Sandbox;
 
 /**
  * Get the application sandbox environment, if any.
+ *
+ * Note that a sandbox type of `SDL_SANDBOX_UNKNOWN_CONTAINER` does not
+ * necessarily imply that the container acts a security boundry.
  *
  * \returns the application sandbox environment or SDL_SANDBOX_NONE if the
  *          application is not running in a sandbox environment.

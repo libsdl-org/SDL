@@ -271,7 +271,7 @@ disable assertions.
  * To use:
  *
  * ```c
- * do { SomethingOnce(); } while (SDL_NULL_WHILE_LOOP_CONDITION (0));
+ * do { SomethingOnce(); } while (SDL_NULL_WHILE_LOOP_CONDITION);
  * ```
  *
  * \since This macro is available since SDL 3.2.0.

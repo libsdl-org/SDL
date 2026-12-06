@@ -80,6 +80,10 @@ typedef struct RenderPass
     bool fragment_sampler_bound[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     bool fragment_storage_texture_bound[MAX_STORAGE_TEXTURES_PER_STAGE];
     bool fragment_storage_buffer_bound[MAX_STORAGE_BUFFERS_PER_STAGE];
+
+    // Store this for SDL_gpu.c's debug layer
+    Uint32 max_viewport_width;
+    Uint32 max_viewport_height;
 } RenderPass;
 
 typedef struct CommandBufferCommonHeader
@@ -146,7 +150,7 @@ typedef struct BlitPipelineCacheEntry
 // Internal Helper Utilities
 
 #define SDL_GPU_TEXTUREFORMAT_MAX_ENUM_VALUE        (SDL_GPU_TEXTUREFORMAT_ASTC_12x12_FLOAT + 1)
-#define SDL_GPU_VERTEXELEMENTFORMAT_MAX_ENUM_VALUE  (SDL_GPU_VERTEXELEMENTFORMAT_HALF4 + 1)
+#define SDL_GPU_VERTEXELEMENTFORMAT_MAX_ENUM_VALUE  (SDL_GPU_VERTEXELEMENTFORMAT_R10G10B10A2_UNORM + 1)
 #define SDL_GPU_COMPAREOP_MAX_ENUM_VALUE            (SDL_GPU_COMPAREOP_ALWAYS + 1)
 #define SDL_GPU_STENCILOP_MAX_ENUM_VALUE            (SDL_GPU_STENCILOP_DECREMENT_AND_WRAP + 1)
 #define SDL_GPU_BLENDOP_MAX_ENUM_VALUE              (SDL_GPU_BLENDOP_MAX + 1)
@@ -1124,8 +1128,6 @@ struct SDL_GPUDevice
     bool default_enable_depth_clip;
     bool validate_feature_depth_clamp_disabled;
     bool validate_feature_anisotropy_disabled;
-    Uint32 max_viewport_width;
-    Uint32 max_viewport_height;
 };
 
 #define ASSIGN_DRIVER_FUNC(func, name) \
@@ -1233,6 +1235,7 @@ extern "C" {
 extern SDL_GPUBootstrap VulkanDriver;
 extern SDL_GPUBootstrap D3D12Driver;
 extern SDL_GPUBootstrap MetalDriver;
+extern SDL_GPUBootstrap WebGPUDriver;
 extern SDL_GPUBootstrap PrivateGPUDriver;
 
 #ifdef __cplusplus

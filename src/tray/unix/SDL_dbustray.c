@@ -46,12 +46,14 @@ typedef struct SDL_TrayDBus
     char *tooltip;
     SDL_Surface *surface;
 
-    SDL_TrayClickCallback l_cb;
-    SDL_TrayClickCallback r_cb;
-    SDL_TrayClickCallback m_cb;
+    SDL_TrayActivateCallback activate_cb;
+    SDL_TrayActivateCallback context_menu_cb;
+    SDL_TrayActivateCallback secondary_activate_cb;
     void *udata;
 
     bool block;
+
+    bool visible;
 } SDL_TrayDBus;
 
 typedef struct SDL_TrayMenuDBus
@@ -73,7 +75,7 @@ typedef struct SDL_TrayEntryDBus
 #define SNI_WATCHER_PATH      "/StatusNotifierWatcher"
 #define SNI_WATCHER_INTERFACE "org.kde.StatusNotifierWatcher"
 #define SNI_OBJECT_PATH       "/StatusNotifierItem"
-static const char *sni_introspect = "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\r\n<node>\r\n  <interface name=\"org.kde.StatusNotifierItem\">\r\n\r\n    <property name=\"Category\" type=\"s\" access=\"read\"/>\r\n    <property name=\"Id\" type=\"s\" access=\"read\"/>\r\n    <property name=\"Title\" type=\"s\" access=\"read\"/>\r\n    <property name=\"Status\" type=\"s\" access=\"read\"/>\r\n    <property name=\"WindowId\" type=\"i\" access=\"read\"/>\r\n\r\n    <!-- An additional path to add to the theme search path to find the icons specified above. -->\r\n    <property name=\"IconThemePath\" type=\"s\" access=\"read\"/>\r\n    <property name=\"Menu\" type=\"o\" access=\"read\"/>\r\n    <property name=\"ItemIsMenu\" type=\"b\" access=\"read\"/>\r\n\r\n\r\n    <!-- main icon -->\r\n    <!-- names are preferred over pixmaps -->\r\n    <property name=\"IconName\" type=\"s\" access=\"read\"/>\r\n\r\n    <!--struct containing width, height and image data-->\r\n    <property name=\"IconPixmap\" type=\"a(iiay)\" access=\"read\">\r\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\r\n    </property>\r\n\r\n    <property name=\"OverlayIconName\" type=\"s\" access=\"read\"/>\r\n\r\n    <property name=\"OverlayIconPixmap\" type=\"a(iiay)\" access=\"read\">\r\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\r\n    </property>\r\n\r\n\r\n    <!-- Requesting attention icon -->\r\n    <property name=\"AttentionIconName\" type=\"s\" access=\"read\"/>\r\n\r\n    <!--same definition as image-->\r\n    <property name=\"AttentionIconPixmap\" type=\"a(iiay)\" access=\"read\">\r\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\r\n    </property>\r\n\r\n    <property name=\"AttentionMovieName\" type=\"s\" access=\"read\"/>\r\n\r\n\r\n\r\n    <!-- tooltip data -->\r\n\r\n    <!--(iiay) is an image-->\r\n    <property name=\"ToolTip\" type=\"(sa(iiay)ss)\" access=\"read\">\r\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusToolTipStruct\"/>\r\n    </property>\r\n\r\n    <method name=\"ProvideXdgActivationToken\">\r\n        <arg name=\"token\" type=\"s\" direction=\"in\"/>\r\n    </method>\r\n\r\n    <!-- interaction: the systemtray wants the application to do something -->\r\n    <method name=\"ContextMenu\">\r\n        <!-- we\'re passing the coordinates of the icon, so the app knows where to put the popup window -->\r\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\r\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\r\n    </method>\r\n\r\n    <method name=\"Activate\">\r\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\r\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\r\n    </method>\r\n\r\n    <method name=\"SecondaryActivate\">\r\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\r\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\r\n    </method>\r\n\r\n    <method name=\"Scroll\">\r\n      <arg name=\"delta\" type=\"i\" direction=\"in\"/>\r\n      <arg name=\"orientation\" type=\"s\" direction=\"in\"/>\r\n    </method>\r\n\r\n    <!-- Signals: the client wants to change something in the status-->\r\n    <signal name=\"NewTitle\">\r\n    </signal>\r\n\r\n    <signal name=\"NewIcon\">\r\n    </signal>\r\n\r\n    <signal name=\"NewAttentionIcon\">\r\n    </signal>\r\n\r\n    <signal name=\"NewOverlayIcon\">\r\n    </signal>\r\n\r\n    <signal name=\"NewMenu\">\r\n    </signal>\r\n\r\n    <signal name=\"NewToolTip\">\r\n    </signal>\r\n\r\n    <signal name=\"NewStatus\">\r\n      <arg name=\"status\" type=\"s\"/>\r\n    </signal>\r\n\r\n  </interface>\r\n</node>";
+static const char *sni_introspect = "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<node>\n  <interface name=\"org.kde.StatusNotifierItem\">\n\n    <property name=\"Category\" type=\"s\" access=\"read\"/>\n    <property name=\"Id\" type=\"s\" access=\"read\"/>\n    <property name=\"Title\" type=\"s\" access=\"read\"/>\n    <property name=\"Status\" type=\"s\" access=\"read\"/>\n    <property name=\"WindowId\" type=\"i\" access=\"read\"/>\n\n    <!-- An additional path to add to the theme search path to find the icons specified above. -->\n    <property name=\"IconThemePath\" type=\"s\" access=\"read\"/>\n    <property name=\"Menu\" type=\"o\" access=\"read\"/>\n    <property name=\"ItemIsMenu\" type=\"b\" access=\"read\"/>\n\n\n    <!-- main icon -->\n    <!-- names are preferred over pixmaps -->\n    <property name=\"IconName\" type=\"s\" access=\"read\"/>\n\n    <!--struct containing width, height and image data-->\n    <property name=\"IconPixmap\" type=\"a(iiay)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\n    </property>\n\n    <property name=\"OverlayIconName\" type=\"s\" access=\"read\"/>\n\n    <property name=\"OverlayIconPixmap\" type=\"a(iiay)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\n    </property>\n\n\n    <!-- Requesting attention icon -->\n    <property name=\"AttentionIconName\" type=\"s\" access=\"read\"/>\n\n    <!--same definition as image-->\n    <property name=\"AttentionIconPixmap\" type=\"a(iiay)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusImageVector\"/>\n    </property>\n\n    <property name=\"AttentionMovieName\" type=\"s\" access=\"read\"/>\n\n    <!-- tooltip data -->\n\n    <!--(iiay) is an image-->\n    <property name=\"ToolTip\" type=\"(sa(iiay)ss)\" access=\"read\">\n      <annotation name=\"org.qtproject.QtDBus.QtTypeName\" value=\"KDbusToolTipStruct\"/>\n    </property>\n\n    <method name=\"ProvideXdgActivationToken\">\n        <arg name=\"token\" type=\"s\" direction=\"in\"/>\n    </method>\n\n    <!-- interaction: the systemtray wants the application to do something -->\n    <method name=\"ContextMenu\">\n        <!-- we\'re passing the coordinates of the icon, so the app knows where to put the popup window -->\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\n    </method>\n\n    <method name=\"Activate\">\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\n    </method>\n\n    <method name=\"SecondaryActivate\">\n        <arg name=\"x\" type=\"i\" direction=\"in\"/>\n        <arg name=\"y\" type=\"i\" direction=\"in\"/>\n    </method>\n\n    <method name=\"Scroll\">\n      <arg name=\"delta\" type=\"i\" direction=\"in\"/>\n      <arg name=\"orientation\" type=\"s\" direction=\"in\"/>\n    </method>\n\n    <!-- Signals: the client wants to change something in the status-->\n    <signal name=\"NewTitle\">\n    </signal>\n\n    <signal name=\"NewIcon\">\n    </signal>\n\n    <signal name=\"NewAttentionIcon\">\n    </signal>\n\n    <signal name=\"NewOverlayIcon\">\n    </signal>\n\n    <signal name=\"NewMenu\">\n    </signal>\n\n    <signal name=\"NewToolTip\">\n    </signal>\n\n    <signal name=\"NewStatus\">\n      <arg name=\"status\" type=\"s\"/>\n    </signal>\n\n  </interface>\n</node>";
 
 static DBusHandlerResult TrayHandleGetAllProps(SDL_Tray *tray, SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg)
 {
@@ -122,7 +124,11 @@ static DBusHandlerResult TrayHandleGetAllProps(SDL_Tray *tray, SDL_TrayDBus *tra
     driver->dbus->message_iter_close_container(&dict_iter, &entry_iter);
 
     key = "Status";
-    value = "Active";
+    if (tray_dbus->visible) {
+        value = "Active";
+    } else {
+        value = "Passive";
+    }
     driver->dbus->message_iter_open_container(&dict_iter, DBUS_TYPE_DICT_ENTRY, NULL, &entry_iter);
     driver->dbus->message_iter_append_basic(&entry_iter, DBUS_TYPE_STRING, &key);
     driver->dbus->message_iter_open_container(&entry_iter, DBUS_TYPE_VARIANT, "s", &variant_iter);
@@ -149,7 +155,7 @@ static DBusHandlerResult TrayHandleGetAllProps(SDL_Tray *tray, SDL_TrayDBus *tra
 
     key = "ItemIsMenu";
     menu_dbus = tray->menu ? (SDL_TrayMenuDBus *)tray->menu->internal : NULL;
-    if (menu_dbus && menu_dbus->menu_path) {
+    if (menu_dbus && menu_dbus->menu_path && !tray_dbus->activate_cb) {
         bool_value = TRUE;
     } else {
         bool_value = FALSE;
@@ -215,9 +221,9 @@ static DBusHandlerResult TrayHandleGetAllProps(SDL_Tray *tray, SDL_TrayDBus *tra
         driver->dbus->message_iter_close_container(&variant_iter, &struct_iter);
         driver->dbus->message_iter_close_container(&entry_iter, &variant_iter);
         driver->dbus->message_iter_close_container(&dict_iter, &entry_iter);
-        driver->dbus->message_iter_close_container(&iter, &dict_iter);
     }
 
+    driver->dbus->message_iter_close_container(&iter, &dict_iter);
     driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
     driver->dbus->message_unref(reply);
     return DBUS_HANDLER_RESULT_HANDLED;
@@ -259,7 +265,11 @@ static DBusHandlerResult TrayHandleGetProp(SDL_Tray *tray, SDL_TrayDBus *tray_db
         driver->dbus->message_iter_append_basic(&variant_iter, DBUS_TYPE_STRING, &empty);
         driver->dbus->message_iter_close_container(&iter, &variant_iter);
     } else if (!SDL_strcmp(property, "Status")) {
-        value = "Active";
+        if (tray_dbus->visible) {
+            value = "Active";
+        } else {
+            value = "Passive";
+        }
         driver->dbus->message_iter_open_container(&iter, DBUS_TYPE_VARIANT, "s", &variant_iter);
         driver->dbus->message_iter_append_basic(&variant_iter, DBUS_TYPE_STRING, &value);
         driver->dbus->message_iter_close_container(&iter, &variant_iter);
@@ -268,7 +278,7 @@ static DBusHandlerResult TrayHandleGetProp(SDL_Tray *tray, SDL_TrayDBus *tray_db
         driver->dbus->message_iter_append_basic(&variant_iter, DBUS_TYPE_STRING, &empty);
         driver->dbus->message_iter_close_container(&iter, &variant_iter);
     } else if (!SDL_strcmp(property, "ItemIsMenu")) {
-        if (menu_dbus && menu_dbus->menu_path) {
+        if (menu_dbus && menu_dbus->menu_path && !tray_dbus->activate_cb) {
             bool_value = TRUE;
         } else {
             bool_value = FALSE;
@@ -332,6 +342,51 @@ static DBusHandlerResult TrayHandleGetProp(SDL_Tray *tray, SDL_TrayDBus *tray_db
     return DBUS_HANDLER_RESULT_HANDLED;
 }
 
+static const SDL_FPoint *TrayGetClickPosition(SDL_TrayDriverDBus *driver, DBusMessage *msg, SDL_FPoint *position)
+{
+    DBusError err;
+    dbus_int32_t x = 0, y = 0;
+    const char *video_driver;
+
+    driver->dbus->error_init(&err);
+    if (!driver->dbus->message_get_args(msg, &err, DBUS_TYPE_INT32, &x, DBUS_TYPE_INT32, &y, DBUS_TYPE_INVALID)) {
+        driver->dbus->error_free(&err);
+        return NULL;
+    }
+
+    // The coordinates are only meaningful as X11 root window coordinates,
+    // and hosts send 0,0 when they don't have a position.
+    video_driver = SDL_GetCurrentVideoDriver();
+    if (!video_driver || SDL_strcmp(video_driver, "x11") != 0 || (x == 0 && y == 0)) {
+        return NULL;
+    }
+
+    position->x = (float)x;
+    position->y = (float)y;
+    return position;
+}
+
+static DBusHandlerResult TrayHandleActivate(SDL_Tray *tray, SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg, SDL_TrayActivateCallback callback)
+{
+    SDL_FPoint position;
+    const SDL_FPoint *click_position;
+    void *userdata;
+    DBusMessage *reply;
+
+    click_position = TrayGetClickPosition(driver, msg, &position);
+    userdata = tray_dbus->udata;
+
+    reply = driver->dbus->message_new_method_return(msg);
+    driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
+    driver->dbus->message_unref(reply);
+
+    // The callback may destroy the tray, so don't touch it after this
+    if (callback) {
+        callback(userdata, tray, click_position);
+    }
+    return DBUS_HANDLER_RESULT_HANDLED;
+}
+
 static DBusHandlerResult TrayMessageHandler(DBusConnection *connection, DBusMessage *msg, void *user_data)
 {
     SDL_Tray *tray;
@@ -354,32 +409,11 @@ static DBusHandlerResult TrayMessageHandler(DBusConnection *connection, DBusMess
         driver->dbus->message_unref(reply);
         return DBUS_HANDLER_RESULT_HANDLED;
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "ContextMenu")) {
-        if (tray_dbus->r_cb) {
-            tray_dbus->r_cb(tray_dbus->udata, tray);
-        }
-
-        reply = driver->dbus->message_new_method_return(msg);
-        driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
-        driver->dbus->message_unref(reply);
-        return DBUS_HANDLER_RESULT_HANDLED;
+        return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->context_menu_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "Activate")) {
-        if (tray_dbus->l_cb) {
-            tray_dbus->l_cb(tray_dbus->udata, tray);
-        }
-
-        reply = driver->dbus->message_new_method_return(msg);
-        driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
-        driver->dbus->message_unref(reply);
-        return DBUS_HANDLER_RESULT_HANDLED;
+        return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->activate_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "SecondaryActivate")) {
-        if (tray_dbus->m_cb) {
-            tray_dbus->m_cb(tray_dbus->udata, tray);
-        }
-
-        reply = driver->dbus->message_new_method_return(msg);
-        driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
-        driver->dbus->message_unref(reply);
-        return DBUS_HANDLER_RESULT_HANDLED;
+        return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->secondary_activate_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "Scroll")) {
         DBusError err;
         char *orientation;
@@ -422,6 +456,7 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
     SDL_free(tray_dbus)
 #define CLEANUP2()                                              \
     dbus_driver->dbus->connection_close(tray_dbus->connection); \
+    SDL_free(tray_dbus->service_name);                          \
     CLEANUP()
 
     /* Get properties */
@@ -503,6 +538,12 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
         return NULL;
     }
 
+    /* Icon activation callbacks */
+    tray_dbus->activate_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER, NULL);
+    tray_dbus->context_menu_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER, NULL);
+    tray_dbus->secondary_activate_cb = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER, NULL);
+    tray_dbus->udata = SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_USERDATA_POINTER, NULL);
+
     /* Register */
     register_name = tray_dbus->service_name;
     if (!SDL_DBus_CallVoidMethodOnConnection(tray_dbus->connection, SNI_WATCHER_SERVICE, SNI_WATCHER_PATH, SNI_WATCHER_INTERFACE, "RegisterStatusNotifierItem", DBUS_TYPE_STRING, &register_name, DBUS_TYPE_INVALID)) {
@@ -511,11 +552,7 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
         return NULL;
     }
 
-    /* Icon mouse event callbacks */
-    tray_dbus->l_cb = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER, NULL);
-    tray_dbus->r_cb = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER, NULL);
-    tray_dbus->m_cb = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER, NULL);
-    tray_dbus->udata = SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_USERDATA_POINTER, NULL);
+    tray_dbus->visible = true;
 
     return tray;
 }
@@ -553,7 +590,12 @@ void DestroyMenu(SDL_TrayMenu *menu)
                 DestroyMenu(entry_dbus->sub_menu);
                 entry_dbus->sub_menu = NULL;
             }
+            if (entry_dbus->item->utf8) {
+                SDL_free((void*)entry_dbus->item->utf8);
+                entry_dbus->item->utf8 = NULL;
+            }
             SDL_free(item);
+            SDL_free(entry_dbus);
             SDL_free(entry);
 
             cursor = cursor->next;
@@ -592,6 +634,8 @@ void DestroyTray(SDL_Tray *tray)
     }
 
     /* Free the tray */
+    SDL_free(tray_dbus->service_name);
+    SDL_free(tray_dbus);
     SDL_free(tray);
 }
 
@@ -733,14 +777,6 @@ SDL_TrayMenu *GetTraySubmenu(SDL_TrayEntry *entry)
     return entry_dbus->sub_menu;
 }
 
-bool TrayRightClickHandler(SDL_ListNode *menu, void *udata)
-{
-    SDL_Tray *tray = (SDL_Tray *)udata;
-    SDL_TrayDBus *tray_dbus = (SDL_TrayDBus *)tray->internal;
-
-    return tray_dbus->r_cb(tray_dbus->udata, tray);
-}
-
 void TraySendNewMenu(SDL_Tray *tray, const char *new_path)
 {
     SDL_TrayDriverDBus *driver;
@@ -839,7 +875,13 @@ SDL_TrayEntry *InsertTrayEntryAt(SDL_TrayMenu *menu, int pos, const char *label,
     entry->parent = menu;
     entry->internal = entry_dbus;
     entry_dbus->item = SDL_DBus_CreateMenuItem();
-    entry_dbus->item->utf8 = label;
+    
+    if (label) {
+        entry_dbus->item->utf8 = SDL_strdup(label);
+    } else {
+        entry_dbus->item->utf8 = NULL;
+    }
+    
     if (!label) {
         entry_dbus->item->type = SDL_MENU_ITEM_TYPE_SEPERATOR;
     } else if (flags & SDL_TRAYENTRY_CHECKBOX) {
@@ -884,10 +926,6 @@ SDL_TrayEntry *InsertTrayEntryAt(SDL_TrayMenu *menu, int pos, const char *label,
         if (menu_dbus->menu_path) {
             TraySendNewMenu(tray, NULL);
         }
-    }
-
-    if (menu->parent_tray && !menu->parent_entry && tray_dbus->r_cb) {
-        SDL_DBus_RegisterMenuOpenCallback(menu_dbus->menu, TrayRightClickHandler, tray);
     }
 
     return entry;
@@ -958,6 +996,10 @@ void RemoveTrayEntry(SDL_TrayEntry *entry)
     driver->dbus->connection_flush(tray_dbus->connection);
     DestroyMenu(entry_dbus->sub_menu);
     SDL_ListRemove(&menu_dbus->menu, entry_dbus->item);
+    if (entry_dbus->item->utf8) {
+        SDL_free((void*)entry_dbus->item->utf8);
+        entry_dbus->item->utf8 = NULL;
+    }
     SDL_free(entry_dbus->item);
     SDL_free(entry_dbus);
     SDL_free(entry);
@@ -1013,7 +1055,15 @@ void SetTrayEntryLabel(SDL_TrayEntry *entry, const char *label)
     entry_dbus = (SDL_TrayEntryDBus *)entry->internal;
     main_menu_dbus = (SDL_TrayMenuDBus *)tray->menu->internal;
 
-    entry_dbus->item->utf8 = label;
+    if (entry_dbus->item->utf8) {
+        SDL_free((void*)entry_dbus->item->utf8);
+    }
+
+    if (label) {
+        entry_dbus->item->utf8 = (const char*)SDL_strdup(label);
+    } else {
+        entry_dbus->item->utf8 = NULL;
+    }
 
     SDL_DBus_UpdateMenu(driver->dbus, tray_dbus->connection, main_menu_dbus->menu, main_menu_dbus->menu_path, TrayNewMenuOnMenuUpdateCallback, tray, SDL_DBUS_UPDATE_MENU_FLAGS_NONE);
 }
@@ -1101,6 +1151,43 @@ void ClickTrayEntry(SDL_TrayEntry *entry)
     }
     entry_cb = dbus_entry->item->udata2;
     entry_cb(dbus_entry->item->cb_data, dbus_entry->item->udata);
+}
+
+bool SetTrayVisible(SDL_Tray *tray, bool visible)
+{
+    SDL_TrayDBus *tray_dbus;
+    SDL_TrayDriverDBus *driver;
+    DBusMessage *signal;
+    const char *value;
+
+    driver = (SDL_TrayDriverDBus *)tray->driver->internal;
+    tray_dbus = (SDL_TrayDBus *)tray->internal;
+
+    if (visible == tray_dbus->visible) {
+        return true;
+    }
+    tray_dbus->visible = visible;
+
+    if (visible) {
+        value = "Active";
+    } else {
+        value = "Passive";
+    }
+
+    signal = driver->dbus->message_new_signal(SNI_OBJECT_PATH, SNI_INTERFACE, "NewStatus");
+    if (!signal) {
+        return SDL_OutOfMemory();
+    }
+    driver->dbus->message_append_args(signal, DBUS_TYPE_STRING, &value, DBUS_TYPE_INVALID);
+    driver->dbus->connection_send(tray_dbus->connection, signal, NULL);
+    driver->dbus->connection_flush(tray_dbus->connection);
+    driver->dbus->message_unref(signal);
+    return true;
+}
+
+bool GetTrayVisible(SDL_Tray *tray)
+{
+    return ((SDL_TrayDBus *)tray->internal)->visible;
 }
 
 SDL_TrayDriver *SDL_Tray_CreateDBusDriver(void)
@@ -1194,6 +1281,8 @@ SDL_TrayDriver *SDL_Tray_CreateDBusDriver(void)
     driver->SetTrayEntryEnabled = SetTrayEntryEnabled;
     driver->GetTrayEntryEnabled = GetTrayEntryEnabled;
     driver->ClickTrayEntry = ClickTrayEntry;
+    driver->SetTrayVisible = SetTrayVisible;
+    driver->GetTrayVisible = GetTrayVisible;
     driver->DestroyDriver = DestroyDriver;
 
     return driver;

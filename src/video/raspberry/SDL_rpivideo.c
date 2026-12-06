@@ -194,6 +194,9 @@ bool RPI_VideoInit(SDL_VideoDevice *_this)
 
     AddDispManXDisplay(DISPMANX_ID_MAIN_LCD);    // your default display
     AddDispManXDisplay(DISPMANX_ID_FORCE_OTHER); // an "other" display...maybe DSI-connected screen while HDMI is your main
+    if (_this->num_displays == 0) {
+        return SDL_SetError("No displays available");
+    }
 
 #ifdef SDL_INPUT_LINUXEV
     if (!SDL_EVDEV_Init()) {
@@ -244,15 +247,16 @@ bool RPI_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
     if (!wdata) {
         return false;
     }
+
+    // Setup driver data for this window, so RPI_DestroyWindow() cleans up if creation fails
+    window->internal = wdata;
+
     display = SDL_GetVideoDisplayForWindow(window);
     displaydata = display->internal;
 
     // Windows have one size for now
     window->w = display->desktop_mode.w;
     window->h = display->desktop_mode.h;
-
-    // OpenGL ES is the law here, buddy
-    window->flags |= SDL_WINDOW_OPENGL;
 
     // Create a dispman element and associate a window to it
     dst_rect.x = 0;
@@ -285,11 +289,6 @@ bool RPI_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
     wdata->dispman_window.height = window->h;
     vc_dispmanx_update_submit_sync(dispman_update);
 
-    if (!_this->egl_data) {
-        if (!SDL_GL_LoadLibrary(NULL)) {
-            return false;
-        }
-    }
     wdata->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType)&wdata->dispman_window);
 
     if (wdata->egl_surface == EGL_NO_SURFACE) {
@@ -304,9 +303,6 @@ bool RPI_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
         wdata->double_buffer = true;
         vc_dispmanx_vsync_callback(displaydata->dispman_display, RPI_vsync_callback, (void *)wdata);
     }
-
-    // Setup driver data for this window
-    window->internal = wdata;
 
     // One window, it always has focus
     SDL_SetMouseFocus(window);
@@ -339,6 +335,13 @@ void RPI_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
             SDL_EGL_DestroySurface(_this, data->egl_surface);
         }
 #endif
+
+        if (data->dispman_window.element != DISPMANX_NO_HANDLE) {
+            DISPMANX_UPDATE_HANDLE_T dispman_update = vc_dispmanx_update_start(0);
+            vc_dispmanx_element_remove(dispman_update, data->dispman_window.element);
+            vc_dispmanx_update_submit_sync(dispman_update);
+        }
+
         SDL_free(data);
         window->internal = NULL;
     }

@@ -243,8 +243,7 @@ static bool Cocoa_Vulkan_CreateSurfaceViaMetalView(SDL_VideoDevice *_this,
         createInfo.sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT;
         createInfo.pNext = NULL;
         createInfo.flags = 0;
-        createInfo.pLayer = (__bridge const CAMetalLayer *)
-            Cocoa_Metal_GetLayer(_this, metalview);
+        createInfo.pLayer = (__bridge CAMetalLayer *) Cocoa_Metal_GetLayer(_this, metalview);
         rc = vkCreateMetalSurfaceEXT(instance, &createInfo, allocator, surface);
         if (rc != VK_SUCCESS) {
             Cocoa_Metal_DestroyView(_this, metalview);

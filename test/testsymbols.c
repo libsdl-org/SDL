@@ -17,6 +17,7 @@
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_vulkan.h>
+#include <SDL3/SDL_wgpu.h>
 
 #if !defined(SDL_PLATFORM_ANDROID)
 extern SDL_DECLSPEC void SDLCALL SDL_GetAndroidActivity(void);
@@ -28,6 +29,7 @@ extern SDL_DECLSPEC void SDLCALL SDL_GetAndroidJNIEnv(void);
 extern SDL_DECLSPEC void SDLCALL SDL_GetAndroidSDKVersion(void);
 extern SDL_DECLSPEC void SDLCALL SDL_IsChromebook(void);
 extern SDL_DECLSPEC void SDLCALL SDL_IsDeXMode(void);
+extern SDL_DECLSPEC void SDLCALL SDL_IsGooglePlayOnPC(void);
 extern SDL_DECLSPEC void SDLCALL SDL_RequestAndroidPermission(void);
 extern SDL_DECLSPEC void SDLCALL SDL_SendAndroidBackButton(void);
 extern SDL_DECLSPEC void SDLCALL SDL_SendAndroidMessage(void);

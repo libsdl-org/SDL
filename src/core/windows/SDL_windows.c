@@ -163,8 +163,8 @@ bool WIN_SetErrorFromHRESULT(const char *prefix, HRESULT hr)
     TCHAR buffer[1024];
     char *message;
     TCHAR *p = buffer;
-    DWORD c = FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM, NULL, hr, 0,
-                            buffer, SDL_arraysize(buffer), NULL);
+    DWORD c = FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                            NULL, hr, 0, buffer, SDL_arraysize(buffer), NULL);
     buffer[c] = 0;
     // kill CR/LF that FormatMessage() sticks at the end
     while (*p) {
@@ -803,5 +803,40 @@ bool WIN_HasBrokenEZFRD64DLL(void)
     }
     return has_broken_EZFRD64_DLL;
 }
+
+#if defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES)
+
+bool WIN_SystemGuideButtonAvailable(void)
+{
+    // The system reserves the Xbox Nexus button
+    return false;
+}
+
+#else
+
+bool WIN_SystemGuideButtonAvailable(void)
+{
+    bool available;
+    HKEY hKey;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\GameBar", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        DWORD type;
+        DWORD value = 0;
+        DWORD size = sizeof(value);
+        if (RegQueryValueExW(hKey, L"UseNexusForGameBarEnabled", NULL, &type, (LPBYTE)&value, &size) == ERROR_SUCCESS &&
+            type == REG_DWORD && value == 0) {
+            available = true;
+        } else {
+            // UseNexusForGameBarEnabled defaults to true
+            available = false;
+        }
+        RegCloseKey(hKey);
+    } else {
+        // The Xbox Game Bar isn't installed
+        available = true;
+    }
+    return available;
+}
+
+#endif // SDL_PLATFORM_XBOXONE || SDL_PLATFORM_XBOXSERIES
 
 #endif // defined(SDL_PLATFORM_WINDOWS)

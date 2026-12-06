@@ -635,6 +635,7 @@ static bool Cocoa_WarpMouse(SDL_Window *window, float x, float y)
 static bool Cocoa_SetRelativeMouseMode(bool enabled)
 {
     CGError result;
+    SDL_Mouse *mouse = SDL_GetMouse();
 
     // Update GCMouse relative mode state if available
     if (Cocoa_HasGCMouse()) {
@@ -660,6 +661,12 @@ static bool Cocoa_SetRelativeMouseMode(bool enabled)
                 (float)(window->x + (window->w / 2)),
                 (float)(window->y + (window->h / 2)));
             Cocoa_HandleMouseWarp(point.x, point.y);
+
+            SDL_MouseData *mousedriverdata = (SDL_MouseData *)mouse->internal;
+            if (mousedriverdata) {
+                mousedriverdata->justEnabledRelative = true;
+            }
+
             CGWarpMouseCursorPosition(point);
         }
         DLog("Turning on.");
@@ -675,7 +682,7 @@ static bool Cocoa_SetRelativeMouseMode(bool enabled)
     /* The hide/unhide calls are redundant most of the time, but they fix
      * https://bugzilla.libsdl.org/show_bug.cgi?id=2550
      */
-    if (enabled) {
+    if (enabled && mouse->relative_mode_hide_cursor) {
         [NSCursor hide];
     } else {
         [NSCursor unhide];
@@ -863,6 +870,11 @@ void Cocoa_HandleMouseEvent(SDL_VideoDevice *_this, NSEvent *event)
 
     seenWarp = data->seenWarp;
     data->seenWarp = NO;
+
+    if (data->justEnabledRelative) {
+        data->justEnabledRelative = false;
+        return;  // dump the first event back.
+    }
 
     location = [NSEvent mouseLocation];
     lastMoveX = data->lastMoveX;
