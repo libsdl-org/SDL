@@ -134,7 +134,9 @@ typedef void (SDLCALL *SDL_TrayActivateCallback)(void *userdata, SDL_Tray *tray,
  * feel like it clutters their interface.
  *
  * You should set the SDL_PROP_APP_METADATA_IDENTIFIER_STRING property to
- * ensure correct behaviour on some platforms like Linux.
+ * ensure correct behaviour on some platforms like Linux. Some desktop
+ * environments also show SDL_PROP_APP_METADATA_NAME_STRING as the name of the
+ * tray icon.
  *
  * If you add alternate images to the icon with
  * SDL_AddSurfaceAlternateImage(), SDL will use the size closest to the one
@@ -165,7 +167,9 @@ extern SDL_DECLSPEC SDL_Tray * SDLCALL SDL_CreateTray(SDL_Surface *icon, const c
  * feel like it clutters their interface.
  *
  * You should set the SDL_PROP_APP_METADATA_IDENTIFIER_STRING property to
- * ensure correct behaviour on some platforms like Linux.
+ * ensure correct behaviour on some platforms like Linux. Some desktop
+ * environments also show SDL_PROP_APP_METADATA_NAME_STRING as the name of the
+ * tray icon.
  *
  * These are the supported properties:
  *
