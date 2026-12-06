@@ -219,7 +219,7 @@ fn main(@location(0) tex: vec2<f32>) -> @location(0) vec4<f32> {\n\
 // Also, note that while Firefox's documentation *claims* that a lot of features are unsupported,
 // I've been able to use a lot of them just fine (on Linux nonetheless), so I'm not sure what's up with that.
 
-const WGPUFeatureName WEBGPU_INTERNAL_RequiredFeatures[6] = {
+const WGPUFeatureName WEBGPU_INTERNAL_RequiredFeatures[] = {
     // These three all have 99.98% coverage on WebGPU devices.
     WGPUFeatureName_Depth32FloatStencil8,
     WGPUFeatureName_RG11B10UfloatRenderable,
@@ -228,15 +228,15 @@ const WGPUFeatureName WEBGPU_INTERNAL_RequiredFeatures[6] = {
     WGPUFeatureName_CoreFeaturesAndLimits,
     // This one has 98%, and only because of Samsung's weird browser.
     WGPUFeatureName_DepthClipControl,
-    // This one has 90%.
-    WGPUFeatureName_Float32Filterable,
 };
 
 // These are features which we don't *need*, but they'd be really nice to have.
-const WGPUFeatureName WEBGPU_INTERNAL_OptionalFeatures[8] = {
+const WGPUFeatureName WEBGPU_INTERNAL_OptionalFeatures[] = {
     // This one has 95% (allegedly).
     WGPUFeatureName_BGRA8UnormStorage,
 
+    // This one has 90%.
+    WGPUFeatureName_Float32Filterable,
     // This one has 85%.
     WGPUFeatureName_Float32Blendable,
 
@@ -607,7 +607,7 @@ static const char *WEBGPU_FeatureNameToString(WGPUFeatureName name)
     }
 }
 
-static WGPUTextureSampleType WebGPUTextureFormatToSampleType(WGPUTextureFormat format)
+static WGPUTextureSampleType WebGPUTextureFormatToSampleType(WGPUTextureFormat format, bool supportsFloat32Unfilterable)
 {
     switch (format) {
     case WGPUTextureFormat_R8Uint:
@@ -639,6 +639,8 @@ static WGPUTextureSampleType WebGPUTextureFormatToSampleType(WGPUTextureFormat f
     case WGPUTextureFormat_Depth32Float:
         // Note that since we moved Float32Filterable to the needed features array, we'll always assume that float32 is filterable.
         return WGPUTextureSampleType_UnfilterableFloat;
+    case WGPUTextureFormat_RGBA32Float:
+        return supportsFloat32Unfilterable ? WGPUTextureSampleType_Float : WGPUTextureSampleType_UnfilterableFloat;
     default:
         return WGPUTextureSampleType_Float;
     }
@@ -2006,7 +2008,7 @@ static void WEBGPU_INTERNAL_GenerateBindGroupLayoutsForCurrentGraphicsBinds(WebG
                 .texture = {
                     .multisampled = textureViewVert->parent->sampleCount != SDL_GPU_SAMPLECOUNT_1,
                     .nextInChain = NULL,
-                    .sampleType = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureViewVert->parent->format]),
+                    .sampleType = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureViewVert->parent->format], WEBGPU_INTERNAL_IsFeatureEnabled(cmdBuf->renderer, WGPUFeatureName_Float32Filterable)),
                     .viewDimension = SDLToWebGPU_TextureTypeToViewDimension[textureViewVert->parent->type],
                 },
                 .visibility = WGPUShaderStage_Vertex,
@@ -2041,7 +2043,7 @@ static void WEBGPU_INTERNAL_GenerateBindGroupLayoutsForCurrentGraphicsBinds(WebG
                 .texture = {
                     .multisampled = textureViewFrag->parent->sampleCount != SDL_GPU_SAMPLECOUNT_1,
                     .nextInChain = NULL,
-                    .sampleType = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureViewFrag->parent->format]),
+                    .sampleType = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureViewFrag->parent->format], WEBGPU_INTERNAL_IsFeatureEnabled(cmdBuf->renderer, WGPUFeatureName_Float32Filterable)),
                     .viewDimension = SDLToWebGPU_TextureTypeToViewDimension[textureViewFrag->parent->type],
                 },
                 .visibility = WGPUShaderStage_Fragment,
@@ -2211,7 +2213,7 @@ static void WEBGPU_INTERNAL_GenerateBindGroupLayoutsForCurrentComputeBinds(WebGP
                 .texture = {
                     .multisampled = textureView->parent->sampleCount != SDL_GPU_SAMPLECOUNT_1,
                     .nextInChain = NULL,
-                    .sampleType = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureView->parent->format]),
+                    .sampleType = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureView->parent->format], WEBGPU_INTERNAL_IsFeatureEnabled(cmdBuf->renderer, WGPUFeatureName_Float32Filterable)),
                     .viewDimension = SDLToWebGPU_TextureTypeToViewDimension[textureView->parent->type],
                 },
                 .visibility = WGPUShaderStage_Compute,
@@ -2674,10 +2676,7 @@ static WebGPUBindGroup *WEBGPU_INTERNAL_CreateBindGroup(WebGPUCommandBuffer *cmd
             entries[offset].binding = offset;
             offset++;
 
-            entries[offset].sampler = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureBind->parent->format]) ==
-                                              WGPUTextureSampleType_Float
-                                          ? samplerBind->sampler
-                                          : samplerBind->fallbackSampler;
+            entries[offset].sampler = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureBind->parent->format], WEBGPU_INTERNAL_IsFeatureEnabled(cmdBuf->renderer, WGPUFeatureName_Float32Filterable)) == WGPUTextureSampleType_Float ? samplerBind->sampler : samplerBind->fallbackSampler;
             entries[offset].binding = offset;
             offset++;
         }
@@ -2732,10 +2731,7 @@ static WebGPUBindGroup *WEBGPU_INTERNAL_CreateBindGroup(WebGPUCommandBuffer *cmd
             entries[offset].binding = offset;
             offset++;
 
-            entries[offset].sampler = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureBind->parent->format]) ==
-                                              WGPUTextureSampleType_Float
-                                          ? samplerBind->sampler
-                                          : samplerBind->fallbackSampler;
+            entries[offset].sampler = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureBind->parent->format], WEBGPU_INTERNAL_IsFeatureEnabled(cmdBuf->renderer, WGPUFeatureName_Float32Filterable)) == WGPUTextureSampleType_Float ? samplerBind->sampler : samplerBind->fallbackSampler;
             entries[offset].binding = offset;
             offset++;
         }
@@ -2791,10 +2787,7 @@ static WebGPUBindGroup *WEBGPU_INTERNAL_CreateBindGroup(WebGPUCommandBuffer *cmd
             entries[offset].binding = offset;
             offset++;
 
-            entries[offset].sampler = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureBind->parent->format]) ==
-                                              WGPUTextureSampleType_Float
-                                          ? samplerBind->sampler
-                                          : samplerBind->fallbackSampler;
+            entries[offset].sampler = WebGPUTextureFormatToSampleType(SDLToWebGPU_TextureFormat[textureBind->parent->format], WEBGPU_INTERNAL_IsFeatureEnabled(cmdBuf->renderer, WGPUFeatureName_Float32Filterable)) == WGPUTextureSampleType_Float ? samplerBind->sampler : samplerBind->fallbackSampler;
             entries[offset].binding = offset;
             offset++;
         }
@@ -5814,19 +5807,6 @@ static bool WEBGPU_SupportsTextureFormat(SDL_GPURenderer *driverData, SDL_GPUTex
     case SDL_GPU_TEXTUREFORMAT_R32_INT:
         return !hasDepthUsage;
     case SDL_GPU_TEXTUREFORMAT_R32G32B32A32_FLOAT:
-        if (!WEBGPU_INTERNAL_IsFeatureEnabled(renderer, WGPUFeatureName_Float32Filterable)) {
-            if (!WEBGPU_INTERNAL_IsFeatureEnabled(renderer, WGPUFeatureName_Float32Blendable)) {
-                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "While Float32 textures are supported, "
-                                                  "they're not filterable nor blendable as neither feature is supported on this device.");
-            } else {
-                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "While Float32 textures are supported, "
-                                                  "they're not filterable as the required WebGPU feature is not supported on this device.");
-            }
-        } else if (!WEBGPU_INTERNAL_IsFeatureEnabled(renderer, WGPUFeatureName_Float32Blendable)) {
-            SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "While Float32 textures are supported, "
-                                              "they're not blendable as the required WebGPU feature is not supported on this device.");
-        }
-
         return !hasDepthUsage && !hasReadWriteStorageUsage;
     case SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT:
         if (hasColorTargetUsage) {
