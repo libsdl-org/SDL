@@ -361,6 +361,7 @@ static bool Cocoa_WarpMouse(SDL_Window *window, float x, float y)
 static bool Cocoa_SetRelativeMouseMode(bool enabled)
 {
     CGError result;
+    SDL_Mouse *mouse = SDL_GetMouse();
 
     if (enabled) {
         SDL_Window *window = SDL_GetKeyboardFocus();
