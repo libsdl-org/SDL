@@ -4645,6 +4645,9 @@ extern SDL_DECLSPEC bool SDLCALL SDL_WindowSupportsGPUPresentMode(
  * parameters, you must call SDL_SetGPUSwapchainParameters after claiming the
  * window.
  *
+ * With the direct3d12 backend, the following property is set on the window:
+ * - `SDL_PROP_GPU_WINDOW_D3D12_SWAPCHAIN_POINTER`: the associated IDXGISwapChain3
+ *
  * \param device a GPU context.
  * \param window an SDL_Window.
  * \returns true on success, or false on failure; call SDL_GetError() for more
@@ -4663,6 +4666,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_WindowSupportsGPUPresentMode(
 extern SDL_DECLSPEC bool SDLCALL SDL_ClaimWindowForGPUDevice(
     SDL_GPUDevice *device,
     SDL_Window *window);
+
+#define SDL_PROP_GPU_WINDOW_D3D12_SWAPCHAIN_POINTER   "SDL.gpu.window.d3d12.swap_chain"
 
 /**
  * Unclaims a window, destroying its swapchain structure.

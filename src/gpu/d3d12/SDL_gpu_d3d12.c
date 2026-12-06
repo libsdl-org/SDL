@@ -6940,6 +6940,8 @@ static void D3D12_INTERNAL_DestroySwapchain(
         SDL_free(windowData->textureContainers[i].textures);
     }
 
+    SDL_ClearProperty(SDL_GetWindowProperties(windowData->window), SDL_PROP_GPU_WINDOW_D3D12_SWAPCHAIN_POINTER);
+
     IDXGISwapChain_Release(windowData->swapchain);
     windowData->swapchain = NULL;
 }
@@ -7110,6 +7112,8 @@ static bool D3D12_INTERNAL_CreateSwapchain(
             return false;
         }
     }
+
+    SDL_SetPointerProperty(SDL_GetWindowProperties(windowData->window), SDL_PROP_GPU_WINDOW_D3D12_SWAPCHAIN_POINTER, swapchain3);
 
     return true;
 }
