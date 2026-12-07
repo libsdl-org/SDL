@@ -1918,6 +1918,23 @@ extern "C" {
 #define SDL_HINT_JOYSTICK_HIDAPI_PS4 "SDL_JOYSTICK_HIDAPI_PS4"
 
 /**
+ * Enable an alternate Bluetooth output format for certain DualShock 4 clones.
+ *
+ * This only affects Windows HIDAPI devices reporting `054C:09CC` over
+ * Bluetooth. Enable it only for a controller that ignores the standard
+ * light bar and rumble reports; genuine controllers also use this ID.
+ *
+ * - "0": Use the standard output format. (default)
+ * - "1": Send combined light bar and rumble reports and refresh active rumble
+ *   every 100 ms.
+ *
+ * This hint should be set before initializing joysticks and gamepads.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ */
+#define SDL_HINT_JOYSTICK_HIDAPI_PS4_BT_COPYCAT "SDL_JOYSTICK_HIDAPI_PS4_BT_COPYCAT"
+
+/**
  * A variable controlling the update rate of the PS4 controller over Bluetooth
  * when using the HIDAPI driver.
  *

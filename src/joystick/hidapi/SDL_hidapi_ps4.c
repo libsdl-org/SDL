@@ -150,6 +150,8 @@ typedef struct
     bool is_dongle;
     bool is_nacon_dongle;
     bool official_controller;
+    bool bt_copycat_output;
+    Uint64 next_copycat_rumble;
     bool sensors_supported;
     bool lightbar_supported;
     bool vibration_supported;
@@ -349,6 +351,13 @@ static bool HIDAPI_DriverPS4_InitDevice(SDL_HIDAPI_Device *device)
 
     if (device->vendor_id == USB_VENDOR_SONY) {
         ctx->official_controller = true;
+#ifdef SDL_PLATFORM_WINDOWS
+        // A clone can advertise the same VID/PID as a genuine controller.
+        // Do not change the output format unless the user opts in.
+        ctx->bt_copycat_output = device->is_bluetooth &&
+                                 device->product_id == USB_PRODUCT_SONY_DS4_SLIM &&
+                                 SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_PS4_BT_COPYCAT, false);
+#endif
         ctx->sensors_supported = true;
         ctx->lightbar_supported = true;
         ctx->vibration_supported = true;
@@ -959,12 +968,14 @@ static bool HIDAPI_DriverPS4_InternalSendJoystickEffect(SDL_DriverPS4_Context *c
         data[0] = k_EPS4ReportIdBluetoothEffects;
         data[1] = 0xC0 | ctx->report_interval; // Magic value HID + CRC, also sets update interval
 
-        // Some third-party PS4 gamepads expect to receive both rumble and LED together,
-        // so we will only send them separately to official Sony gamepads. Unfortunately,
-        // this means that we'll fight with other apps that might be controlling one or
-        // the other separately for third-party PS4 gamepads. We can add a whitelist for
-        // compatible third-party gamepads later if we want.
-        data[3] = (Uint8)(ctx->official_controller ? mask : (k_EPS4EffectRumble | k_EPS4EffectLED));
+        // This clone expects both effects and the high bits set. Genuine
+        // controllers use separate validity bits for LED and rumble updates.
+        if (ctx->bt_copycat_output) {
+            data[3] = 0xF3;
+            ctx->next_copycat_rumble = SDL_GetTicks() + 100;
+        } else {
+            data[3] = (Uint8)mask;
+        }
 
         report_size = 78;
         offset = 6;
@@ -1365,6 +1376,12 @@ static bool HIDAPI_DriverPS4_UpdateDevice(SDL_HIDAPI_Device *device)
                 HIDAPI_JoystickConnected(device, NULL);
             }
         }
+    }
+
+    // SDL's normal resend timeout is longer than the timeout on this clone.
+    if (joystick && size >= 0 && ctx->bt_copycat_output &&
+        (ctx->rumble_left || ctx->rumble_right) && now >= ctx->next_copycat_rumble) {
+        HIDAPI_DriverPS4_UpdateEffects(ctx, k_EPS4EffectRumble, false);
     }
 
     if (ctx->is_dongle || ctx->is_nacon_dongle) {
