@@ -479,11 +479,27 @@ static DBusHandlerResult TrayWatcherFilter(DBusConnection *connection, DBusMessa
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
 
+static bool TrayCanUseActivationToken(void)
+{
+    const char *video_driver = SDL_GetCurrentVideoDriver();
+    if (video_driver && SDL_strcmp(video_driver, "wayland") == 0) {
+        // We might handle this activation token by raising a window
+        // FIXME: Is there a better way to know whether we'll use it?
+        return true;
+    }
+    return false;
+}
+
 static DBusHandlerResult TrayHandleActivationToken(SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg)
 {
     DBusMessage *reply;
     DBusError err;
     const char *token;
+
+    // Some panels will show a busy cursor while the token is outstanding, so only accept it if we can use it
+    if (!TrayCanUseActivationToken()) {
+        return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    }
 
     if (SDL_tray_activation_token) {
         SDL_free(SDL_tray_activation_token);
