@@ -129,6 +129,7 @@ class JobSpec:
     apple_archs: Optional[set[AppleArch]] = None
     msvc_project: Optional[str] = None
     msvc_arch: Optional[MsvcArch] = None
+    run_installed_tests: bool = False
     clang_cl: bool = False
     gdk: bool = False
     vita_gles: Optional[VitaGLES] = None
@@ -150,7 +151,7 @@ JOB_SPECS = {
     "msvc-clang-x86": JobSpec(name="Windows (MSVC, clang-cl x86)",          priority=False, os=JobOs.WindowsLatest,     platform=SdlPlatform.Msvc,        artifact="SDL-clang-cl-x86",       msvc_arch=MsvcArch.X86,   clang_cl=True, ),
     "msvc-gdk-x64": JobSpec(name="GDK (MSVC, x64)",                         priority=False, os=JobOs.Windows2022,       platform=SdlPlatform.Msvc,        artifact="SDL-VC-GDK",             msvc_arch=MsvcArch.X64,   msvc_project="VisualC-GDK/SDL.sln", gdk=True, no_cmake=True, ),
     "ubuntu-22.04": JobSpec(name="Ubuntu 22.04",                            priority=False, os=JobOs.Ubuntu22_04,       platform=SdlPlatform.Linux,       artifact="SDL-ubuntu22.04", ),
-    "ubuntu-latest": JobSpec(name="Ubuntu (latest)",                        priority=False, os=JobOs.UbuntuLatest,      platform=SdlPlatform.Linux,       artifact="SDL-ubuntu-latest",                                             dawn_webgpu=True, ),
+    "ubuntu-latest": JobSpec(name="Ubuntu (latest)",                        priority=False, os=JobOs.UbuntuLatest,      platform=SdlPlatform.Linux,       artifact="SDL-ubuntu-latest",                                             dawn_webgpu=True, run_installed_tests=True),
     "ubuntu-24.04-arm64": JobSpec(name="Ubuntu 24.04 (ARM64)",              priority=False, os=JobOs.Ubuntu24_04_arm,   platform=SdlPlatform.Linux,       artifact="SDL-ubuntu24.04-arm64", ),
     "steamrt3": JobSpec(name="Steam Linux Runtime 3.0 (x86_64)",            priority=False, os=JobOs.UbuntuLatest,      platform=SdlPlatform.Linux,       artifact="SDL-steamrt3",           container="registry.gitlab.steamos.cloud/steamrt/sniper/sdk:latest" ),
     "steamrt4": JobSpec(name="Steam Linux Runtime 4.0 (x86_64)",            priority=True,  os=JobOs.UbuntuLatest,      platform=SdlPlatform.Linux,       artifact="SDL-steamrt4",           container="registry.gitlab.steamos.cloud/steamrt/steamrt4/sdk:latest", more_hard_deps = True, ),
@@ -277,6 +278,7 @@ class JobDetails:
     ctest_args: str = ""
     setup_dawn: bool = False
     allow_failure: bool = False
+    run_installed_tests: bool = False
 
     def to_workflow(self, enable_artifacts: bool) -> dict[str, str|bool]:
         data = {
@@ -352,6 +354,7 @@ class JobDetails:
             "ctest-args": self.ctest_args,
             "setup-dawn": self.setup_dawn,
             "allow-failure": self.allow_failure,
+            "run-installed-tests": self.run_installed_tests,
         }
         return {k: v for k, v in data.items() if v != ""}
 
@@ -536,6 +539,9 @@ def spec_to_job(spec: JobSpec, key: str, trackmem_symbol_names: bool, ctest_args
                     "libswresample-dev",
                     "libswscale-dev",
                 ))
+                if spec.run_installed_tests:
+                    job.apt_packages.append("gnome-desktop-testing")
+                    job.run_installed_tests = True
                 match = re.match(r"ubuntu-(?P<year>[0-9]+)\.(?P<month>[0-9]+|latest).*", spec.os.value)
                 ubuntu_ge_24 = True
                 if match and match["month"] != "latest":
