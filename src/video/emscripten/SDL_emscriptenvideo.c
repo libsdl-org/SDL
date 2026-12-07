@@ -586,6 +586,8 @@ static bool Emscripten_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, 
         return false;
     }
 
+    wdata->queued_fullscreen_request = -1;
+
     selector = SDL_GetHint(SDL_HINT_EMSCRIPTEN_CANVAS_SELECTOR);
     if (!selector || !*selector) {
         selector = SDL_GetStringProperty(props, SDL_PROP_WINDOW_CREATE_EMSCRIPTEN_CANVAS_ID_STRING, "#canvas");
@@ -722,7 +724,10 @@ static SDL_FullscreenResult Emscripten_SetWindowFullscreen(SDL_VideoDevice *_thi
         data = window->internal;
 
         if (data->fullscreen_change_in_progress) {
-            return SDL_FULLSCREEN_FAILED;;
+            if ((fullscreen == SDL_FULLSCREEN_OP_ENTER) || (fullscreen == SDL_FULLSCREEN_OP_LEAVE)) {
+                data->queued_fullscreen_request = (int) fullscreen;  // LEAVE happens to be zero, ENTER happens to be 1.
+            }
+            return SDL_FULLSCREEN_PENDING;
         }
 
         EmscriptenFullscreenChangeEvent fsevent;

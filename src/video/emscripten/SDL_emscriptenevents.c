@@ -490,6 +490,15 @@ static EM_BOOL Emscripten_HandleFullscreenChange(int eventType, const Emscripten
 
     SDL_UpdateFullscreenMode(window_data->window, fullscreenChangeEvent->isFullscreen, false);
 
+    // if there was a fullscreen change request while we were still animating over to the new state, fire it now that we're officially idle again.
+    if (window_data->queued_fullscreen_request != -1) {  // -1==nothing pending.
+        const bool want_fullscreen = (window_data->queued_fullscreen_request != 0);
+        window_data->queued_fullscreen_request = -1;
+        if (want_fullscreen != fullscreenChangeEvent->isFullscreen) {  // if we aren't already there...
+            SDL_SetWindowFullscreen(window_data->window, want_fullscreen);
+        }
+    }
+
     return 0;
 }
 

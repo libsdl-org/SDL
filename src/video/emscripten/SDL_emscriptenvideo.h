@@ -46,6 +46,7 @@ struct SDL_WindowData
     bool external_size;
 
     Uint32 fullscreen_mode_flags;
+    int queued_fullscreen_request; // -1=nothing pending, 0=want windowed, 1=want fullscreen
     bool fullscreen_resize;
     bool fullscreen_change_in_progress;
 
