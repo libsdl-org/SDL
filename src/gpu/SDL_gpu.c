@@ -1407,15 +1407,10 @@ SDL_GPUBuffer *SDL_CreateGPUBuffer(
         return NULL;
     }
 
-    if (device->debug_mode) {
-        if (createinfo->size < 4) {
-            SDL_assert_release(!"Cannot create a buffer with size less than 4 bytes!");
-        }
-    }
-
-    if (createinfo->size < 4) {
-        SDL_SetError("Cannot create a buffer with size less than 4 bytes");
-        return NULL;
+    Uint32 size = createinfo->size;
+    if (size < 4) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Cannot create a GPU buffer with size less than 4 bytes, resizing to 4 bytes");
+        size = 4;
     }
 
     const char *debugName = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, NULL);
@@ -1423,7 +1418,7 @@ SDL_GPUBuffer *SDL_CreateGPUBuffer(
     return device->CreateBuffer(
         device->driverData,
         createinfo->usage,
-        createinfo->size,
+        size,
         debugName);
 }
 
@@ -1443,15 +1438,6 @@ SDL_GPUTransferBuffer *SDL_CreateGPUTransferBuffer(
             createinfo->usage != SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD) {
             SDL_assert_release(!"Invalid transfer buffer usage!");
         }
-
-        if (createinfo->size < 4) {
-            SDL_assert_release(!"Cannot create a transfer buffer with size less than 4 bytes!");
-        }
-    }
-
-    if (createinfo->size < 4) {
-        SDL_SetError("Cannot create a transfer buffer with size less than 4 bytes");
-        return NULL;
     }
 
     const char *debugName = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_TRANSFERBUFFER_CREATE_NAME_STRING, NULL);
