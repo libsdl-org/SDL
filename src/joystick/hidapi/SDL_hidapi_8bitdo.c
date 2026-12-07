@@ -725,6 +725,10 @@ static void HIDAPI_Driver8BitDo_Handle2CStatePacket(SDL_Joystick *joystick, SDL_
     Sint16 axis;
     Uint64 timestamp = SDL_GetTicksNS();
 
+    if (size < 10) {
+        return;
+    }
+
     if (ctx->last_state[3] != data[3]) {
         Uint8 hat;
         switch (data[3]) {
@@ -804,9 +808,8 @@ static bool HIDAPI_Driver8BitDo_UpdateDevice(SDL_HIDAPI_Device *device)
             continue;
         }
 
-        if (size == 64 &&
-            (device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRED ||
-             device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS_2_4G)) {
+        if (device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRED ||
+            device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS_2_4G) {
             HIDAPI_Driver8BitDo_Handle2CStatePacket(joystick, ctx, data, size);
         } else if (size == 9) {
             // Old firmware USB report for the SF30 Pro and SN30 Pro controllers
