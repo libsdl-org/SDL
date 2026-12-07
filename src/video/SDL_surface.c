@@ -589,24 +589,13 @@ SDL_Surface *SDL_GetSurfaceImage(SDL_Surface *surface, float display_scale)
         return closest;
     }
 
-    // We need to scale the image to the correct size. To maintain good image quality, downscaling
-    // is done in steps, never reducing the width and height by more than half each time.
-    SDL_Surface *scaled = closest;
-    do {
-        int next_scaled_w = SDL_max(desired_w, (scaled->w + 1) / 2);
-        int next_scaled_h = SDL_max(desired_h, (scaled->h + 1) / 2);
-        SDL_Surface *next_scaled = SDL_ScaleSurface(scaled, next_scaled_w, next_scaled_h, SDL_SCALEMODE_LINEAR);
-        if (scaled != closest) {
-            SDL_DestroySurface(scaled);
-        }
-        scaled = next_scaled;
-        if (!scaled) {
-            // Failure, fall back to the closest surface
-            ++closest->refcount;
-            return closest;
-        }
-    } while (scaled->w != desired_w || scaled->h != desired_h);
-
+    // We need to scale the image to the correct size
+    SDL_Surface *scaled = SDL_ScaleSurface(closest, desired_w, desired_h, SDL_SCALEMODE_LINEAR);
+    if (!scaled) {
+        // Failure, fall back to the closest surface
+        ++closest->refcount;
+        return closest;
+    }
     return scaled;
 }
 
@@ -2289,6 +2278,26 @@ SDL_Surface *SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_S
     if (SDL_ISPIXELFORMAT_INDEXED(surface->format)) {
         // Linear scaling requires conversion to RGBA and then slow pixel color lookup
         scaleMode = SDL_SCALEMODE_NEAREST;
+    }
+
+    if (scaleMode == SDL_SCALEMODE_LINEAR &&
+        (surface->w > (width * 2) || surface->h > (height * 2)) && width > 0 && height > 0) {
+        // Reduce width and height in steps to preserve image quality
+        int step_width = SDL_max(width, (surface->w + 1) / 2);
+        int step_height = SDL_max(height, (surface->h + 1) / 2);
+        SDL_Surface *scaled = SDL_ScaleSurface(surface, step_width, step_height, scaleMode);
+        if (!scaled) {
+            return NULL;
+        }
+
+        SDL_Surface *result;
+        if (width == step_width && height == step_height) {
+            result = scaled;
+        } else {
+            result = SDL_ScaleSurface(scaled, width, height, scaleMode);
+            SDL_DestroySurface(scaled);
+        }
+        return result;
     }
 
     // Create a new surface with the desired size
