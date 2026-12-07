@@ -1498,6 +1498,12 @@ if(ANDROID)
     "${SDL3_SOURCE_DIR}/src/core/android/*.h"
   )
 
+  sdl_glob_sources(
+    "${SDL3_SOURCE_DIR}/src/main/android/*.c"
+    "${SDL3_SOURCE_DIR}/src/main/android/*.h"
+  )
+  set(HAVE_SDL_MAIN_CALLBACKS TRUE)
+
   # Core Android code (asset I/O, logging, sensors) needs these regardless of the video subsystem.
   sdl_link_dependency(android_core LIBS dl log android)
 
