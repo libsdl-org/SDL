@@ -3909,6 +3909,8 @@ static void WEBGPU_INTERNAL_InitBlitResources(
         .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
         .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
         .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .min_lod = 0,
+        .max_lod = 16,
     };
 
     renderer->blitResources.blitNearestSampler = WEBGPU_CreateSampler(
@@ -3926,6 +3928,8 @@ static void WEBGPU_INTERNAL_InitBlitResources(
         .address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
         .address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
         .address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
+        .min_lod = 0,
+        .max_lod = 16,
     };
 
     renderer->blitResources.blitLinearSampler = WEBGPU_CreateSampler(
