@@ -37,7 +37,6 @@ void SDL_UIKit_UpdateBatteryMonitoring(void)
     if (SDL_UIKitLastPowerInfoQuery) {
         if (SDL_GetTicks() >= (SDL_UIKitLastPowerInfoQuery + BATTERY_MONITORING_TIMEOUT)) {
             UIDevice *uidev = [UIDevice currentDevice];
-            SDL_assert([uidev isBatteryMonitoringEnabled] == YES);
             [uidev setBatteryMonitoringEnabled:NO];
             SDL_UIKitLastPowerInfoQuery = 0;
         }
@@ -61,7 +60,6 @@ bool SDL_GetPowerInfo_UIKit(SDL_PowerState *state, int *seconds, int *percent)
         UIDevice *uidev = [UIDevice currentDevice];
 
         if (!SDL_UIKitLastPowerInfoQuery) {
-            SDL_assert(uidev.isBatteryMonitoringEnabled == NO);
             uidev.batteryMonitoringEnabled = YES;
         }
 
