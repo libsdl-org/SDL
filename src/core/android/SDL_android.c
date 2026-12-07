@@ -31,6 +31,8 @@
 // Uncomment this to log messages entering and exiting methods in this file
 // #define DEBUG_JNI
 
+// Uncomment to measure latency with touch event
+// #define MEASURE_LATENCY
 
 #include "SDL_android.h"
 
@@ -1744,11 +1746,21 @@ typedef struct {
     float p;
 } RPC_data_onNativeTouch_t;
 
+#ifdef MEASURE_LATENCY
+static Uint64 g_touch_prev[1024];
+static int id_send = 0;
+static int id_receive = 0;
+#endif
+
 JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeTouch)(
     JNIEnv *env, jclass jcls,
     jint touch_device_id_in, jint pointer_finger_id_in,
     jint action, jfloat x, jfloat y, jfloat p)
 {
+#ifdef MEASURE_LATENCY
+    g_touch_prev[id_send & 1023] = SDL_GetTicksNS();
+    id_send++;
+#endif
     RPC_Prepare(onNativeTouch);
     RPC_Add(touch_device_id_in);
     RPC_Add(pointer_finger_id_in);
@@ -4355,6 +4367,11 @@ void Android_PumpRPC(SDL_Window *window)
             case RPC_cmd_onNativeTouch:
                 {
                     RPC_Get(onNativeTouch);
+#ifdef MEASURE_LATENCY
+                    Uint64 t = SDL_GetTicksNS();
+                    SDL_Log("TOUCH[%d] Receive  delta %.2f ms", id_receive, (double)(t - g_touch_prev[id_receive & 1023]) / (double)SDL_NS_PER_MS);
+                    id_receive++;
+#endif
                     Android_OnTouch(window, data.touch_device_id_in, data.pointer_finger_id_in, data.action, data.x, data.y, data.p);
                 }
                 break;
