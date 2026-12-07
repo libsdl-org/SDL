@@ -612,6 +612,7 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
 
     /* Create object */
     object_path = SNI_OBJECT_PATH;
+    SDL_zero(vtable);
     vtable.message_function = TrayMessageHandler;
     bool_status = dbus_driver->dbus->connection_try_register_object_path(tray_dbus->connection, object_path, &vtable, tray, &err);
     if (dbus_driver->dbus->error_is_set(&err)) {
