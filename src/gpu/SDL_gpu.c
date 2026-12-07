@@ -1407,14 +1407,10 @@ SDL_GPUBuffer *SDL_CreateGPUBuffer(
         return NULL;
     }
 
-    if (createinfo->size < 4) {
+    Uint32 size = createinfo->size;
+    if (size < 4) {
         SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Cannot create a GPU buffer with size less than 4 bytes, resizing to 4 bytes");
-
-        createinfo = &(SDL_GPUBufferCreateInfo){
-            .usage = createinfo->usage,
-            .size = 4,
-            .props = createinfo->props
-        };
+        size = 4;
     }
 
     const char *debugName = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_BUFFER_CREATE_NAME_STRING, NULL);
@@ -1422,7 +1418,7 @@ SDL_GPUBuffer *SDL_CreateGPUBuffer(
     return device->CreateBuffer(
         device->driverData,
         createinfo->usage,
-        createinfo->size,
+        size,
         debugName);
 }
 
