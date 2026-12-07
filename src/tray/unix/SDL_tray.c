@@ -369,3 +369,10 @@ void SDL_DestroyTray(SDL_Tray *tray)
         driver = NULL;
     }
 }
+
+#ifndef SDL_USE_LIBDBUS
+const char *SDL_GetTrayActivationToken(void)
+{
+    return NULL;
+}
+#endif

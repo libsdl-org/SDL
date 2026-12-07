@@ -172,4 +172,9 @@ void SDL_DestroyTray(SDL_Tray *tray)
 {
 }
 
+const char *SDL_GetTrayActivationToken(void)
+{
+    return NULL;
+}
+
 #endif // SDL_TRAY_DUMMY

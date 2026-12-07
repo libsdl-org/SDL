@@ -29,6 +29,7 @@
 #include "../../events/SDL_events_c.h"
 #include "../../core/unix/SDL_appid.h"
 #include "../../notification/SDL_notification_c.h"
+#include "../../tray/SDL_tray_utils.h"
 #include "../SDL_egl_c.h"
 #include "SDL_waylandevents_c.h"
 #include "SDL_waylandmouse.h"
@@ -2769,7 +2770,7 @@ void Wayland_RaiseWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
     if (viddata->activation_manager) {
         /* Check for an activation token: first from the envvar, then from the
-         * notification system.
+         * notification system, then from the tray.
          *
          * The unsafe getenv/unsetenv must be used here, as the token envvar may
          * have been set via an out-of-band mechanism at some point after startup,
@@ -2781,6 +2782,9 @@ void Wayland_RaiseWindow(SDL_VideoDevice *_this, SDL_Window *window)
         const char *activation_token = SDL_getenv_unsafe("XDG_ACTIVATION_TOKEN");
         if (!activation_token) {
             activation_token = SDL_GetNotificationActivationToken();
+        }
+        if (!activation_token) {
+            activation_token = SDL_GetTrayActivationToken();
         }
         if (activation_token) {
             xdg_activation_v1_activate(viddata->activation_manager, activation_token, wind->surface);

@@ -71,6 +71,10 @@ typedef struct SDL_TrayEntryDBus
     SDL_TrayMenu *sub_menu;
 } SDL_TrayEntryDBus;
 
+// The panel sends a token before an activation or menu click, so that a window raised in response is allowed to take focus.
+static char *SDL_tray_activation_token;
+static Uint64 SDL_tray_activation_token_time;
+
 #define SNI_INTERFACE         "org.kde.StatusNotifierItem"
 #define SNI_WATCHER_SERVICE   "org.kde.StatusNotifierWatcher"
 #define SNI_WATCHER_PATH      "/StatusNotifierWatcher"
@@ -475,6 +479,45 @@ static DBusHandlerResult TrayWatcherFilter(DBusConnection *connection, DBusMessa
     return DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
 }
 
+static DBusHandlerResult TrayHandleActivationToken(SDL_TrayDBus *tray_dbus, SDL_TrayDriverDBus *driver, DBusMessage *msg)
+{
+    DBusMessage *reply;
+    DBusError err;
+    const char *token;
+
+    if (SDL_tray_activation_token) {
+        SDL_free(SDL_tray_activation_token);
+        SDL_tray_activation_token = NULL;
+    }
+
+    driver->dbus->error_init(&err);
+    if (driver->dbus->message_get_args(msg, &err, DBUS_TYPE_STRING, &token, DBUS_TYPE_INVALID)) {
+        SDL_tray_activation_token = SDL_strdup(token);
+        SDL_tray_activation_token_time = SDL_GetTicks();
+    } else {
+        driver->dbus->error_free(&err);
+    }
+
+    reply = driver->dbus->message_new_method_return(msg);
+    driver->dbus->connection_send(tray_dbus->connection, reply, NULL);
+    driver->dbus->message_unref(reply);
+    return DBUS_HANDLER_RESULT_HANDLED;
+}
+
+const char *SDL_GetTrayActivationToken(void)
+{
+    const char *token = NULL;
+
+    if (SDL_tray_activation_token_time) {
+        const int ACTIVATION_TOKEN_LIFETIME = 1000;
+        if (SDL_GetTicks() <= (SDL_tray_activation_token_time + ACTIVATION_TOKEN_LIFETIME)) {
+            token = SDL_tray_activation_token;
+        }
+        SDL_tray_activation_token_time = 0;
+    }
+    return token;
+}
+
 static DBusHandlerResult TrayMessageHandler(DBusConnection *connection, DBusMessage *msg, void *user_data)
 {
     SDL_Tray *tray;
@@ -502,6 +545,8 @@ static DBusHandlerResult TrayMessageHandler(DBusConnection *connection, DBusMess
         return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->activate_cb);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "SecondaryActivate")) {
         return TrayHandleActivate(tray, tray_dbus, driver, msg, tray_dbus->secondary_activate_cb);
+    } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "ProvideXdgActivationToken")) {
+        return TrayHandleActivationToken(tray_dbus, driver, msg);
     } else if (driver->dbus->message_is_method_call(msg, SNI_INTERFACE, "Scroll")) {
         DBusError err;
         char *orientation;
@@ -656,7 +701,13 @@ SDL_Tray *CreateTray(SDL_TrayDriver *driver, SDL_PropertiesID props)
 
 void DestroyDriver(SDL_TrayDriver *driver)
 {
+    if (SDL_tray_activation_token) {
+        SDL_free(SDL_tray_activation_token);
+        SDL_tray_activation_token = NULL;
+    }
+
     SDL_DBus_Quit();
+    SDL_free(driver->internal);
     SDL_free(driver);
 }
 
