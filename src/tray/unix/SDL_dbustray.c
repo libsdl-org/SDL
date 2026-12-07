@@ -110,6 +110,11 @@ static void DestroyTrayIcons(SDL_TrayDBus *tray_dbus)
 
 static void SetTrayIcons(SDL_TrayDBus *tray_dbus, SDL_Surface *icon)
 {
+    // Panels pick the closest size so make sure the sizes they use are available
+    static const int standard_icon_sizes[] = {
+        16, 22, 24, 32, 48
+    };
+
     DestroyTrayIcons(tray_dbus);
 
     if (!icon) {
@@ -122,12 +127,49 @@ static void SetTrayIcons(SDL_TrayDBus *tray_dbus, SDL_Surface *icon)
         return;
     }
 
-    tray_dbus->icons = (SDL_Surface **)SDL_calloc(num_icons, sizeof(*tray_dbus->icons));
+    tray_dbus->icons = (SDL_Surface **)SDL_calloc(num_icons + SDL_arraysize(standard_icon_sizes), sizeof(*tray_dbus->icons));
     if (tray_dbus->icons) {
         for (int i = 0; i < num_icons; ++i) {
             SDL_Surface *converted = SDL_ConvertSurface(icons[i], SDL_PIXELFORMAT_ARGB32);
             if (converted) {
                 tray_dbus->icons[tray_dbus->num_icons++] = converted;
+            }
+        }
+
+        for (int i = 0; i < SDL_arraysize(standard_icon_sizes); ++i) {
+            int size = standard_icon_sizes[i];
+
+            // Scale down from the smallest image at least this big, unless this size is already available
+            SDL_Surface *source = NULL;
+            for (int j = 0; j < num_icons; ++j) {
+                if (icons[j]->h == size) {
+                    source = NULL;
+                    break;
+                }
+                if (icons[j]->h > size && (!source || icons[j]->h < source->h)) {
+                    source = icons[j];
+                }
+            }
+            if (!source) {
+                continue;
+            }
+
+            int width = (int)SDL_roundf((float)(source->w * size) / source->h);
+            if (width < 1) {
+                width = 1;
+            }
+            int height = size;
+            SDL_Surface *scaled = SDL_ScaleSurface(source, width, height, SDL_SCALEMODE_LINEAR);
+            if (scaled) {
+                if (scaled->format == SDL_PIXELFORMAT_ARGB32) {
+                    tray_dbus->icons[tray_dbus->num_icons++] = scaled;
+                } else {
+                    SDL_Surface *converted = SDL_ConvertSurface(scaled, SDL_PIXELFORMAT_ARGB32);
+                    if (converted) {
+                        tray_dbus->icons[tray_dbus->num_icons++] = converted;
+                    }
+                    SDL_DestroySurface(scaled);
+                }
             }
         }
     }
