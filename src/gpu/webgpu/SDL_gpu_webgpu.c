@@ -31,7 +31,6 @@
 #define DEFAULT_BINDGROUP_EXPIRY                       10000
 #define DEFAULT_PSEUDOMAP_SIZE_THRESHOLD               (1 << 25) // 32MiB
 #define DEFAULT_UNIFORM_BUFFER_SIZE                    (1 << 20) // 1MiB
-#define WEBGPU_FEATURE_AT_END_OF_ENUM                  WGPUFeatureName_SubgroupSizeControl
 
 // previously public properties that were moved to be internal
 #define SDL_PROP_GPU_DEVICE_CREATE_WEBGPU_BINDGROUP_EXPIRE_AFTER_N_SUBMITS "SDL.internal.gpu.device.create.webgpu.bindgroupexpiry"
@@ -51,8 +50,7 @@
  * This checks if a feature's enabled for this WebGPURenderer*.
  * This also does some bounds checking, so you should use this instead of directly reading the features array.
  */
-#define WEBGPU_INTERNAL_IsFeatureEnabled(renderer, feature) ((feature <= WEBGPU_FEATURE_AT_END_OF_ENUM) ? renderer->webgpuFeatureEnabled[feature] : false)
-
+#define WEBGPU_INTERNAL_IsFeatureEnabled(renderer, feature) (wgpuDeviceHasFeature(renderer->device, feature))
 /**
  * Spin for 5000 nanoseconds.
  * This allows Emscripten to catch up with browser events.
@@ -717,10 +715,6 @@ typedef struct WebGPURenderer
     // For how many submissions can a bind group be unused until it's automatically freed?
     // Set to -1 to disable pruning, and 0 to instantly free it.
     int bindGroupsExpireAfter;
-
-    // This is an array of booleans which state whether or not a feature is enabled for this WebGPU device.
-    // Do not access this directly! Use WEBGPU_INTERNAL_IsFeatureEnabled, which does bounds checking.
-    bool webgpuFeatureEnabled[WEBGPU_FEATURE_AT_END_OF_ENUM];
 
     bool debugMode;
     bool destroyingSelf;
@@ -1448,9 +1442,6 @@ static SDL_PropertiesID WEBGPU_GetDeviceProperties(
     return renderer->props;
 }
 
-// forward decl
-static void WEBGPU_INTERNAL_RequestDevice(WebGPURenderer *renderer, bool *success);
-
 static void WEBGPU_INTERNAL_DeviceLostCallback(WGPUDevice const *device, WGPUDeviceLostReason reason, WGPUStringView message, void *renderer, void *unused)
 {
     if (!((WebGPURenderer *)renderer)->destroyingSelf && ((WebGPURenderer *)renderer)->debugMode) {
@@ -1459,21 +1450,22 @@ static void WEBGPU_INTERNAL_DeviceLostCallback(WGPUDevice const *device, WGPUDev
     }
 }
 
-static void WEBGPU_INTERNAL_RequestAdapterCallback(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView message, void *renderer, void *success)
+static void WEBGPU_INTERNAL_RequestAdapterCallback(WGPURequestAdapterStatus status, WGPUAdapter adapter, WGPUStringView message, void *_adapter, void *unused)
 {
     if (status == WGPURequestAdapterStatus_Success) {
-        ((WebGPURenderer *)renderer)->adapter = adapter;
-        if (((WebGPURenderer *)renderer)->debugMode) {
-            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Acquired WebGPU adapter!");
-        }
-        if (success != NULL) {
-            *((bool *)success) = true;
-        }
+        *((WGPUAdapter *)_adapter) = adapter;
     } else {
         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Requesting WebGPU adapter failed!\n'%s'", message.data);
-        if (success != NULL) {
-            *((bool *)success) = false;
-        }
+    }
+}
+
+static void
+WEBGPU_INTERNAL_RequestDeviceCallback(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message, void *_device, void *unused)
+{
+    if (status == WGPURequestDeviceStatus_Success) {
+        *((WGPUDevice *)_device) = device;
+    } else {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Requesting WebGPU device failed!\n'%s'", message.data);
     }
 }
 
@@ -1517,25 +1509,6 @@ static void WEBGPU_INTERNAL_DestroyCachedBindGroupAndKey(void *unused, const voi
 static bool WEBGPU_INTERNAL_MatchHashedBindGroupKey(void *unused, const void *a, const void *b)
 {
     return SDL_memcmp(a, b, sizeof(WebGPUBindGroupCacheKey)) == 0;
-}
-
-static void
-WEBGPU_INTERNAL_RequestDeviceCallback(WGPURequestDeviceStatus status, WGPUDevice device, WGPUStringView message, void *renderer, void *success)
-{
-    if (status == WGPURequestDeviceStatus_Success) {
-        ((WebGPURenderer *)renderer)->device = device;
-        if (((WebGPURenderer *)renderer)->debugMode) {
-            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "Acquired WebGPU device!");
-        }
-        if (success != NULL) {
-            *((bool *)success) = true;
-        }
-    } else {
-        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Requesting WebGPU device failed!\n'%s'", message.data);
-        if (success != NULL) {
-            *((bool *)success) = false;
-        }
-    }
 }
 
 static inline void WEBGPU_INTERNAL_RegisterQueuedDestroy(WebGPURenderer *renderer, WebGPUQueuedDestroy *destroy)
@@ -1638,19 +1611,82 @@ static void WEBGPU_INTERNAL_QueueBindGroupForRelease(WebGPURenderer *renderer, W
     WEBGPU_INTERNAL_RegisterQueuedDestroy(renderer, destroy);
 }
 
-static void WEBGPU_INTERNAL_RequestAdapter(WebGPURenderer *renderer, bool *success)
+// This returns false if any of the required features are unsupported.
+static bool WEBGPU_INTERNAL_GetSupportedFeatures(WGPUAdapter adapter, WGPUFeatureName **_features, Uint32 *_numFeatures, bool clipDistances, bool debugMode)
+{
+    WGPUFeatureName *features = NULL;
+
+    Uint32 featureCapacity = SDL_arraysize(WEBGPU_INTERNAL_RequiredFeatures) + SDL_arraysize(WEBGPU_INTERNAL_OptionalFeatures) + 1;
+    Uint32 numFeatures = 0;
+
+    // We won't bother allocating a features array if _features is NULL
+    if (_features) {
+        features = SDL_calloc(featureCapacity, sizeof(*features));
+    }
+
+    if (clipDistances) {
+        if (!wgpuAdapterHasFeature(adapter, WGPUFeatureName_ClipDistances)) {
+            // NOTE: Not entirely sure we should assert here?
+            SDL_assert_release(!"WebGPU device does not support required ClipDistances feature!");
+        }
+
+        features[numFeatures++] = WGPUFeatureName_ClipDistances;
+    }
+
+    for (int i = 0; i < SDL_arraysize(WEBGPU_INTERNAL_RequiredFeatures); i++) {
+        if (wgpuAdapterHasFeature(adapter, WEBGPU_INTERNAL_RequiredFeatures[i])) {
+            if (features) {
+                features[numFeatures++] = WEBGPU_INTERNAL_RequiredFeatures[i];
+            }
+        } else {
+            SDL_LogError(SDL_LOG_CATEGORY_GPU, "WebGPU adapter does not support required feature \"%s\"!", WEBGPU_FeatureNameToString(WEBGPU_INTERNAL_RequiredFeatures[i]));
+
+            SDL_free(features);
+
+            if (_features) {
+                *_features = NULL;
+            }
+            if (_numFeatures) {
+                *_numFeatures = 0;
+            }
+
+            return false;
+        }
+    }
+
+    for (int i = 0; i < SDL_arraysize(WEBGPU_INTERNAL_OptionalFeatures); i++) {
+        if (wgpuAdapterHasFeature(adapter, WEBGPU_INTERNAL_OptionalFeatures[i])) {
+            if (features) {
+                features[numFeatures++] = WEBGPU_INTERNAL_OptionalFeatures[i];
+            }
+        } else if (debugMode) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "WebGPU adapter does not support optional feature \"%s\".", WEBGPU_FeatureNameToString(WEBGPU_INTERNAL_OptionalFeatures[i]));
+        }
+    };
+
+    if (_features) {
+        *_features = features;
+    }
+    if (_numFeatures) {
+        *_numFeatures = numFeatures;
+    }
+
+    return true;
+}
+
+static void WEBGPU_INTERNAL_RequestAdapter(WGPUInstance instance, WGPUAdapter *adapter, bool preferLowPower)
 {
     WGPURequestAdapterOptions adapterReqOptions = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
 
-    adapterReqOptions.powerPreference = renderer->preferLowPower ? WGPUPowerPreference_LowPower : WGPUPowerPreference_HighPerformance;
+    adapterReqOptions.powerPreference = preferLowPower ? WGPUPowerPreference_LowPower : WGPUPowerPreference_HighPerformance;
 
-    WGPUFuture future = wgpuInstanceRequestAdapter(renderer->instance, &adapterReqOptions, (WGPURequestAdapterCallbackInfo){
-                                                                                               .callback = WEBGPU_INTERNAL_RequestAdapterCallback,
-                                                                                               .mode = WGPUCallbackMode_WaitAnyOnly,
-                                                                                               .nextInChain = NULL,
-                                                                                               .userdata1 = renderer,
-                                                                                               .userdata2 = success,
-                                                                                           });
+    WGPUFuture future = wgpuInstanceRequestAdapter(instance, &adapterReqOptions, (WGPURequestAdapterCallbackInfo){
+                                                                                     .callback = WEBGPU_INTERNAL_RequestAdapterCallback,
+                                                                                     .mode = WGPUCallbackMode_WaitAnyOnly,
+                                                                                     .nextInChain = NULL,
+                                                                                     .userdata1 = adapter,
+                                                                                     .userdata2 = NULL,
+                                                                                 });
 
     WGPUFutureWaitInfo waitInfo = {
         future,
@@ -1658,64 +1694,20 @@ static void WEBGPU_INTERNAL_RequestAdapter(WebGPURenderer *renderer, bool *succe
     };
 
     while (!waitInfo.completed) {
-        wgpuInstanceWaitAny(renderer->instance, 1, &waitInfo, 0);
+        wgpuInstanceWaitAny(instance, 1, &waitInfo, 0);
         WEBGPU_INTERNAL_Spin();
     }
 }
 
-static void WEBGPU_INTERNAL_RequestDevice(WebGPURenderer *renderer, bool *success)
+static void WEBGPU_INTERNAL_RequestDevice(WebGPURenderer *renderer)
 {
     WGPUDeviceDescriptor deviceDesc = WGPU_DEVICE_DESCRIPTOR_INIT;
+    WGPUFeatureName *features = NULL;
+    Uint32 numFeatures = 0;
 
-    bool clipDistance = renderer->clipDistance;
-    Uint32 numFeaturesEnabled = 0;
-    Uint32 featureCapacity = SDL_arraysize(WEBGPU_INTERNAL_RequiredFeatures) + SDL_arraysize(WEBGPU_INTERNAL_OptionalFeatures) + 1;
-
-    WGPUFeatureName *features = SDL_calloc(featureCapacity, sizeof(WGPUFeatureName));
-    WGPUSupportedFeatures supportedFeatures = { 0 };
-
-    wgpuAdapterGetFeatures(renderer->adapter, &supportedFeatures);
-
-    if (clipDistance) {
-        WEBGPU_INTERNAL_InsertElementIntoArray(features, featureCapacity, numFeaturesEnabled, WGPUFeatureName, WGPUFeatureName_ClipDistances);
-    }
-
-    // This code is horrible.
-    for (int i = 0; i < SDL_arraysize(WEBGPU_INTERNAL_RequiredFeatures); i++) {
-        bool supported = false;
-        for (int j = 0; j < supportedFeatures.featureCount; j++) {
-            if (WEBGPU_INTERNAL_RequiredFeatures[i] == supportedFeatures.features[j]) {
-                WEBGPU_INTERNAL_InsertElementIntoArray(features, featureCapacity, numFeaturesEnabled, WGPUFeatureName, WEBGPU_INTERNAL_RequiredFeatures[i]);
-                supported = true;
-                break;
-            }
-        }
-        if (!supported) {
-            SDL_LogError(SDL_LOG_CATEGORY_GPU, "WebGPU adapter does not support required feature \"%s\"!", WEBGPU_FeatureNameToString(WEBGPU_INTERNAL_RequiredFeatures[i]));
-            SDL_assert_release(!"WebGPU adapter does not support all required features!");
-        }
-
-        SDL_assert_release(WEBGPU_INTERNAL_RequiredFeatures[i] <= WEBGPU_FEATURE_AT_END_OF_ENUM);
-        renderer->webgpuFeatureEnabled[WEBGPU_INTERNAL_RequiredFeatures[i]] = supported;
-    }
-
-    for (int i = 0; i < SDL_arraysize(WEBGPU_INTERNAL_OptionalFeatures); i++) {
-        bool supported = false;
-
-        for (int j = 0; j < supportedFeatures.featureCount; j++) {
-            if (WEBGPU_INTERNAL_OptionalFeatures[i] == supportedFeatures.features[j]) {
-                WEBGPU_INTERNAL_InsertElementIntoArray(features, featureCapacity, numFeaturesEnabled, WGPUFeatureName, WEBGPU_INTERNAL_OptionalFeatures[i]);
-                supported = true;
-                break;
-            }
-        }
-
-        if (!supported && renderer->debugMode) {
-            SDL_LogDebug(SDL_LOG_CATEGORY_GPU, "WebGPU adapter does not support optional feature \"%s\".", WEBGPU_FeatureNameToString(WEBGPU_INTERNAL_OptionalFeatures[i]));
-        }
-
-        SDL_assert_release(WEBGPU_INTERNAL_OptionalFeatures[i] <= WEBGPU_FEATURE_AT_END_OF_ENUM);
-        renderer->webgpuFeatureEnabled[WEBGPU_INTERNAL_OptionalFeatures[i]] = supported;
+    if (!WEBGPU_INTERNAL_GetSupportedFeatures(renderer->adapter, &features, &numFeatures, renderer->clipDistance, renderer->debugMode)) {
+        SDL_assert_release(!"WebGPU adapter does not support all required features!");
+        return;
     }
 
     deviceDesc.deviceLostCallbackInfo = (WGPUDeviceLostCallbackInfo){
@@ -1733,15 +1725,15 @@ static void WEBGPU_INTERNAL_RequestDevice(WebGPURenderer *renderer, bool *succes
         .userdata2 = NULL,
     };
 
-    deviceDesc.requiredFeatureCount = numFeaturesEnabled;
+    deviceDesc.requiredFeatureCount = numFeatures;
     deviceDesc.requiredFeatures = features;
 
     WGPUFuture future = wgpuAdapterRequestDevice(renderer->adapter, &deviceDesc, (WGPURequestDeviceCallbackInfo){
                                                                                      .callback = WEBGPU_INTERNAL_RequestDeviceCallback,
                                                                                      .mode = WGPUCallbackMode_WaitAnyOnly,
                                                                                      .nextInChain = NULL,
-                                                                                     .userdata1 = renderer,
-                                                                                     .userdata2 = success,
+                                                                                     .userdata1 = &renderer->device,
+                                                                                     .userdata2 = NULL,
                                                                                  });
 
     WGPUFutureWaitInfo waitInfo = {
@@ -1754,7 +1746,6 @@ static void WEBGPU_INTERNAL_RequestDevice(WebGPURenderer *renderer, bool *succes
         WEBGPU_INTERNAL_Spin();
     }
 
-    wgpuSupportedFeaturesFreeMembers(supportedFeatures);
     SDL_free(features);
 }
 
@@ -3424,7 +3415,6 @@ static void WEBGPU_INTERNAL_EnsureGraphicsPipelineExists(WebGPURenderer *rendere
     WebGPUShader *fragmentShader = (WebGPUShader *)pipeline->createInfo.fragment_shader;
 
     WGPUDepthStencilState depthStencilState = {
-        // yucky wucky
         .depthBias = (Uint32)pipeline->createInfo.rasterizer_state.depth_bias_constant_factor,
         .depthBiasClamp = pipeline->createInfo.rasterizer_state.depth_bias_clamp,
         .depthBiasSlopeScale = pipeline->createInfo.rasterizer_state.depth_bias_slope_factor,
@@ -5904,16 +5894,13 @@ static XrResult WEBGPU_CreateXRSession(
 
 static bool WEBGPU_PrepareDriver(SDL_VideoDevice *this, SDL_PropertiesID props)
 {
-    // TODO: This.
-    // There used to be code here, but it hadn't been updated in a while.
-    // (Quite frankly, I just got annoyed that it clogged the console with debug device creation information since it uses the same functions)
-    return SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_SHADERS_WGSL_BOOLEAN, false);
-}
+    WGPUInstance instance = NULL;
+    WGPUAdapter adapter = NULL;
 
-static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, SDL_PropertiesID props)
-{
-    WebGPURenderer *renderer;
-    SDL_GPUDevice *result;
+    bool clipDistances = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, false);
+    bool debugMode = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_DEBUGMODE_BOOLEAN, false);
+
+    bool success = true;
 
 #ifdef __EMSCRIPTEN__
     if (!emscripten_has_asyncify()) {
@@ -5922,15 +5909,45 @@ static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, S
         }
 
         SDL_SetError("SDL was not linked with Asyncify! The SDLGPU WebGPU backend requires Asyncify.");
-        return NULL;
+        goto fail;
     }
 #endif
 
+    instance = wgpuCreateInstance(NULL);
+    if (!instance) {
+        goto fail;
+    }
+
+    WEBGPU_INTERNAL_RequestAdapter(instance, &adapter, false);
+    if (!adapter) {
+        goto fail;
+    }
+
+    if (!WEBGPU_INTERNAL_GetSupportedFeatures(adapter, NULL, NULL, clipDistances, debugMode)) {
+        goto fail;
+    }
+
+finish:
+    if (adapter) {
+        wgpuAdapterRelease(adapter);
+    }
+    if (instance) {
+        wgpuInstanceRelease(instance);
+    }
+
+    return success;
+fail:
+    success = false;
+    goto finish;
+}
+
+static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, SDL_PropertiesID props)
+{
+    WebGPURenderer *renderer;
+    SDL_GPUDevice *result;
+
     Sint64 bindGroupsExpireAfter = SDL_GetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_WEBGPU_BINDGROUP_EXPIRE_AFTER_N_SUBMITS, DEFAULT_BINDGROUP_EXPIRY);
     Sint64 pseudoMapThreshold = SDL_GetNumberProperty(props, SDL_PROP_GPU_DEVICE_CREATE_WEBGPU_PSEUDOMAP_BUFFERS_SMALLER_THAN, DEFAULT_PSEUDOMAP_SIZE_THRESHOLD);
-
-    bool getAdapterSucceeded = false;
-    bool getDeviceSucceeded = false;
 
     renderer = SDL_calloc(1, sizeof(*renderer));
 
@@ -5950,19 +5967,14 @@ static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, S
     renderer->destroyingSelfLock = SDL_CreateMutex();
     renderer->submittingCommandBufferLock = SDL_CreateMutex();
 
-// I do not like MSVC.
-#ifdef _MSC_VER
-    renderer->instance = wgpuCreateInstance(&(WGPUInstanceDescriptor)WGPU_INSTANCE_DESCRIPTOR_INIT);
-#else
-    renderer->instance = wgpuCreateInstance(&WGPU_INSTANCE_DESCRIPTOR_INIT);
-#endif
+    renderer->instance = wgpuCreateInstance(NULL);
 
     if (!renderer->instance) {
         SDL_free(renderer);
         return NULL;
     }
 
-    WEBGPU_INTERNAL_RequestAdapter(renderer, &getAdapterSucceeded);
+    WEBGPU_INTERNAL_RequestAdapter(renderer->instance, &renderer->adapter, renderer->preferLowPower);
 
     if (!renderer->adapter) {
         wgpuInstanceRelease(renderer->instance);
@@ -5971,7 +5983,7 @@ static SDL_GPUDevice *WEBGPU_CreateDevice(bool debugMode, bool preferLowPower, S
         return NULL;
     }
 
-    WEBGPU_INTERNAL_RequestDevice(renderer, &getDeviceSucceeded);
+    WEBGPU_INTERNAL_RequestDevice(renderer);
 
     if (!renderer->device) {
         wgpuAdapterRelease(renderer->adapter);
