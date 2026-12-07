@@ -21,22 +21,28 @@
  * This program creates two system tray icons to demonstrate and test the
  * SDL tray API:
  *
- * 1. Control tray (sdl-test_round.png) - Provides a menu to:
+ * 1. Control tray (a generated icon showing its size, with alternate images
+ *    from 16x16 to 256x256, so you can see which size the platform uses) -
+ *    Logs when its menu is opened and closed, and provides a menu to:
  *    - Quit: Exit the application
  *    - Destroy trays: Remove both tray icons and show the window
  *    - Hide/Show window: Toggle the window visibility
  *    - Change icon: Change the example tray's icon via file dialog
+ *    - Show/Hide secondary tray icon: Toggle the example tray's visibility
  *    - Create button/checkbox/submenu/separator: Add menu items to the
  *      example tray, demonstrating dynamic menu construction
  *
- * 2. Example tray (speaker.png) - A target tray that can be manipulated
- *    through the control tray's menu. Menu items created here can be
- *    enabled, disabled, checked, unchecked, or removed via submenus that
- *    appear in the control tray. This tray is created with
- *    SDL_CreateTrayWithProperties to demonstrate click callbacks:
- *    - Left click: Logs a message and shows the menu (returns true)
- *    - Right click: Logs a message and suppresses the menu (returns false)
- *    - Middle click: Logs a message (menu never shows for middle click)
+ * 2. Example tray (sdl-test_round.png) - A target tray that can be
+ *    manipulated through the control tray's menu. Menu items created here
+ *    can be enabled, disabled, checked, unchecked, or removed via submenus
+ *    that appear in the control tray. This tray is created with
+ *    SDL_CreateTrayWithProperties to demonstrate activation callbacks,
+ *    which replace showing the menu:
+ *    - Activate (usually left click): Logs the position and icon rect, then
+ *      shows the menu with SDL_ShowTrayMenu()
+ *    - Context menu (usually right click): Logs the position, the menu isn't
+ *      shown
+ *    - Secondary activate (usually middle click): Logs the position
  *
  * Window behavior:
  * - Closing the window (X button) hides it to the tray rather than exiting
