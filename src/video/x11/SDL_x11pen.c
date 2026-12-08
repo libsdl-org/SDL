@@ -303,7 +303,9 @@ X11_PenHandle *X11_MaybeAddPenByDeviceID(SDL_VideoDevice *_this, int deviceid)
     if (X11_Xinput2IsInitialized()) {
         SDL_VideoData *data = _this->internal;
         int num_device_info = 0;
+        XErrorHandler prev_handler = X11_Xinput2SetBadDeviceHandler();
         XIDeviceInfo *device_info = X11_XIQueryDevice(data->display, deviceid, &num_device_info);
+        X11_XSetErrorHandler(prev_handler);
         if (device_info) {
             SDL_assert(num_device_info == 1);
             X11_PenHandle *handle = X11_MaybeAddPen(_this, device_info);
