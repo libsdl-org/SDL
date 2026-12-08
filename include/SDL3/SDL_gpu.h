@@ -4218,11 +4218,15 @@ extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass(
  * done as the beginning of a render pass.
  *
  * This function has the following advantages over SDL_BeginGPURenderPass:
- * - Supports storage buffer and storage texture writes
- * - Allows depth layer higher than 255
- * - Supports occlusion queries
+ * - Storage buffer and storage texture writes
+ * - Depth layer higher than 255
+ * - Multiview
+ * - Occlusion queries
+ * - Timestamp queries
  *
  * If you don't need these features, SDL_BeginGPURenderPass will continue to work just fine.
+ *
+ * On iOS/tvOS devices, multiview requires at least an A12 processor.
  *
  * \param command_buffer a command buffer.
  * \param render_pass_info a struct describing the state of the render pass.

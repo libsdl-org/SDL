@@ -2353,16 +2353,31 @@ static void METAL_SetViewports(
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
 
-        for (Uint32 i = 0; i < numViewports; i += 1) {
-            metalCommandBuffer->viewports[firstViewport + i].originX = viewports[i].x;
-            metalCommandBuffer->viewports[firstViewport + i].originY = viewports[i].y;
-            metalCommandBuffer->viewports[firstViewport + i].width = viewports[i].w;
-            metalCommandBuffer->viewports[firstViewport + i].height = viewports[i].h;
-            metalCommandBuffer->viewports[firstViewport + i].znear = viewports[i].min_depth;
-            metalCommandBuffer->viewports[firstViewport + i].zfar = viewports[i].max_depth;
-        }
+        if (@available(macOS 10.13, iOS 12, tvOS 14.5, *)) {
+            for (Uint32 i = 0; i < numViewports; i += 1) {
+                metalCommandBuffer->viewports[firstViewport + i].originX = viewports[i].x;
+                metalCommandBuffer->viewports[firstViewport + i].originY = viewports[i].y;
+                metalCommandBuffer->viewports[firstViewport + i].width = viewports[i].w;
+                metalCommandBuffer->viewports[firstViewport + i].height = viewports[i].h;
+                metalCommandBuffer->viewports[firstViewport + i].znear = viewports[i].min_depth;
+                metalCommandBuffer->viewports[firstViewport + i].zfar = viewports[i].max_depth;
+            }
 
-        [metalCommandBuffer->renderEncoder setViewports:metalCommandBuffer->viewports count:firstViewport + numViewports];
+            [metalCommandBuffer->renderEncoder setViewports:metalCommandBuffer->viewports count:firstViewport + numViewports];
+        } else {
+            if (firstViewport + numViewports > 1) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Multiview is not supported on older Apple devices!");
+            }
+
+            metalCommandBuffer->viewports[0].originX = viewports[0].x;
+            metalCommandBuffer->viewports[0].originY = viewports[0].y;
+            metalCommandBuffer->viewports[0].width = viewports[0].w;
+            metalCommandBuffer->viewports[0].height = viewports[0].h;
+            metalCommandBuffer->viewports[0].znear = viewports[0].min_depth;
+            metalCommandBuffer->viewports[0].zfar = viewports[0].max_depth;
+
+            [metalCommandBuffer->renderEncoder setViewport:metalCommandBuffer->viewports[0]];
+        }
     }
 }
 
@@ -2375,14 +2390,27 @@ static void METAL_SetScissors(
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
 
-        for (Uint32 i = 0; i < numScissors; i += 1) {
-            metalCommandBuffer->scissors[firstScissor + i].x = scissors[i].x;
-            metalCommandBuffer->scissors[firstScissor + i].y = scissors[i].y;
-            metalCommandBuffer->scissors[firstScissor + i].width = scissors[i].w;
-            metalCommandBuffer->scissors[firstScissor + i].height = scissors[i].h;
-        }
+        if (@available(macOS 10.13, iOS 12, tvOS 14.5, *)) {
+            for (Uint32 i = 0; i < numScissors; i += 1) {
+                metalCommandBuffer->scissors[firstScissor + i].x = scissors[i].x;
+                metalCommandBuffer->scissors[firstScissor + i].y = scissors[i].y;
+                metalCommandBuffer->scissors[firstScissor + i].width = scissors[i].w;
+                metalCommandBuffer->scissors[firstScissor + i].height = scissors[i].h;
+            }
 
-        [metalCommandBuffer->renderEncoder setScissorRects:metalCommandBuffer->scissors count:numScissors];
+            [metalCommandBuffer->renderEncoder setScissorRects:metalCommandBuffer->scissors count:numScissors];
+        } else {
+            if (firstScissor + numScissors > 1) {
+                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Multiview is not supported on older Apple devices!");
+            }
+
+            metalCommandBuffer->scissors[0].x = scissors[0].x;
+            metalCommandBuffer->scissors[0].y = scissors[0].y;
+            metalCommandBuffer->scissors[0].width = scissors[0].w;
+            metalCommandBuffer->scissors[0].height = scissors[0].h;
+
+            [metalCommandBuffer->renderEncoder setScissorRect:metalCommandBuffer->scissors[0]];
+        }
     }
 }
 
