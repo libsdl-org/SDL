@@ -1746,7 +1746,9 @@ static void KMSDRM_GetModeToSet(SDL_Window *window, drmModeModeInfo *out_mode)
         // Fullscreen desktop windows keep the desktop mode, whatever their windowed size is
         *out_mode = dispdata->original_mode;
     } else {
-        drmModeModeInfo *mode = KMSDRM_GetClosestDisplayMode(display, window->windowed.w, window->windowed.h);
+        const int w = window->last_size_pending ? window->pending.w : window->windowed.w;
+        const int h = window->last_size_pending ? window->pending.h : window->windowed.h;
+        drmModeModeInfo *mode = KMSDRM_GetClosestDisplayMode(display, w, h);
         if (mode) {
             *out_mode = *mode;
         } else {
