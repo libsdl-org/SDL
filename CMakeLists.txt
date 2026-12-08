@@ -1114,16 +1114,13 @@ if(SDL_LIBC)
   set(headers_to_check
     float.h
     iconv.h
-    inttypes.h
     limits.h
     malloc.h
     math.h
     memory.h
     signal.h
     stdarg.h
-    stdbool.h
     stddef.h
-    stdint.h
     stdio.h
     stdlib.h
     string.h
