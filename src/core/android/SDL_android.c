@@ -50,6 +50,7 @@
 #include "../../haptic/android/SDL_syshaptic_c.h"
 #include "../../hidapi/android/hid.h"
 #include "../../SDL_hints_c.h"
+#include "../../main/android/SDL_sysmain_callbacks.h"
 
 #include <android/log.h>
 #include <android/configuration.h>
@@ -4135,6 +4136,8 @@ static bool RPC_Send__(RPC_header_t *header, void *data, int data_len, bool prio
     }
 
     SDL_UnlockMutex(RPC_Mutex);
+
+    Android_Wake_SDLThread();
     return ret;
 }
 
