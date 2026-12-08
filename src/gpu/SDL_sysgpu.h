@@ -802,13 +802,17 @@ struct SDL_GPUDevice
         SDL_GPUCommandBuffer *commandBuffer,
         SDL_GPUGraphicsPipeline *graphicsPipeline);
 
-    void (*SetViewport)(
+    void (*SetViewports)(
         SDL_GPUCommandBuffer *commandBuffer,
-        const SDL_GPUViewport *viewport);
+        Uint32 first_viewport,
+        const SDL_GPUViewport *viewports,
+        Uint32 num_viewports);
 
-    void (*SetScissor)(
+    void (*SetScissors)(
         SDL_GPUCommandBuffer *commandBuffer,
-        const SDL_Rect *scissor);
+        Uint32 first_scissor,
+        const SDL_Rect *scissors,
+        Uint32 num_scissors);
 
     void (*SetBlendConstants)(
         SDL_GPUCommandBuffer *commandBuffer,
@@ -1173,8 +1177,8 @@ struct SDL_GPUDevice
     ASSIGN_DRIVER_FUNC(ReleaseGraphicsPipeline, name)       \
     ASSIGN_DRIVER_FUNC(BeginRenderPass, name)               \
     ASSIGN_DRIVER_FUNC(BindGraphicsPipeline, name)          \
-    ASSIGN_DRIVER_FUNC(SetViewport, name)                   \
-    ASSIGN_DRIVER_FUNC(SetScissor, name)                    \
+    ASSIGN_DRIVER_FUNC(SetViewports, name)                  \
+    ASSIGN_DRIVER_FUNC(SetScissors, name)                   \
     ASSIGN_DRIVER_FUNC(SetBlendConstants, name)             \
     ASSIGN_DRIVER_FUNC(SetStencilReference, name)           \
     ASSIGN_DRIVER_FUNC(BindVertexBuffers, name)             \

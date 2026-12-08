@@ -990,8 +990,8 @@ typedef struct VulkanCommandBuffer
 
     // Dynamic state
 
-    VkViewport currentViewport;
-    VkRect2D currentScissor;
+    VkViewport currentViewports[16];
+    VkRect2D currentScissors[16];
     float blendConstants[4];
     Uint8 stencilRef;
 
@@ -3268,6 +3268,16 @@ static void VULKAN_INTERNAL_DestroyCommandPool(
 
     for (i = 0; i < commandPool->inactiveCommandBufferCount; i += 1) {
         commandBuffer = commandPool->inactiveCommandBuffers[i];
+
+        renderer->vkDestroyQueryPool(
+            renderer->logicalDevice,
+            commandBuffer->occlusionQueryPool,
+            NULL);
+
+        renderer->vkDestroyQueryPool(
+            renderer->logicalDevice,
+            commandBuffer->timestampQueryPool,
+            NULL);
 
         SDL_free(commandBuffer->presentDatas);
         SDL_free(commandBuffer->waitSemaphores);
@@ -7675,67 +7685,83 @@ static VulkanFramebuffer *VULKAN_INTERNAL_FetchFramebuffer(
     return vulkanFramebuffer;
 }
 
-static void VULKAN_INTERNAL_SetCurrentViewport(
+static void VULKAN_INTERNAL_SetCurrentViewports(
     VulkanCommandBuffer *commandBuffer,
-    const SDL_GPUViewport *viewport)
+    Uint32 firstViewport,
+    const SDL_GPUViewport *viewports,
+    Uint32 numViewports)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
 
-    vulkanCommandBuffer->currentViewport.x = viewport->x;
-    vulkanCommandBuffer->currentViewport.width = viewport->w;
-    vulkanCommandBuffer->currentViewport.minDepth = viewport->min_depth;
-    vulkanCommandBuffer->currentViewport.maxDepth = viewport->max_depth;
+    for (Uint32 i = 0; i < numViewports; i += 1) {
+        vulkanCommandBuffer->currentViewports[firstViewport + i].x = viewports[i].x;
+        vulkanCommandBuffer->currentViewports[firstViewport + i].width = viewports[i].w;
+        vulkanCommandBuffer->currentViewports[firstViewport + i].minDepth = viewports[i].min_depth;
+        vulkanCommandBuffer->currentViewports[firstViewport + i].maxDepth = viewports[i].max_depth;
 
-    // Viewport flip for consistency with other backends
-    vulkanCommandBuffer->currentViewport.y = viewport->y + viewport->h;
-    vulkanCommandBuffer->currentViewport.height = -viewport->h;
+        // Viewport flip for consistency with other backends
+        vulkanCommandBuffer->currentViewports[firstViewport + i].y = viewports[i].y + viewports[i].h;
+        vulkanCommandBuffer->currentViewports[firstViewport + i].height = -viewports[i].h;
+    }
 
     renderer->vkCmdSetViewport(
         vulkanCommandBuffer->commandBuffer,
-        0,
-        1,
-        &vulkanCommandBuffer->currentViewport);
+        firstViewport,
+        numViewports,
+        vulkanCommandBuffer->currentViewports);
 }
 
-static void VULKAN_SetViewport(
+static void VULKAN_SetViewports(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPUViewport *viewport)
+    Uint32 first_viewport,
+    const SDL_GPUViewport *viewports,
+    Uint32 num_viewports)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
 
-    VULKAN_INTERNAL_SetCurrentViewport(
+    VULKAN_INTERNAL_SetCurrentViewports(
         vulkanCommandBuffer,
-        viewport);
+        first_viewport,
+        viewports,
+        num_viewports);
 }
 
 static void VULKAN_INTERNAL_SetCurrentScissor(
     VulkanCommandBuffer *vulkanCommandBuffer,
-    const SDL_Rect *scissor)
+    Uint32 firstScissor,
+    const SDL_Rect *scissors,
+    Uint32 numScissors)
 {
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
 
-    vulkanCommandBuffer->currentScissor.offset.x = scissor->x;
-    vulkanCommandBuffer->currentScissor.offset.y = scissor->y;
-    vulkanCommandBuffer->currentScissor.extent.width = scissor->w;
-    vulkanCommandBuffer->currentScissor.extent.height = scissor->h;
+    for (Uint32 i = 0; i < numScissors; i += 1) {
+        vulkanCommandBuffer->currentScissors[firstScissor + i].offset.x = scissors[i].x;
+        vulkanCommandBuffer->currentScissors[firstScissor + i].offset.y = scissors[i].y;
+        vulkanCommandBuffer->currentScissors[firstScissor + i].extent.width = scissors[i].w;
+        vulkanCommandBuffer->currentScissors[firstScissor + i].extent.height = scissors[i].h;
+    }
 
     renderer->vkCmdSetScissor(
         vulkanCommandBuffer->commandBuffer,
-        0,
-        1,
-        &vulkanCommandBuffer->currentScissor);
+        firstScissor,
+        numScissors,
+        vulkanCommandBuffer->currentScissors);
 }
 
-static void VULKAN_SetScissor(
+static void VULKAN_SetScissors(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_Rect *scissor)
+    Uint32 first_scissor,
+    const SDL_Rect *scissors,
+    Uint32 num_scissors)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
 
     VULKAN_INTERNAL_SetCurrentScissor(
         vulkanCommandBuffer,
-        scissor);
+        first_scissor,
+        scissors,
+        num_scissors);
 }
 
 static void VULKAN_INTERNAL_SetCurrentBlendConstants(
@@ -8098,8 +8124,8 @@ static void VULKAN_BeginRenderPass(
     Uint32 clearCount = 0;
     Uint32 totalColorAttachmentCount = 0;
     Uint32 i;
-    SDL_GPUViewport defaultViewport;
-    SDL_Rect defaultScissor;
+    SDL_GPUViewport defaultViewports[16];
+    SDL_Rect defaultScissors[16];
     SDL_FColor defaultBlendConstants;
     Uint32 framebufferWidth = SDL_MAX_UINT32;
     Uint32 framebufferHeight = SDL_MAX_UINT32;
@@ -8322,7 +8348,7 @@ static void VULKAN_BeginRenderPass(
 
     vulkanCommandBuffer->occlusionBuffer = occlusionBuffer;
 
-    if (renderPassInfo->timestamp_info != NULL) {
+    if (renderPassInfo->timestamp_info != NULL && renderer->physicalDeviceProperties.properties.limits.timestampPeriod != 0) {
         vulkanCommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
         vulkanCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
         vulkanCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
@@ -8340,6 +8366,26 @@ static void VULKAN_BeginRenderPass(
     renderPassBeginInfo.renderArea.offset.x = 0;
     renderPassBeginInfo.renderArea.offset.y = 0;
 
+    if (renderPassInfo->multiview) {
+        Uint32 viewMask = 0;
+
+        for (i = 0; i < renderPassInfo->num_views; i += 1) {
+            viewMask <<= 1;
+        }
+
+        VkRenderPassMultiviewCreateInfo multiviewCreateInfo;
+        multiviewCreateInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO;
+        multiviewCreateInfo.pNext = NULL;
+        multiviewCreateInfo.subpassCount = 1;
+        multiviewCreateInfo.pViewMasks = &viewMask;
+        multiviewCreateInfo.dependencyCount = 0;
+        multiviewCreateInfo.pViewOffsets = NULL;
+        multiviewCreateInfo.correlationMaskCount = 0;
+        multiviewCreateInfo.pCorrelationMasks = NULL;
+
+        renderPassBeginInfo.pNext = &multiviewCreateInfo;
+    }
+
     renderer->vkCmdBeginRenderPass(
         vulkanCommandBuffer->commandBuffer,
         &renderPassBeginInfo,
@@ -8348,26 +8394,35 @@ static void VULKAN_BeginRenderPass(
     SDL_stack_free(clearValues);
 
     // Set sensible default states
+    Uint32 numViews = renderPassInfo->multiview ? renderPassInfo->num_views : 1;
 
-    defaultViewport.x = 0;
-    defaultViewport.y = 0;
-    defaultViewport.w = (float)framebufferWidth;
-    defaultViewport.h = (float)framebufferHeight;
-    defaultViewport.min_depth = 0;
-    defaultViewport.max_depth = 1;
+    for (i = 0; i < numViews; i += 1) {
+        defaultViewports[i].x = 0;
+        defaultViewports[i].y = 0;
+        defaultViewports[i].w = (float)framebufferWidth;
+        defaultViewports[i].h = (float)framebufferHeight;
+        defaultViewports[i].min_depth = 0;
+        defaultViewports[i].max_depth = 1;
+    }
 
-    VULKAN_INTERNAL_SetCurrentViewport(
+    VULKAN_INTERNAL_SetCurrentViewports(
         vulkanCommandBuffer,
-        &defaultViewport);
+        0,
+        defaultViewports,
+        numViews);
 
-    defaultScissor.x = 0;
-    defaultScissor.y = 0;
-    defaultScissor.w = (Sint32)framebufferWidth;
-    defaultScissor.h = (Sint32)framebufferHeight;
+    for (i = 0; i < numViews; i += 1) {
+        defaultScissors[i].x = 0;
+        defaultScissors[i].y = 0;
+        defaultScissors[i].w = (Sint32)framebufferWidth;
+        defaultScissors[i].h = (Sint32)framebufferHeight;
+    }
 
     VULKAN_INTERNAL_SetCurrentScissor(
         vulkanCommandBuffer,
-        &defaultScissor);
+        0,
+        defaultScissors,
+        numViews);
 
     defaultBlendConstants.r = 1.0f;
     defaultBlendConstants.g = 1.0f;
@@ -8802,7 +8857,7 @@ static void VULKAN_BeginComputePass(
             buffer);
     }
 
-    if (computePassInfo->timestamp_info != NULL) {
+    if (computePassInfo->timestamp_info != NULL && renderer->physicalDeviceProperties.properties.limits.timestampPeriod != 0) {
         vulkanCommandBuffer->timestampBuffer = computePassInfo->timestamp_info->timestamp_buffer;
         vulkanCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
         vulkanCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
@@ -9408,7 +9463,7 @@ static void VULKAN_BeginCopyPass(
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
 
-    if (vulkanCommandBuffer->timestampBuffer != NULL) {
+    if (copyPassInfo->timestamp_info != NULL && renderer->physicalDeviceProperties.properties.limits.timestampPeriod != 0) {
         vulkanCommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
         vulkanCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
         vulkanCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
@@ -10058,8 +10113,7 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
         &occlusionQueryPool);
 
     if (result != VK_SUCCESS) {
-        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create occlusion query pool when allocating command buffer!");
-        return false;
+        occlusionQueryPool = VK_NULL_HANDLE;
     }
 
     vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
@@ -10072,8 +10126,7 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
         &timestampQueryPool);
 
     if (result != VK_SUCCESS) {
-        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp query pool when allocating command buffer!");
-        return false;
+        timestampQueryPool = VK_NULL_HANDLE;
     }
 
     vulkanCommandPool->inactiveCommandBufferCapacity += 1;
@@ -10194,7 +10247,10 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
     commandBuffer->swapchainRequested = false;
 
     commandBuffer->occlusionQueryPool = occlusionQueryPool;
+    commandBuffer->occlusionBuffer = NULL;
+
     commandBuffer->timestampQueryPool = timestampQueryPool;
+    commandBuffer->timestampBuffer = NULL;
 
     // Pool it!
 
@@ -12927,7 +12983,8 @@ static Uint8 VULKAN_INTERNAL_IsDeviceSuitable(
         (!deviceFeatures.shaderClipDistance && features->desiredVulkan10DeviceFeatures.shaderClipDistance) ||
         (!deviceFeatures.drawIndirectFirstInstance && features->desiredVulkan10DeviceFeatures.drawIndirectFirstInstance) ||
         (!deviceFeatures.sampleRateShading && features->desiredVulkan10DeviceFeatures.sampleRateShading) ||
-        (!deviceFeatures.samplerAnisotropy && features->desiredVulkan10DeviceFeatures.samplerAnisotropy)) {
+        (!deviceFeatures.samplerAnisotropy && features->desiredVulkan10DeviceFeatures.samplerAnisotropy) ||
+        (!deviceFeatures.multiViewport && features->desiredVulkan10DeviceFeatures.multiViewport)) {
         return 0;
     }
 
@@ -13436,6 +13493,7 @@ static bool VULKAN_INTERNAL_PrepareVulkan(
     features->desiredVulkan10DeviceFeatures.independentBlend = VK_TRUE;
     features->desiredVulkan10DeviceFeatures.sampleRateShading = VK_TRUE;
     features->desiredVulkan10DeviceFeatures.imageCubeArray = VK_TRUE;
+    features->desiredVulkan10DeviceFeatures.multiViewport = VK_TRUE;
 
     // Handle opt-in device features
     VULKAN_INTERNAL_AddOptInVulkanOptions(props, renderer, features);

@@ -1454,6 +1454,7 @@ typedef enum SDL_GPUSwapchainComposition
  * \since This struct is available since SDL 3.2.0.
  *
  * \sa SDL_SetGPUViewport
+ * \sa SDL_SetGPUViewports
  */
 typedef struct SDL_GPUViewport
 {
@@ -2357,6 +2358,8 @@ typedef struct SDL_GPURenderPassInfo
     const SDL_GPUColorTargetInfo *color_target_infos;                                          /**< An array of texture subresources with corresponding clear values and load/store ops. May be NULL.  */
     Uint32 num_color_targets;                                                                  /**< The number of color targets in the color_target_infos array. */
     const SDL_GPUDepthStencilTargetInfo2 *depth_stencil_target_info;                           /**< A texture subresource with corresponding clear value and load/store ops, may be NULL. */
+    bool multiview;                                                                            /**< Specifies if the render pass uses multiple views. */
+    Uint32 num_views;                                                                          /**< The number of views in the render pass. Ignored if multiview is false. */
     const SDL_GPUStorageTextureReadWriteBinding *readwrite_vertex_storage_texture_bindings;    /**< An array of read-write texture bindings for use in the vertex shader. May be NULL.  */
     Uint32 num_readwrite_vertex_storage_texture_bindings;                                      /**< The number of read-write texture bindings in the readwrite_vertex_storage_texture_bindings array. */
     const SDL_GPUStorageBufferReadWriteBinding *readwrite_vertex_storage_buffer_bindings;      /**< An array of read-write buffer bindings for use in the vertex shader. May be NULL.  */
@@ -4255,10 +4258,29 @@ extern SDL_DECLSPEC void SDLCALL SDL_BindGPUGraphicsPipeline(
  * \param viewport the viewport to set.
  *
  * \since This function is available since SDL 3.2.0.
+ *
+ * \sa SDL_SetGPUViewports
  */
 extern SDL_DECLSPEC void SDLCALL SDL_SetGPUViewport(
     SDL_GPURenderPass *render_pass,
     const SDL_GPUViewport *viewport);
+
+/**
+ * Sets the current viewport states on a command buffer.
+ * Compatible with multiview rendering.
+ *
+ * \param render_pass a render pass handle.
+ * \param first_viewport the viewport index to begin setting from.
+ * \param viewports an array of viewports to set.
+ * \param num_viewports the number of viewports in the viewports array.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC void SDLCALL SDL_SetGPUViewports(
+    SDL_GPURenderPass *render_pass,
+    Uint32 first_viewport,
+    const SDL_GPUViewport *viewports,
+    Uint32 num_viewports);
 
 /**
  * Sets the current scissor state on a command buffer.
@@ -4271,6 +4293,23 @@ extern SDL_DECLSPEC void SDLCALL SDL_SetGPUViewport(
 extern SDL_DECLSPEC void SDLCALL SDL_SetGPUScissor(
     SDL_GPURenderPass *render_pass,
     const SDL_Rect *scissor);
+
+/**
+ * Sets the current scissor states on a command buffer.
+ * Compatible with multiview rendering.
+ *
+ * \param render_pass a render pass handle.
+ * \param first_scissor the scissor index to begin setting from.
+ * \param scissors an array of scissor areas to set.
+ * \param num_scissors the number of scissor areas in the scissor array.
+ *
+ * \since This function is available since SDL 3.6.0.
+ */
+extern SDL_DECLSPEC void SDLCALL SDL_SetGPUScissors(
+    SDL_GPURenderPass *render_pass,
+    Uint32 first_scissor,
+    const SDL_Rect *scissors,
+    Uint32 num_scissors);
 
 /**
  * Sets the current blend constants on a command buffer.

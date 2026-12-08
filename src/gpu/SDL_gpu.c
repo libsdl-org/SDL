@@ -2067,58 +2067,94 @@ void SDL_SetGPUViewport(
     SDL_GPURenderPass *render_pass,
     const SDL_GPUViewport *viewport)
 {
+    SDL_SetGPUViewports(render_pass, 0, viewport, 1);
+}
+
+void SDL_SetGPUViewports(
+    SDL_GPURenderPass *render_pass,
+    Uint32 first_viewport,
+    const SDL_GPUViewport *viewports,
+    Uint32 num_viewports)
+{
     CHECK_PARAM(render_pass == NULL) {
         SDL_InvalidParamError("render_pass");
         return;
     }
-    CHECK_PARAM(viewport == NULL) {
+    CHECK_PARAM(viewports == NULL) {
         SDL_InvalidParamError("viewport");
         return;
+    }
+
+    if (first_viewport + num_viewports > 16) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "scissor count cannot exceed 16");
+        num_viewports = first_viewport + num_viewports - 16;
     }
 
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
 
         RenderPass *pass = (RenderPass *)render_pass;
-        if (((viewport->x + viewport->w) > pass->max_viewport_width) ||
-            ((viewport->y + viewport->h) > pass->max_viewport_height)) {
-            SDL_assert_release(!"Viewport size exceeds current render target dimensions");
-            return;
+        for (Uint32 i = first_viewport; i < first_viewport + num_viewports; i += 1) {
+            if (((viewports[i].x + viewports[i].w) > pass->max_viewport_width) ||
+                ((viewports[i].y + viewports[i].h) > pass->max_viewport_height)) {
+                SDL_assert_release(!"Viewport size exceeds current render target dimensions");
+                return;
+            }
         }
     }
 
-    RENDERPASS_DEVICE->SetViewport(
+    RENDERPASS_DEVICE->SetViewports(
         RENDERPASS_COMMAND_BUFFER,
-        viewport);
+        first_viewport,
+        viewports,
+        num_viewports);
 }
 
 void SDL_SetGPUScissor(
     SDL_GPURenderPass *render_pass,
     const SDL_Rect *scissor)
 {
+    SDL_SetGPUScissors(render_pass, 0, scissor, 1);
+}
+
+void SDL_SetGPUScissors(
+    SDL_GPURenderPass *render_pass,
+    Uint32 first_scissor,
+    const SDL_Rect *scissors,
+    Uint32 num_scissors)
+{
     CHECK_PARAM(render_pass == NULL) {
         SDL_InvalidParamError("render_pass");
         return;
     }
-    CHECK_PARAM(scissor == NULL) {
+    CHECK_PARAM(scissors == NULL) {
         SDL_InvalidParamError("scissor");
         return;
+    }
+
+    if (first_scissor + num_scissors > 16) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "scissor count cannot exceed 16");
+        num_scissors = first_scissor + num_scissors - 16;
     }
 
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
 
-        RenderPass *pass = (RenderPass *)render_pass;
-        if (((Uint32) (scissor->x + scissor->w) > pass->max_viewport_width) ||
-            ((Uint32) (scissor->y + scissor->h) > pass->max_viewport_height)) {
-            SDL_assert_release(!"Scissor rectangle size exceeds current render target dimensions");
-            return;
+        for (Uint32 i = first_scissor; i < first_scissor + num_scissors; i += 1) {
+            RenderPass *pass = (RenderPass *)render_pass;
+            if (((Uint32) (scissors[i].x + scissors[i].w) > pass->max_viewport_width) ||
+                ((Uint32) (scissors[i].y + scissors[i].h) > pass->max_viewport_height)) {
+                SDL_assert_release(!"Scissor rectangle size exceeds current render target dimensions");
+                return;
+            }
         }
     }
 
-    RENDERPASS_DEVICE->SetScissor(
+    RENDERPASS_DEVICE->SetScissors(
         RENDERPASS_COMMAND_BUFFER,
-        scissor);
+        first_scissor,
+        scissors,
+        num_scissors);
 }
 
 void SDL_SetGPUBlendConstants(

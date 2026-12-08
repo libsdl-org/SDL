@@ -559,6 +559,9 @@ typedef struct MetalCommandBuffer
     Uint32 indexBufferOffset;
     SDL_GPUIndexElementSize index_element_size;
 
+    MTLViewport viewports[16];
+    MTLScissorRect scissors[16];
+
     // Copy Pass
     id<MTLBlitCommandEncoder> blitEncoder;
 
@@ -2341,39 +2344,45 @@ static void METAL_INTERNAL_ReturnUniformBufferToPool(
     uniformBuffer->drawOffset = 0;
 }
 
-static void METAL_SetViewport(
+static void METAL_SetViewports(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPUViewport *viewport)
+    Uint32 firstViewport,
+    const SDL_GPUViewport *viewports,
+    Uint32 numViewports)
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
-        MTLViewport metalViewport;
 
-        metalViewport.originX = viewport->x;
-        metalViewport.originY = viewport->y;
-        metalViewport.width = viewport->w;
-        metalViewport.height = viewport->h;
-        metalViewport.znear = viewport->min_depth;
-        metalViewport.zfar = viewport->max_depth;
+        for (Uint32 i = 0; i < numViewports; i += 1) {
+            metalCommandBuffer->viewports[firstViewport + i].originX = viewports[i].x;
+            metalCommandBuffer->viewports[firstViewport + i].originY = viewports[i].y;
+            metalCommandBuffer->viewports[firstViewport + i].width = viewports[i].w;
+            metalCommandBuffer->viewports[firstViewport + i].height = viewports[i].h;
+            metalCommandBuffer->viewports[firstViewport + i].znear = viewports[i].min_depth;
+            metalCommandBuffer->viewports[firstViewport + i].zfar = viewports[i].max_depth;
+        }
 
-        [metalCommandBuffer->renderEncoder setViewport:metalViewport];
+        [metalCommandBuffer->renderEncoder setViewports:metalCommandBuffer->viewports count:firstViewport + numViewports];
     }
 }
 
-static void METAL_SetScissor(
+static void METAL_SetScissors(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_Rect *scissor)
+    Uint32 firstScissor,
+    const SDL_Rect *scissors,
+    Uint32 numScissors)
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
-        MTLScissorRect metalScissor;
 
-        metalScissor.x = scissor->x;
-        metalScissor.y = scissor->y;
-        metalScissor.width = scissor->w;
-        metalScissor.height = scissor->h;
+        for (Uint32 i = 0; i < numScissors; i += 1) {
+            metalCommandBuffer->scissors[firstScissor + i].x = scissors[i].x;
+            metalCommandBuffer->scissors[firstScissor + i].y = scissors[i].y;
+            metalCommandBuffer->scissors[firstScissor + i].width = scissors[i].w;
+            metalCommandBuffer->scissors[firstScissor + i].height = scissors[i].h;
+        }
 
-        [metalCommandBuffer->renderEncoder setScissorRect:metalScissor];
+        [metalCommandBuffer->renderEncoder setScissorRects:metalCommandBuffer->scissors count:numScissors];
     }
 }
 
@@ -2410,8 +2419,8 @@ static void METAL_BeginRenderPass(
         MTLRenderPassDescriptor *passDescriptor = [MTLRenderPassDescriptor renderPassDescriptor];
         Uint32 vpWidth = UINT_MAX;
         Uint32 vpHeight = UINT_MAX;
-        SDL_GPUViewport viewport;
-        SDL_Rect scissorRect;
+        SDL_GPUViewport viewports[16];
+        SDL_Rect scissors[16];
         SDL_FColor blendConstants;
 
         const SDL_GPUColorTargetInfo *colorTargetInfos = renderPassInfo->color_target_infos;
@@ -2620,19 +2629,33 @@ static void METAL_BeginRenderPass(
         }
 
         // Set sensible default states
-        viewport.x = 0;
-        viewport.y = 0;
-        viewport.w = vpWidth;
-        viewport.h = vpHeight;
-        viewport.min_depth = 0;
-        viewport.max_depth = 1;
-        METAL_SetViewport(commandBuffer, &viewport);
+        Uint32 numViews = renderPassInfo->multiview ? renderPassInfo->num_views : 1;
 
-        scissorRect.x = 0;
-        scissorRect.y = 0;
-        scissorRect.w = vpWidth;
-        scissorRect.h = vpHeight;
-        METAL_SetScissor(commandBuffer, &scissorRect);
+        for (Uint32 i = 0; i < numViews; i += 1) {
+            viewports[i].x = 0;
+            viewports[i].y = 0;
+            viewports[i].w = vpWidth;
+            viewports[i].h = vpHeight;
+            viewports[i].min_depth = 0;
+            viewports[i].max_depth = 1;
+        }
+        METAL_SetViewports(
+            commandBuffer,
+            0,
+            viewports,
+            numViews);
+
+        for (Uint32 i = 0; i < numViews; i += 1) {
+            scissors[i].x = 0;
+            scissors[i].y = 0;
+            scissors[i].w = vpWidth;
+            scissors[i].h = vpHeight;
+        }
+        METAL_SetScissors(
+            commandBuffer,
+            0,
+            scissors,
+            numViews);
 
         blendConstants.r = 1.0f;
         blendConstants.g = 1.0f;
