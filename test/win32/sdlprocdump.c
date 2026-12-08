@@ -30,7 +30,6 @@
 #define EXCEPTION_COLLIDED_UNWIND 0x40
 #endif
 
-#include <inttypes.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
