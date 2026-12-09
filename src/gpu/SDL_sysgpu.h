@@ -41,7 +41,6 @@
 #define MAX_PRESENT_COUNT              16
 #define MAX_FRAMES_IN_FLIGHT           3
 #define MAX_OCCLUSION_QUERIES_PER_PASS 128
-#define MAX_MULTIVIEW_VIEWS            8
 
 // Common Structs
 
@@ -803,17 +802,13 @@ struct SDL_GPUDevice
         SDL_GPUCommandBuffer *commandBuffer,
         SDL_GPUGraphicsPipeline *graphicsPipeline);
 
-    void (*SetViewports)(
+    void (*SetViewport)(
         SDL_GPUCommandBuffer *commandBuffer,
-        Uint32 first_viewport,
-        const SDL_GPUViewport *viewports,
-        Uint32 num_viewports);
+        const SDL_GPUViewport *viewport);
 
-    void (*SetScissors)(
+    void (*SetScissor)(
         SDL_GPUCommandBuffer *commandBuffer,
-        Uint32 first_scissor,
-        const SDL_Rect *scissors,
-        Uint32 num_scissors);
+        const SDL_Rect *scissor);
 
     void (*SetBlendConstants)(
         SDL_GPUCommandBuffer *commandBuffer,
@@ -1178,8 +1173,8 @@ struct SDL_GPUDevice
     ASSIGN_DRIVER_FUNC(ReleaseGraphicsPipeline, name)       \
     ASSIGN_DRIVER_FUNC(BeginRenderPass, name)               \
     ASSIGN_DRIVER_FUNC(BindGraphicsPipeline, name)          \
-    ASSIGN_DRIVER_FUNC(SetViewports, name)                  \
-    ASSIGN_DRIVER_FUNC(SetScissors, name)                   \
+    ASSIGN_DRIVER_FUNC(SetViewport, name)                   \
+    ASSIGN_DRIVER_FUNC(SetScissor, name)                    \
     ASSIGN_DRIVER_FUNC(SetBlendConstants, name)             \
     ASSIGN_DRIVER_FUNC(SetStencilReference, name)           \
     ASSIGN_DRIVER_FUNC(BindVertexBuffers, name)             \

@@ -559,9 +559,6 @@ typedef struct MetalCommandBuffer
     Uint32 indexBufferOffset;
     SDL_GPUIndexElementSize index_element_size;
 
-    MTLViewport viewports[16];
-    MTLScissorRect scissors[16];
-
     // Copy Pass
     id<MTLBlitCommandEncoder> blitEncoder;
 
@@ -2344,73 +2341,39 @@ static void METAL_INTERNAL_ReturnUniformBufferToPool(
     uniformBuffer->drawOffset = 0;
 }
 
-static void METAL_SetViewports(
+static void METAL_SetViewport(
     SDL_GPUCommandBuffer *commandBuffer,
-    Uint32 firstViewport,
-    const SDL_GPUViewport *viewports,
-    Uint32 numViewports)
+    const SDL_GPUViewport *viewport)
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
+        MTLViewport metalViewport;
 
-        if (@available(macOS 10.13, iOS 12, tvOS 14.5, *)) {
-            for (Uint32 i = 0; i < numViewports; i += 1) {
-                metalCommandBuffer->viewports[firstViewport + i].originX = viewports[i].x;
-                metalCommandBuffer->viewports[firstViewport + i].originY = viewports[i].y;
-                metalCommandBuffer->viewports[firstViewport + i].width = viewports[i].w;
-                metalCommandBuffer->viewports[firstViewport + i].height = viewports[i].h;
-                metalCommandBuffer->viewports[firstViewport + i].znear = viewports[i].min_depth;
-                metalCommandBuffer->viewports[firstViewport + i].zfar = viewports[i].max_depth;
-            }
+        metalViewport.originX = viewport->x;
+        metalViewport.originY = viewport->y;
+        metalViewport.width = viewport->w;
+        metalViewport.height = viewport->h;
+        metalViewport.znear = viewport->min_depth;
+        metalViewport.zfar = viewport->max_depth;
 
-            [metalCommandBuffer->renderEncoder setViewports:metalCommandBuffer->viewports count:firstViewport + numViewports];
-        } else {
-            if (firstViewport + numViewports > 1) {
-                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Multiview is not supported on older Apple devices!");
-            }
-
-            metalCommandBuffer->viewports[0].originX = viewports[0].x;
-            metalCommandBuffer->viewports[0].originY = viewports[0].y;
-            metalCommandBuffer->viewports[0].width = viewports[0].w;
-            metalCommandBuffer->viewports[0].height = viewports[0].h;
-            metalCommandBuffer->viewports[0].znear = viewports[0].min_depth;
-            metalCommandBuffer->viewports[0].zfar = viewports[0].max_depth;
-
-            [metalCommandBuffer->renderEncoder setViewport:metalCommandBuffer->viewports[0]];
-        }
+        [metalCommandBuffer->renderEncoder setViewport:metalViewport];
     }
 }
 
-static void METAL_SetScissors(
+static void METAL_SetScissor(
     SDL_GPUCommandBuffer *commandBuffer,
-    Uint32 firstScissor,
-    const SDL_Rect *scissors,
-    Uint32 numScissors)
+    const SDL_Rect *scissor)
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
+        MTLScissorRect metalScissor;
 
-        if (@available(macOS 10.13, iOS 12, tvOS 14.5, *)) {
-            for (Uint32 i = 0; i < numScissors; i += 1) {
-                metalCommandBuffer->scissors[firstScissor + i].x = scissors[i].x;
-                metalCommandBuffer->scissors[firstScissor + i].y = scissors[i].y;
-                metalCommandBuffer->scissors[firstScissor + i].width = scissors[i].w;
-                metalCommandBuffer->scissors[firstScissor + i].height = scissors[i].h;
-            }
+        metalScissor.x = scissor->x;
+        metalScissor.y = scissor->y;
+        metalScissor.width = scissor->w;
+        metalScissor.height = scissor->h;
 
-            [metalCommandBuffer->renderEncoder setScissorRects:metalCommandBuffer->scissors count:numScissors];
-        } else {
-            if (firstScissor + numScissors > 1) {
-                SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Multiview is not supported on older Apple devices!");
-            }
-
-            metalCommandBuffer->scissors[0].x = scissors[0].x;
-            metalCommandBuffer->scissors[0].y = scissors[0].y;
-            metalCommandBuffer->scissors[0].width = scissors[0].w;
-            metalCommandBuffer->scissors[0].height = scissors[0].h;
-
-            [metalCommandBuffer->renderEncoder setScissorRect:metalCommandBuffer->scissors[0]];
-        }
+        [metalCommandBuffer->renderEncoder setScissorRect:metalScissor];
     }
 }
 
@@ -2447,8 +2410,8 @@ static void METAL_BeginRenderPass(
         MTLRenderPassDescriptor *passDescriptor = [MTLRenderPassDescriptor renderPassDescriptor];
         Uint32 vpWidth = UINT_MAX;
         Uint32 vpHeight = UINT_MAX;
-        SDL_GPUViewport viewports[MAX_MULTIVIEW_VIEWS];
-        SDL_Rect scissors[MAX_MULTIVIEW_VIEWS];
+        SDL_GPUViewport viewport;
+        SDL_Rect scissorRect;
         SDL_FColor blendConstants;
 
         const SDL_GPUColorTargetInfo *colorTargetInfos = renderPassInfo->color_target_infos;
@@ -2657,59 +2620,19 @@ static void METAL_BeginRenderPass(
         }
 
         // Set sensible default states
-        SDL_zeroa(viewports);
-        SDL_zeroa(scissors);
-        Uint32 numViews = 1;
+        viewport.x = 0;
+        viewport.y = 0;
+        viewport.w = vpWidth;
+        viewport.h = vpHeight;
+        viewport.min_depth = 0;
+        viewport.max_depth = 1;
+        METAL_SetViewport(commandBuffer, &viewport);
 
-        if (renderPassInfo->viewmask != 0) {
-            for (Uint32 i = 0; i < MAX_MULTIVIEW_VIEWS; i += 1) {
-                if (renderPassInfo->viewmask & (1 << i)) {
-                    viewports[i].x = 0;
-                    viewports[i].y = 0;
-                    viewports[i].w = vpWidth;
-                    viewports[i].h = vpHeight;
-                    viewports[i].min_depth = 0;
-                    viewports[i].max_depth = 1;
-
-                    scissors[i].x = 0;
-                    scissors[i].y = 0;
-                    scissors[i].w = vpWidth;
-                    scissors[i].h = vpHeight;
-
-                    numViews = i;
-                }
-            }
-        } else {
-            viewports[0].x = 0;
-            viewports[0].y = 0;
-            viewports[0].w = vpWidth;
-            viewports[0].h = vpHeight;
-            viewports[0].min_depth = 0;
-            viewports[0].max_depth = 1;
-
-            scissors[0].x = 0;
-            scissors[0].y = 0;
-            scissors[0].w = vpWidth;
-            scissors[0].h = vpHeight;
-        }
-
-        METAL_SetViewports(
-            commandBuffer,
-            0,
-            viewports,
-            numViews);
-
-        for (Uint32 i = 0; i < numViews; i += 1) {
-            scissors[i].x = 0;
-            scissors[i].y = 0;
-            scissors[i].w = vpWidth;
-            scissors[i].h = vpHeight;
-        }
-        METAL_SetScissors(
-            commandBuffer,
-            0,
-            scissors,
-            numViews);
+        scissorRect.x = 0;
+        scissorRect.y = 0;
+        scissorRect.w = vpWidth;
+        scissorRect.h = vpHeight;
+        METAL_SetScissor(commandBuffer, &scissorRect);
 
         blendConstants.r = 1.0f;
         blendConstants.g = 1.0f;

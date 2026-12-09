@@ -2067,94 +2067,58 @@ void SDL_SetGPUViewport(
     SDL_GPURenderPass *render_pass,
     const SDL_GPUViewport *viewport)
 {
-    SDL_SetGPUViewports(render_pass, 0, viewport, 1);
-}
-
-void SDL_SetGPUViewports(
-    SDL_GPURenderPass *render_pass,
-    Uint32 first_viewport,
-    const SDL_GPUViewport *viewports,
-    Uint32 num_viewports)
-{
     CHECK_PARAM(render_pass == NULL) {
         SDL_InvalidParamError("render_pass");
         return;
     }
-    CHECK_PARAM(viewports == NULL) {
+    CHECK_PARAM(viewport == NULL) {
         SDL_InvalidParamError("viewport");
         return;
-    }
-
-    if (first_viewport + num_viewports > 16) {
-        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "scissor count cannot exceed 16");
-        num_viewports = first_viewport + num_viewports - 16;
     }
 
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
 
         RenderPass *pass = (RenderPass *)render_pass;
-        for (Uint32 i = first_viewport; i < first_viewport + num_viewports; i += 1) {
-            if (((viewports[i].x + viewports[i].w) > pass->max_viewport_width) ||
-                ((viewports[i].y + viewports[i].h) > pass->max_viewport_height)) {
-                SDL_assert_release(!"Viewport size exceeds current render target dimensions");
-                return;
-            }
+        if (((viewport->x + viewport->w) > pass->max_viewport_width) ||
+            ((viewport->y + viewport->h) > pass->max_viewport_height)) {
+            SDL_assert_release(!"Viewport size exceeds current render target dimensions");
+            return;
         }
     }
 
-    RENDERPASS_DEVICE->SetViewports(
+    RENDERPASS_DEVICE->SetViewport(
         RENDERPASS_COMMAND_BUFFER,
-        first_viewport,
-        viewports,
-        num_viewports);
+        viewport);
 }
 
 void SDL_SetGPUScissor(
     SDL_GPURenderPass *render_pass,
     const SDL_Rect *scissor)
 {
-    SDL_SetGPUScissors(render_pass, 0, scissor, 1);
-}
-
-void SDL_SetGPUScissors(
-    SDL_GPURenderPass *render_pass,
-    Uint32 first_scissor,
-    const SDL_Rect *scissors,
-    Uint32 num_scissors)
-{
     CHECK_PARAM(render_pass == NULL) {
         SDL_InvalidParamError("render_pass");
         return;
     }
-    CHECK_PARAM(scissors == NULL) {
+    CHECK_PARAM(scissor == NULL) {
         SDL_InvalidParamError("scissor");
         return;
-    }
-
-    if (first_scissor + num_scissors > 16) {
-        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "scissor count cannot exceed 16");
-        num_scissors = first_scissor + num_scissors - 16;
     }
 
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
 
-        for (Uint32 i = first_scissor; i < first_scissor + num_scissors; i += 1) {
-            RenderPass *pass = (RenderPass *)render_pass;
-            if (((Uint32) (scissors[i].x + scissors[i].w) > pass->max_viewport_width) ||
-                ((Uint32) (scissors[i].y + scissors[i].h) > pass->max_viewport_height)) {
-                SDL_assert_release(!"Scissor rectangle size exceeds current render target dimensions");
-                return;
-            }
+        RenderPass *pass = (RenderPass *)render_pass;
+        if (((Uint32) (scissor->x + scissor->w) > pass->max_viewport_width) ||
+            ((Uint32) (scissor->y + scissor->h) > pass->max_viewport_height)) {
+            SDL_assert_release(!"Scissor rectangle size exceeds current render target dimensions");
+            return;
         }
     }
 
-    RENDERPASS_DEVICE->SetScissors(
+    RENDERPASS_DEVICE->SetScissor(
         RENDERPASS_COMMAND_BUFFER,
-        first_scissor,
-        scissors,
-        num_scissors);
+        scissor);
 }
 
 void SDL_SetGPUBlendConstants(
@@ -2712,7 +2676,7 @@ SDL_GPUComputePass *SDL_BeginGPUComputePass2(
         CHECK_COMMAND_BUFFER_RETURN_NULL
         CHECK_ANY_PASS_IN_PROGRESS("Cannot begin compute pass during another pass!", NULL);
 
-        for (Uint32 i = 0; i < compute_pass_info->num_readwrite_storage_texture_bindings; i += 1) {
+        for (Uint32 i = 0; i < compute_pass_info->num_readwrite_storage_buffer_bindings; i += 1) {
             TextureCommonHeader *header = (TextureCommonHeader *)compute_pass_info->readwrite_storage_texture_bindings[i].texture;
             if (!(header->info.usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) && !(header->info.usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE)) {
                 SDL_assert_release(!"Texture must be created with COMPUTE_STORAGE_WRITE or COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE flag");
