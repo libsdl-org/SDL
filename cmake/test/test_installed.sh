@@ -26,7 +26,7 @@ libdir=lib
 
 progname=$0
 
-while [[ $# -gt 0 ]]; do
+while [ $# -gt 0 ]; do
   case $1 in
     -h)
       echo "Usage: $progname [--prefix|-p PREFIX] [--libdir|-l LIBDIR]"
@@ -37,7 +37,7 @@ while [[ $# -gt 0 ]]; do
       shift # past argument
       shift # past value
       ;;
-    -l|--lib)
+    -l|--libdir)
       libdir="$2"
       shift # past argument
       shift # past value
