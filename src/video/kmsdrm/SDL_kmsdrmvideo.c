@@ -365,6 +365,12 @@ KMSDRM_FBInfo *KMSDRM_FBFromBO(_THIS, struct gbm_bo *bo)
     w = KMSDRM_gbm_bo_get_width(bo);
     h = KMSDRM_gbm_bo_get_height(bo);
     format = KMSDRM_gbm_bo_get_format(bo);
+    /* The window's surface is ARGB8888, but scanout ignores alpha, and some
+       planes take only XRGB8888 (virtio-gpu's primary plane): add the
+       framebuffer as XRGB8888, or drmModeSetCrtc() fails with EINVAL. */
+    if (format == GBM_FORMAT_ARGB8888) {
+        format = GBM_FORMAT_XRGB8888;
+    }
 
     if (KMSDRM_drmModeAddFB2WithModifiers &&
         KMSDRM_gbm_bo_get_modifier &&
