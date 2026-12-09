@@ -2141,7 +2141,7 @@ typedef struct SDL_GPUColorTargetInfo
 {
     SDL_GPUTexture *texture;         /**< The texture that will be used as a color target by a render pass. */
     Uint32 mip_level;                /**< The mip level to use as a color target. */
-    Uint32 layer_or_depth_plane;     /**< The layer index or depth plane to use as a color target. This value is treated as a layer index on 2D array and cube textures, and as a depth plane on 3D textures. */
+    Uint32 layer_or_depth_plane;     /**< The layer index or depth plane to use as a color target. This value is treated as a layer index on 2D array and cube textures, and as a depth plane on 3D textures. For multiview render passes, this value is ignored and it is assumed the entire array texture is bound. */
     SDL_FColor clear_color;          /**< The color to clear the color target to at the start of the render pass. Ignored if SDL_GPU_LOADOP_CLEAR is not used. */
     SDL_GPULoadOp load_op;           /**< What is done with the contents of the color target at the beginning of the render pass. */
     SDL_GPUStoreOp store_op;         /**< What is done with the results of the render pass. */
@@ -2358,8 +2358,7 @@ typedef struct SDL_GPURenderPassInfo
     const SDL_GPUColorTargetInfo *color_target_infos;                                          /**< An array of texture subresources with corresponding clear values and load/store ops. May be NULL.  */
     Uint32 num_color_targets;                                                                  /**< The number of color targets in the color_target_infos array. */
     const SDL_GPUDepthStencilTargetInfo2 *depth_stencil_target_info;                           /**< A texture subresource with corresponding clear value and load/store ops, may be NULL. */
-    bool multiview;                                                                            /**< Specifies if the render pass uses multiple views. */
-    Uint32 num_views;                                                                          /**< The number of views in the render pass. Ignored if multiview is false. */
+    Uint32 viewmask;                                                                           /**< A bitmask specifying the views that the render pass will use. If zero, there is only one view. If nonzero, multiview will be enabled and the pass requires 2D array texture targets with at least as many layers as the highest bit in the view mask. */
     const SDL_GPUStorageTextureReadWriteBinding *readwrite_vertex_storage_texture_bindings;    /**< An array of read-write texture bindings for use in the vertex shader. May be NULL.  */
     Uint32 num_readwrite_vertex_storage_texture_bindings;                                      /**< The number of read-write texture bindings in the readwrite_vertex_storage_texture_bindings array. */
     const SDL_GPUStorageBufferReadWriteBinding *readwrite_vertex_storage_buffer_bindings;      /**< An array of read-write buffer bindings for use in the vertex shader. May be NULL.  */

@@ -619,6 +619,8 @@ struct VulkanTexture
     Uint32 subresourceCount;
     VulkanTextureSubresource *subresources;
 
+    VkImageView multiviewTargetViews[MAX_MULTIVIEW_VIEWS];
+
     bool markedForDestroy; // so that defrag doesn't double-free
     bool externallyManaged; // true for XR swapchain images
     SDL_AtomicInt referenceCount;
@@ -921,6 +923,7 @@ typedef struct RenderPassHashTableKey
     Uint32 numResolveTargets;
     RenderPassDepthStencilTargetDescription depthStencilTargetDescription;
     VkSampleCountFlagBits sampleCount;
+    Uint32 viewmask;
 } RenderPassHashTableKey;
 
 typedef struct VulkanRenderPassHashTableValue
@@ -3212,6 +3215,17 @@ static void VULKAN_INTERNAL_DestroyTexture(
         }
     }
 
+    // Clean up multiview views.
+    for (Uint32 i = 0; i < texture->levelCount; i += 1) {
+        VULKAN_INTERNAL_RemoveFramebuffersContainingView(
+            renderer,
+            texture->multiviewTargetViews[i]);
+        renderer->vkDestroyImageView(
+            renderer->logicalDevice,
+            texture->multiviewTargetViews[i],
+            NULL);
+    }
+
     SDL_free(texture->subresources);
 
     if (texture->fullView) {
@@ -3638,6 +3652,7 @@ static Uint32 SDLCALL VULKAN_INTERNAL_RenderPassHashFunction(void *userdata, con
     result = result * hashFactor + hashTableKey->depthStencilTargetDescription.format;
 
     result = result * hashFactor + hashTableKey->sampleCount;
+    result = result * hashFactor + hashTableKey->viewmask;
 
     return result;
 }
@@ -3656,6 +3671,10 @@ static bool SDLCALL VULKAN_INTERNAL_RenderPassHashKeyMatch(void *userdata, const
     }
 
     if (a->sampleCount != b->sampleCount) {
+        return 0;
+    }
+
+    if (a->viewmask != b->viewmask) {
         return 0;
     }
 
@@ -4495,6 +4514,46 @@ static bool VULKAN_INTERNAL_CreateRenderTargetView(
     imageViewCreateInfo.subresourceRange.baseArrayLayer = layerOrDepth;
     imageViewCreateInfo.subresourceRange.layerCount = 1;
     imageViewCreateInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+
+    vulkanResult = renderer->vkCreateImageView(
+        renderer->logicalDevice,
+        &imageViewCreateInfo,
+        NULL,
+        pView);
+
+    if (vulkanResult != VK_SUCCESS) {
+        *pView = (VkImageView)VK_NULL_HANDLE;
+        CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkCreateImageView, false);
+    }
+
+    return true;
+}
+
+static bool VULKAN_INTERNAL_CreateMultiviewRenderTargetView(
+    VulkanRenderer *renderer,
+    VulkanTexture *texture,
+    Uint32 layerCount,
+    Uint32 level,
+    VkFormat format,
+    VkComponentMapping swizzle,
+    VkImageView *pView)
+{
+    VkResult vulkanResult;
+    VkImageViewCreateInfo imageViewCreateInfo;
+
+    // create framebuffer compatible views for RenderTarget
+    imageViewCreateInfo.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    imageViewCreateInfo.pNext = NULL;
+    imageViewCreateInfo.flags = 0;
+    imageViewCreateInfo.image = texture->image;
+    imageViewCreateInfo.format = format;
+    imageViewCreateInfo.components = swizzle;
+    imageViewCreateInfo.subresourceRange.aspectMask = texture->aspectFlags;
+    imageViewCreateInfo.subresourceRange.baseMipLevel = level;
+    imageViewCreateInfo.subresourceRange.levelCount = 1;
+    imageViewCreateInfo.subresourceRange.baseArrayLayer = 0;
+    imageViewCreateInfo.subresourceRange.layerCount = layerCount;
+    imageViewCreateInfo.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
 
     vulkanResult = renderer->vkCreateImageView(
         renderer->logicalDevice,
@@ -6144,6 +6203,24 @@ static VulkanTexture *VULKAN_INTERNAL_CreateTexture(
         }
     }
 
+    // Define multiview rendering views.
+    if ((createinfo->usage & SDL_GPU_TEXTUREUSAGE_COLOR_TARGET) ||
+        (createinfo->usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
+        for (Uint32 i = 0; i < createinfo->num_levels; i += 1) {
+            if (!VULKAN_INTERNAL_CreateMultiviewRenderTargetView(
+                renderer,
+                texture,
+                layerCount,
+                i,
+                SDLToVK_TextureFormat[createinfo->format],
+                texture->swizzle,
+                &texture->multiviewTargetViews[i])) {
+                VULKAN_INTERNAL_DestroyTexture(renderer, texture);
+                return NULL;
+            }
+        }
+    }
+
     // Set debug name if applicable
     if (renderer->debugMode && renderer->supportsDebugUtils && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING)) {
         VkDebugUtilsObjectNameInfoEXT nameInfo;
@@ -6319,7 +6396,8 @@ static VkRenderPass VULKAN_INTERNAL_CreateRenderPass(
     VulkanRenderer *renderer,
     const SDL_GPUColorTargetInfo *colorTargetInfos,
     Uint32 numColorTargets,
-    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo)
+    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo,
+    Uint32 viewmask)
 {
     VkResult vulkanResult;
     VkAttachmentDescription attachmentDescriptions[2 * MAX_COLOR_TARGET_BINDINGS + 1 /* depth */];
@@ -6425,6 +6503,20 @@ static VkRenderPass VULKAN_INTERNAL_CreateRenderPass(
     renderPassCreateInfo.pSubpasses = &subpass;
     renderPassCreateInfo.dependencyCount = 0;
     renderPassCreateInfo.pDependencies = NULL;
+
+    if (viewmask != 0) {
+        VkRenderPassMultiviewCreateInfo multiviewCreateInfo;
+        multiviewCreateInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO;
+        multiviewCreateInfo.pNext = NULL;
+        multiviewCreateInfo.subpassCount = 1;
+        multiviewCreateInfo.pViewMasks = &viewmask;
+        multiviewCreateInfo.dependencyCount = 0;
+        multiviewCreateInfo.pViewOffsets = NULL;
+        multiviewCreateInfo.correlationMaskCount = 0;
+        multiviewCreateInfo.pCorrelationMasks = NULL;
+
+        renderPassCreateInfo.pNext = &multiviewCreateInfo;
+    }
 
     vulkanResult = renderer->vkCreateRenderPass(
         renderer->logicalDevice,
@@ -7453,7 +7545,8 @@ static VkRenderPass VULKAN_INTERNAL_FetchRenderPass(
     VulkanRenderer *renderer,
     const SDL_GPUColorTargetInfo *colorTargetInfos,
     Uint32 numColorTargets,
-    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo)
+    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo,
+    Uint32 viewmask)
 {
     VulkanRenderPassHashTableValue *renderPassWrapper = NULL;
     VkRenderPass renderPassHandle;
@@ -7496,6 +7589,8 @@ static VkRenderPass VULKAN_INTERNAL_FetchRenderPass(
         key.depthStencilTargetDescription.stencilStoreOp = depthStencilTargetInfo->stencil_store_op;
     }
 
+    key.viewmask = viewmask;
+
     SDL_LockMutex(renderer->renderPassFetchLock);
 
     bool result = SDL_FindInHashTable(
@@ -7512,7 +7607,8 @@ static VkRenderPass VULKAN_INTERNAL_FetchRenderPass(
         renderer,
         colorTargetInfos,
         numColorTargets,
-        depthStencilTargetInfo);
+        depthStencilTargetInfo,
+        viewmask);
 
     if (renderPassHandle == VK_NULL_HANDLE) {
         SDL_UnlockMutex(renderer->renderPassFetchLock);
@@ -7543,7 +7639,8 @@ static VulkanFramebuffer *VULKAN_INTERNAL_FetchFramebuffer(
     Uint32 numColorTargets,
     const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo,
     Uint32 width,
-    Uint32 height)
+    Uint32 height,
+    bool multiview)
 {
     VulkanFramebuffer *vulkanFramebuffer = NULL;
     VkFramebufferCreateInfo framebufferInfo;
@@ -7558,37 +7655,55 @@ static VulkanFramebuffer *VULKAN_INTERNAL_FetchFramebuffer(
 
     key.numColorTargets = numColorTargets;
 
-    for (i = 0; i < numColorTargets; i += 1) {
-        VulkanTextureContainer *container = (VulkanTextureContainer *)colorTargetInfos[i].texture;
-        VulkanTextureSubresource *subresource = VULKAN_INTERNAL_FetchTextureSubresource(
-            container,
-            container->header.info.type == SDL_GPU_TEXTURETYPE_3D ? 0 : colorTargetInfos[i].layer_or_depth_plane,
-            colorTargetInfos[i].mip_level);
+    if (multiview) {
+        for (i = 0; i < numColorTargets; i += 1) {
+            VulkanTextureContainer *container = (VulkanTextureContainer *)colorTargetInfos[i].texture;
+            key.colorAttachmentViews[i] = container->activeTexture->multiviewTargetViews[colorTargetInfos[i].mip_level];
 
-        Uint32 rtvIndex =
-            container->header.info.type == SDL_GPU_TEXTURETYPE_3D ? colorTargetInfos[i].layer_or_depth_plane : 0;
-        key.colorAttachmentViews[i] = subresource->renderTargetViews[rtvIndex];
+            if (colorTargetInfos[i].resolve_texture != NULL) {
+                VulkanTextureContainer *resolveTextureContainer = (VulkanTextureContainer *)colorTargetInfos[i].resolve_texture;
+                key.resolveAttachmentViews[key.numResolveAttachments] = resolveTextureContainer->activeTexture->multiviewTargetViews[colorTargetInfos[i].resolve_mip_level];
+                key.numResolveAttachments += 1;
+            }
+        }
+    } else {
+        for (i = 0; i < numColorTargets; i += 1) {
+            VulkanTextureContainer *container = (VulkanTextureContainer *)colorTargetInfos[i].texture;
+            VulkanTextureSubresource *subresource = VULKAN_INTERNAL_FetchTextureSubresource(
+                container,
+                container->header.info.type == SDL_GPU_TEXTURETYPE_3D ? 0 : colorTargetInfos[i].layer_or_depth_plane,
+                colorTargetInfos[i].mip_level);
 
-        if (colorTargetInfos[i].resolve_texture != NULL) {
-            VulkanTextureContainer *resolveTextureContainer = (VulkanTextureContainer *)colorTargetInfos[i].resolve_texture;
-            VulkanTextureSubresource *resolveSubresource = VULKAN_INTERNAL_FetchTextureSubresource(
-                resolveTextureContainer,
-                colorTargetInfos[i].resolve_layer,
-                colorTargetInfos[i].resolve_mip_level);
+            Uint32 rtvIndex =
+                container->header.info.type == SDL_GPU_TEXTURETYPE_3D ? colorTargetInfos[i].layer_or_depth_plane : 0;
+            key.colorAttachmentViews[i] = subresource->renderTargetViews[rtvIndex];
 
-            key.resolveAttachmentViews[key.numResolveAttachments] = resolveSubresource->renderTargetViews[0];
-            key.numResolveAttachments += 1;
+            if (colorTargetInfos[i].resolve_texture != NULL) {
+                VulkanTextureContainer *resolveTextureContainer = (VulkanTextureContainer *)colorTargetInfos[i].resolve_texture;
+                VulkanTextureSubresource *resolveSubresource = VULKAN_INTERNAL_FetchTextureSubresource(
+                    resolveTextureContainer,
+                    colorTargetInfos[i].resolve_layer,
+                    colorTargetInfos[i].resolve_mip_level);
+
+                key.resolveAttachmentViews[key.numResolveAttachments] = resolveSubresource->renderTargetViews[0];
+                key.numResolveAttachments += 1;
+            }
         }
     }
 
     if (depthStencilTargetInfo == NULL) {
         key.depthStencilAttachmentView = VK_NULL_HANDLE;
     } else {
-        VulkanTextureSubresource *subresource = VULKAN_INTERNAL_FetchTextureSubresource(
-            (VulkanTextureContainer *)depthStencilTargetInfo->texture,
-            depthStencilTargetInfo->layer,
-            depthStencilTargetInfo->mip_level);
-        key.depthStencilAttachmentView = subresource->depthStencilView;
+        if (multiview) {
+            VulkanTextureContainer *container = (VulkanTextureContainer *)depthStencilTargetInfo->texture;
+            key.depthStencilAttachmentView = container->activeTexture->multiviewTargetViews[depthStencilTargetInfo->mip_level];
+        } else {
+            VulkanTextureSubresource *subresource = VULKAN_INTERNAL_FetchTextureSubresource(
+                (VulkanTextureContainer *)depthStencilTargetInfo->texture,
+                depthStencilTargetInfo->layer,
+                depthStencilTargetInfo->mip_level);
+            key.depthStencilAttachmentView = subresource->depthStencilView;
+        }
     }
 
     key.width = width;
@@ -8124,8 +8239,8 @@ static void VULKAN_BeginRenderPass(
     Uint32 clearCount = 0;
     Uint32 totalColorAttachmentCount = 0;
     Uint32 i;
-    SDL_GPUViewport defaultViewports[16];
-    SDL_Rect defaultScissors[16];
+    SDL_GPUViewport defaultViewports[MAX_MULTIVIEW_VIEWS];
+    SDL_Rect defaultScissors[MAX_MULTIVIEW_VIEWS];
     SDL_FColor defaultBlendConstants;
     Uint32 framebufferWidth = SDL_MAX_UINT32;
     Uint32 framebufferHeight = SDL_MAX_UINT32;
@@ -8222,7 +8337,8 @@ static void VULKAN_BeginRenderPass(
         renderer,
         colorTargetInfos,
         numColorTargets,
-        depthStencilTargetInfo);
+        depthStencilTargetInfo,
+        renderPassInfo->viewmask);
 
     if (renderPass == VK_NULL_HANDLE) {
         return;
@@ -8235,7 +8351,8 @@ static void VULKAN_BeginRenderPass(
         numColorTargets,
         depthStencilTargetInfo,
         framebufferWidth,
-        framebufferHeight);
+        framebufferHeight,
+        renderPassInfo->viewmask != 0);
 
     if (framebuffer == NULL) {
         return;
@@ -8366,26 +8483,6 @@ static void VULKAN_BeginRenderPass(
     renderPassBeginInfo.renderArea.offset.x = 0;
     renderPassBeginInfo.renderArea.offset.y = 0;
 
-    if (renderPassInfo->multiview) {
-        Uint32 viewMask = 0;
-
-        for (i = 0; i < renderPassInfo->num_views; i += 1) {
-            viewMask <<= 1;
-        }
-
-        VkRenderPassMultiviewCreateInfo multiviewCreateInfo;
-        multiviewCreateInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO;
-        multiviewCreateInfo.pNext = NULL;
-        multiviewCreateInfo.subpassCount = 1;
-        multiviewCreateInfo.pViewMasks = &viewMask;
-        multiviewCreateInfo.dependencyCount = 0;
-        multiviewCreateInfo.pViewOffsets = NULL;
-        multiviewCreateInfo.correlationMaskCount = 0;
-        multiviewCreateInfo.pCorrelationMasks = NULL;
-
-        renderPassBeginInfo.pNext = &multiviewCreateInfo;
-    }
-
     renderer->vkCmdBeginRenderPass(
         vulkanCommandBuffer->commandBuffer,
         &renderPassBeginInfo,
@@ -8394,15 +8491,42 @@ static void VULKAN_BeginRenderPass(
     SDL_stack_free(clearValues);
 
     // Set sensible default states
-    Uint32 numViews = renderPassInfo->multiview ? renderPassInfo->num_views : 1;
 
-    for (i = 0; i < numViews; i += 1) {
-        defaultViewports[i].x = 0;
-        defaultViewports[i].y = 0;
-        defaultViewports[i].w = (float)framebufferWidth;
-        defaultViewports[i].h = (float)framebufferHeight;
-        defaultViewports[i].min_depth = 0;
-        defaultViewports[i].max_depth = 1;
+    SDL_zeroa(defaultViewports);
+    SDL_zeroa(defaultScissors);
+    Uint32 numViews = 1;
+
+    if (renderPassInfo->viewmask != 0)
+    {
+        for (i = 0; i < MAX_MULTIVIEW_VIEWS; i += 1) {
+            if (renderPassInfo->viewmask & (1 << i)) {
+                defaultViewports[i].x = 0;
+                defaultViewports[i].y = 0;
+                defaultViewports[i].w = (float)framebufferWidth;
+                defaultViewports[i].h = (float)framebufferHeight;
+                defaultViewports[i].min_depth = 0;
+                defaultViewports[i].max_depth = 1;
+
+                defaultScissors[i].x = 0;
+                defaultScissors[i].y = 0;
+                defaultScissors[i].w = (Sint32)framebufferWidth;
+                defaultScissors[i].h = (Sint32)framebufferHeight;
+
+                numViews = i;
+            }
+        }
+    } else {
+        defaultViewports[0].x = 0;
+        defaultViewports[0].y = 0;
+        defaultViewports[0].w = (float)framebufferWidth;
+        defaultViewports[0].h = (float)framebufferHeight;
+        defaultViewports[0].min_depth = 0;
+        defaultViewports[0].max_depth = 1;
+
+        defaultScissors[0].x = 0;
+        defaultScissors[0].y = 0;
+        defaultScissors[0].w = (Sint32)framebufferWidth;
+        defaultScissors[0].h = (Sint32)framebufferHeight;
     }
 
     VULKAN_INTERNAL_SetCurrentViewports(
@@ -8410,13 +8534,6 @@ static void VULKAN_BeginRenderPass(
         0,
         defaultViewports,
         numViews);
-
-    for (i = 0; i < numViews; i += 1) {
-        defaultScissors[i].x = 0;
-        defaultScissors[i].y = 0;
-        defaultScissors[i].w = (Sint32)framebufferWidth;
-        defaultScissors[i].h = (Sint32)framebufferHeight;
-    }
 
     VULKAN_INTERNAL_SetCurrentScissor(
         vulkanCommandBuffer,

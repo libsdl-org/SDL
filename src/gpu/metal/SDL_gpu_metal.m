@@ -2447,8 +2447,8 @@ static void METAL_BeginRenderPass(
         MTLRenderPassDescriptor *passDescriptor = [MTLRenderPassDescriptor renderPassDescriptor];
         Uint32 vpWidth = UINT_MAX;
         Uint32 vpHeight = UINT_MAX;
-        SDL_GPUViewport viewports[16];
-        SDL_Rect scissors[16];
+        SDL_GPUViewport viewports[MAX_MULTIVIEW_VIEWS];
+        SDL_Rect scissors[MAX_MULTIVIEW_VIEWS];
         SDL_FColor blendConstants;
 
         const SDL_GPUColorTargetInfo *colorTargetInfos = renderPassInfo->color_target_infos;
@@ -2657,16 +2657,42 @@ static void METAL_BeginRenderPass(
         }
 
         // Set sensible default states
-        Uint32 numViews = renderPassInfo->multiview ? renderPassInfo->num_views : 1;
+        SDL_zeroa(viewports);
+        SDL_zeroa(scissors);
+        Uint32 numViews = 1;
 
-        for (Uint32 i = 0; i < numViews; i += 1) {
-            viewports[i].x = 0;
-            viewports[i].y = 0;
-            viewports[i].w = vpWidth;
-            viewports[i].h = vpHeight;
-            viewports[i].min_depth = 0;
-            viewports[i].max_depth = 1;
+        if (renderPassInfo->viewmask != 0) {
+            for (Uint32 i = 0; i < MAX_MULTIVIEW_VIEWS; i += 1) {
+                if (renderPassInfo->viewmask & (1 << i)) {
+                    viewports[i].x = 0;
+                    viewports[i].y = 0;
+                    viewports[i].w = vpWidth;
+                    viewports[i].h = vpHeight;
+                    viewports[i].min_depth = 0;
+                    viewports[i].max_depth = 1;
+
+                    scissors[i].x = 0;
+                    scissors[i].y = 0;
+                    scissors[i].w = vpWidth;
+                    scissors[i].h = vpHeight;
+
+                    numViews = i;
+                }
+            }
+        } else {
+            viewports[0].x = 0;
+            viewports[0].y = 0;
+            viewports[0].w = vpWidth;
+            viewports[0].h = vpHeight;
+            viewports[0].min_depth = 0;
+            viewports[0].max_depth = 1;
+
+            scissors[0].x = 0;
+            scissors[0].y = 0;
+            scissors[0].w = vpWidth;
+            scissors[0].h = vpHeight;
         }
+
         METAL_SetViewports(
             commandBuffer,
             0,
