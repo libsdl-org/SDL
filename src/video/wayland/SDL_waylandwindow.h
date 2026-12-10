@@ -230,6 +230,7 @@ struct SDL_WindowData
         int hint;
         int purpose;
         bool active;
+        bool enable_panel;
     } text_input_props;
 
     SDL_Rect explicit_geometry;

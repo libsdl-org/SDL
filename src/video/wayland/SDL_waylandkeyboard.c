@@ -92,6 +92,12 @@ void Wayland_UpdateTextInput(Wayland_Seat *seat)
                     WAYLAND_xkb_compose_state_reset(seat->keyboard.xkb.compose_state);
                 }
             }
+
+            if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) >= ZWP_TEXT_INPUT_V3_SHOW_INPUT_PANEL_SINCE_VERSION) {
+                if (focus->text_input_props.enable_panel) {
+                    zwp_text_input_v3_show_input_panel(seat->text_input.zwp_text_input);
+                }
+            }
         } else {
             if (seat->text_input.enabled) {
                 seat->text_input.enabled = false;
@@ -99,6 +105,10 @@ void Wayland_UpdateTextInput(Wayland_Seat *seat)
                 seat->text_input.text_input_cursor = 0;
                 zwp_text_input_v3_disable(seat->text_input.zwp_text_input);
                 zwp_text_input_v3_commit(seat->text_input.zwp_text_input);
+
+                if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) >= ZWP_TEXT_INPUT_V3_SHOW_INPUT_PANEL_SINCE_VERSION) {
+                    zwp_text_input_v3_hide_input_panel(seat->text_input.zwp_text_input);
+                }
             }
 
             if (seat->keyboard.xkb.compose_state) {
@@ -199,6 +209,7 @@ bool Wayland_StopTextInput(SDL_VideoDevice *_this, SDL_Window *window)
         Wayland_Seat *seat;
         SDL_WindowData *wind = window->internal;
         wind->text_input_props.active = false;
+        wind->text_input_props.enable_panel = false;
 
         wl_list_for_each (seat, &display->seat_list, link) {
             if (seat->keyboard.focus == wind) {
@@ -253,6 +264,48 @@ bool Wayland_UpdateTextInputArea(SDL_VideoDevice *_this, SDL_Window *window)
     }
 #endif
     return true;
+}
+
+void Wayland_ShowScreenKeyboard(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID props)
+{
+    SDL_VideoData *viddata = _this->internal;
+    SDL_WindowData *wind = window->internal;
+
+    if (!viddata->text_input_manager) {
+        return;
+    }
+
+    wind->text_input_props.enable_panel = true;
+
+    Wayland_Seat *seat;
+    wl_list_for_each (seat, &viddata->seat_list, link) {
+        if (seat->keyboard.focus && seat->keyboard.focus == wind) {
+            if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) >= ZWP_TEXT_INPUT_V3_SHOW_INPUT_PANEL_SINCE_VERSION) {
+                zwp_text_input_v3_show_input_panel(seat->text_input.zwp_text_input);
+            }
+        }
+    }
+}
+
+void Wayland_HideScreenKeyboard(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    SDL_VideoData *viddata = _this->internal;
+    SDL_WindowData *wind = window->internal;
+
+    if (!viddata->text_input_manager) {
+        return;
+    }
+
+    wind->text_input_props.enable_panel = false;
+
+    Wayland_Seat *seat;
+    wl_list_for_each (seat, &viddata->seat_list, link) {
+        if (seat->keyboard.focus && seat->keyboard.focus == wind) {
+            if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) >= ZWP_TEXT_INPUT_V3_HIDE_INPUT_PANEL_SINCE_VERSION) {
+                zwp_text_input_v3_hide_input_panel(seat->text_input.zwp_text_input);
+            }
+        }
+    }
 }
 
 bool Wayland_HasScreenKeyboardSupport(SDL_VideoDevice *_this)
