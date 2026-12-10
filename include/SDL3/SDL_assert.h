@@ -256,13 +256,8 @@ This also solves the problem of...
 disable assertions.
 */
 
-#ifdef SDL_WIKI_DOCUMENTATION_SECTION
-
 /**
  * A macro for wrapping code in `do {} while (0);` without compiler warnings.
- *
- * Visual Studio with really aggressive warnings enabled needs this to avoid
- * compiler complaints.
  *
  * the `do {} while (0);` trick is useful for wrapping code in a macro that
  * may or may not be a single statement, to avoid various C language
@@ -277,14 +272,6 @@ disable assertions.
  * \since This macro is available since SDL 3.2.0.
  */
 #define SDL_NULL_WHILE_LOOP_CONDITION (0)
-
-#elif defined(_MSC_VER) && !defined(__clang__)  /* Avoid /W4 warnings. */
-/* "while (0,0)" fools Microsoft's compiler's /W4 warning level into thinking
-    this condition isn't constant. And looks like an owl's face! */
-#define SDL_NULL_WHILE_LOOP_CONDITION (0,0)
-#else
-#define SDL_NULL_WHILE_LOOP_CONDITION (0)
-#endif
 
 /**
  * The macro used when an assertion is disabled.
