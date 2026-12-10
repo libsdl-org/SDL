@@ -3868,7 +3868,7 @@ static bool VULKAN_SetDrawState(SDL_Renderer *renderer, const SDL_RenderCommand 
         }
 
         // If we have run out of size in this constant buffer, create another if needed
-        if (rendererData->currentConstantBufferOffset >= SDL_VULKAN_CONSTANT_BUFFER_DEFAULT_SIZE) {
+        if (rendererData->currentConstantBufferOffset + sizeof(VULKAN_PixelShaderConstants) > SDL_VULKAN_CONSTANT_BUFFER_DEFAULT_SIZE) {
             uint32_t newConstantBufferIndex = (rendererData->currentConstantBufferIndex + 1);
             // We need a new constant buffer
             if (newConstantBufferIndex >= rendererData->numConstantBuffers[rendererData->currentCommandBufferIndex]) {
