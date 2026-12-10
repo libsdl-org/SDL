@@ -867,15 +867,13 @@ static void LINUX_ScanSteamVirtualGamepads(void)
                 GetSteamVirtualGamepadSlot(fd, &virtual_gamepad_slot)) {
                 VirtualGamepadEntry *new_virtual_gamepads = (VirtualGamepadEntry *)SDL_realloc(virtual_gamepads, (num_virtual_gamepads + 1) * sizeof(*virtual_gamepads));
                 if (new_virtual_gamepads) {
-                    VirtualGamepadEntry *entry = &new_virtual_gamepads[num_virtual_gamepads];
+                    virtual_gamepads = new_virtual_gamepads;
+
+                    VirtualGamepadEntry *entry = &virtual_gamepads[num_virtual_gamepads];
                     entry->path = SDL_strdup(path);
                     entry->slot = virtual_gamepad_slot;
                     if (entry->path) {
-                        virtual_gamepads = new_virtual_gamepads;
                         ++num_virtual_gamepads;
-                    } else {
-                        SDL_free(entry->path);
-                        SDL_free(new_virtual_gamepads);
                     }
                 }
             }
