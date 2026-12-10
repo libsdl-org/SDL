@@ -2720,13 +2720,28 @@ static void text_input_done(void *data,
     seat->text_input.has_preedit = false;
 }
 
+static void text_input_action(void *data, struct zwp_text_input_v3 *zwp_text_input_v3, uint32_t action, uint32_t serial)
+{
+}
+
+static void text_input_language(void *data, struct zwp_text_input_v3 *zwp_text_input_v3, const char *language)
+{
+}
+
+static void text_input_preedit_hint(void *data, struct zwp_text_input_v3 *zwp_text_input_v3, uint32_t start, uint32_t end, uint32_t hint)
+{
+}
+
 static const struct zwp_text_input_v3_listener text_input_listener = {
     text_input_enter,
     text_input_leave,
     text_input_preedit_string,
     text_input_commit_string,
     text_input_delete_surrounding_text,
-    text_input_done
+    text_input_done,
+    text_input_action,      // Version 2
+    text_input_language,    // Version 2
+    text_input_preedit_hint // Version 2
 };
 
 void Wayland_InitDataDeviceManager(SDL_VideoData *display)
