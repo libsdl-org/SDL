@@ -346,16 +346,15 @@ static void get_planes_info(SDL_VideoDevice *_this, SDL_DisplayData *dispdata)
 }
 #endif
 
-/* Get the plane_id of a plane that is of the specified plane type (primary,
-   overlay, cursor...) and can use specified CRTC. */
-static int get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t plane_type)
+// Get the plane_id of a plane that is of the specified plane type (primary, overlay, cursor...)
+// and can use specified CRTC, or 0 if one can't be found.
+static uint32_t get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t plane_type)
 {
     drmModeRes *resources = NULL;
     drmModePlaneResPtr plane_resources = NULL;
     uint32_t i, j;
     unsigned int crtc_index = 0;
-    int ret = -EINVAL;
-    int found = 0;
+    uint32_t result = 0;
 
     SDL_VideoData *viddata = ((SDL_VideoData *)_this->internal);
 
@@ -372,11 +371,12 @@ static int get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t p
 
     plane_resources = KMSDRM_drmModeGetPlaneResources(viddata->drm_fd);
     if (!plane_resources) {
-        return SDL_SetError("drmModeGetPlaneResources failed.");
+        KMSDRM_drmModeFreeResources(resources);
+        return 0;
     }
 
     /* Iterate on all the available planes. */
-    for (i = 0; (i < plane_resources->count_planes) && !found; i++) {
+    for (i = 0; (i < plane_resources->count_planes) && !result; i++) {
 
         uint32_t plane_id = plane_resources->planes[i];
 
@@ -390,18 +390,16 @@ static int get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t p
 
             drmModeObjectPropertiesPtr props = KMSDRM_drmModeObjectGetProperties(
                 viddata->drm_fd, plane_id, DRM_MODE_OBJECT_PLANE);
-            ret = plane_id;
 
             /* Iterate on the plane props to find the type of the plane,
                to see if it's of the type we want. */
-            for (j = 0; j < props->count_props; j++) {
+            for (j = 0; j < props->count_props && !result; j++) {
 
-                drmModePropertyPtr p = KMSDRM_drmModeGetProperty(viddata->drm_fd,
-                    props->props[j]);
+                drmModePropertyPtr p = KMSDRM_drmModeGetProperty(viddata->drm_fd, props->props[j]);
 
                 if ((SDL_strcmp(p->name, "type") == 0) && (props->prop_values[j] == plane_type)) {
                     /* found our plane, use that: */
-                    found = 1;
+                    result = plane_id;
                 }
 
                 KMSDRM_drmModeFreeProperty(p);
@@ -416,7 +414,7 @@ static int get_plane_id(SDL_VideoDevice *_this, unsigned int crtc_id, uint32_t p
     KMSDRM_drmModeFreePlaneResources(plane_resources);
     KMSDRM_drmModeFreeResources(resources);
 
-    return ret;
+    return result;
 }
 
 /* Setup a plane and it's props. */
@@ -434,7 +432,6 @@ bool setup_plane(SDL_VideoDevice *_this, SDL_DisplayData *dispdata, KMSDRM_plane
 
     /* Get plane ID for a given CRTC and plane type. */
     plane_id = get_plane_id(_this, dispdata->crtc.crtc->crtc_id, plane_type);
-
     if (!plane_id) {
         ret = SDL_SetError("Invalid Plane ID");
         goto cleanup;
@@ -1548,6 +1545,10 @@ static bool KMSDRM_GBMInit(SDL_VideoDevice *_this, SDL_DisplayData *dispdata)
     }
 
     viddata->is_atomic = set_client_atomic_caps(viddata->drm_fd);
+    if (!viddata->is_atomic) {
+        // Set DRM_CLIENT_CAP_UNIVERSAL_PLANES so we can check plane formats
+        KMSDRM_drmSetClientCap(viddata->drm_fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1);
+    }
 
     // Set the FD as current DRM master.
     KMSDRM_drmSetMaster(viddata->drm_fd);
@@ -1561,7 +1562,12 @@ static bool KMSDRM_GBMInit(SDL_VideoDevice *_this, SDL_DisplayData *dispdata)
         // crtc and connector, because these are used in this function.
         result = setup_plane(_this, dispdata, &dispdata->display_plane, DRM_PLANE_TYPE_PRIMARY);
         if (!result) {
-            SDL_SetError("can't find suitable display plane.");
+            if (viddata->is_atomic) {
+                SDL_SetError("can't find suitable display plane.");
+            } else {
+                // We couldn't select the plane format, but continue with whatever we can get
+                result = true;
+            }
         }
     }
 
@@ -1773,6 +1779,21 @@ static void KMSDRM_DirtySurfaces(SDL_Window *window)
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, mode.hdisplay, mode.vdisplay);
 }
 
+static bool KMSDRM_PlaneSupportsFormat(const KMSDRM_plane *plane, uint32_t format)
+{
+    if (!plane || !plane->plane) {
+        // We don't know, try this format anyway
+        return true;
+    }
+
+    for (uint32_t i = 0; i < plane->plane->count_formats; i++) {
+        if (plane->plane->formats[i] == format) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* This determines the size of the fb, which comes from the GBM surface
    that we create here. */
 bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
@@ -1829,7 +1850,11 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
         //SDL_Log("KMSDRM: Trying format GBM_FORMAT_%s", gbm_formats[i].name);
 
         if (!KMSDRM_gbm_device_is_format_supported(viddata->gbm_dev, surface_fmt, surface_flags)) {
-            SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: GBM_FORMAT_%s is not supported.", gbm_formats[i].name);
+            //SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: GBM_FORMAT_%s is not supported.", gbm_formats[i].name);
+            continue;  // try the next one.
+        }
+
+        if (!KMSDRM_PlaneSupportsFormat(dispdata->display_plane, surface_fmt)) {
             continue;  // try the next one.
         }
 
