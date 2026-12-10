@@ -162,7 +162,7 @@ static bool OPENHARMONY_VideoInit(SDL_VideoDevice *_this)
         display->current_orientation = display->natural_orientation;
     }
 
-    display->content_scale = mode.pixel_density;
+    OH_NativeDisplayManager_GetDefaultDisplayDensityPixels(&display->content_scale);
 
     // !!! FIXME: look at SDL_OnApplicationDidChangeStatusBarOrientation() and do something similar.
 
