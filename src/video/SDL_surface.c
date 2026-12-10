@@ -2383,6 +2383,37 @@ error:
     return NULL;
 }
 
+static bool SDL_SurfaceHasUniformAlpha8888(SDL_Surface *surface)
+{
+    bool uniform = true;
+
+    if (surface->w <= 0 || surface->h <= 0) {
+        return true;
+    }
+
+    if (!SDL_LockSurface(surface)) {
+        return false;
+    }
+
+    const Uint32 Amask = surface->fmt->Amask;
+    const Uint32 alpha = (*(const Uint32 *)surface->pixels & Amask);
+    const Uint8 *row = (const Uint8 *)surface->pixels;
+    for (int y = 0; y < surface->h && uniform; ++y) {
+        const Uint32 *pixels = (const Uint32 *)row;
+        for (int x = 0; x < surface->w; ++x) {
+            if ((pixels[x] & Amask) != alpha) {
+                uniform = false;
+                break;
+            }
+        }
+        row += surface->pitch;
+    }
+
+    SDL_UnlockSurface(surface);
+
+    return uniform;
+}
+
 SDL_Surface *SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode)
 {
     CHECK_PARAM(!SDL_SurfaceValid(surface)) {
@@ -2408,6 +2439,13 @@ SDL_Surface *SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_S
     if (!premultiplied) {
         return NULL;
     }
+
+    // If the alpha is the same everywhere, weighting by alpha doesn't change anything and would lose precision
+    if (SDL_SurfaceHasUniformAlpha8888(premultiplied)) {
+        SDL_DestroySurface(premultiplied);
+        return SDL_ScaleSurfaceInternal(surface, width, height, scaleMode);
+    }
+
     if (!SDL_PremultiplySurfaceAlpha(premultiplied, false)) {
         SDL_DestroySurface(premultiplied);
         return NULL;
