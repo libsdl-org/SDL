@@ -904,25 +904,16 @@ static HICON create_hicon(SDL_Surface *surface)
     Uint8 *dst;
     bool isstack;
 
+    // Alternate images aren't converted along with the main image
     if (icon->format != SDL_PIXELFORMAT_ARGB8888) {
         icon = SDL_ConvertSurface(icon, SDL_PIXELFORMAT_ARGB8888);
         if (!icon) {
-            SDL_SetError("SetWindowIcon() failed, failed to convert icon to ARGB8888 format");
+            return NULL;
         }
-    }
-
-    if (!icon) {
-        // Go back to the window class icon
-        SendMessage(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)NULL);
-        SendMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM)NULL);
-        if (data->hicon) {
-            DestroyIcon(data->hicon);
-            data->hicon = NULL;
-        }
-        return true;
     }
 
     // Create temporary buffer for ICONIMAGE structure
+    SDL_COMPILE_TIME_ASSERT(WIN_SetWindowIcon_uses_BITMAPINFOHEADER_to_prepare_an_ICONIMAGE, sizeof(BITMAPINFOHEADER) == 40);
     mask_len = (icon->h * (icon->w + 7) / 8);
     icon_len = sizeof(BITMAPINFOHEADER) + icon->h * icon->w * sizeof(Uint32) + mask_len;
     icon_bmp = SDL_small_alloc(BYTE, icon_len, &isstack);
@@ -976,6 +967,33 @@ static HICON create_hicon(SDL_Surface *surface)
 
     return hicon;
 }
+
+// Find the smallest image that covers the desired size, or the largest image if none are big enough
+static SDL_Surface *find_closest_icon(SDL_Surface **images, int w, int h)
+{
+    SDL_Surface *closest = images[0];
+
+    for (int i = 1; images[i]; ++i) {
+        SDL_Surface *candidate = images[i];
+        bool candidate_big_enough = (candidate->w >= w && candidate->h >= h);
+        bool closest_big_enough = (closest->w >= w && closest->h >= h);
+        int candidate_size = candidate->w * candidate->h;
+        int closest_size = closest->w * closest->h;
+
+        if (candidate_big_enough && closest_big_enough) {
+            if (candidate_size < closest_size) {
+                closest = candidate;
+            }
+        } else if (candidate_big_enough) {
+            closest = candidate;
+        } else if (!closest_big_enough) {
+            if (candidate_size > closest_size) {
+                closest = candidate;
+            }
+        }
+    }
+    return closest;
+}
 #endif
 
 bool WIN_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *icon)
@@ -983,82 +1001,43 @@ bool WIN_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
     SDL_WindowData *data = window->internal;
     HWND hwnd = data->hwnd;
+    HICON hicon_small = NULL;
+    HICON hicon_large = NULL;
 
-    int icon_count = 0;
-    SDL_Surface **icons = SDL_GetSurfaceImages(icon, &icon_count);
-    if (!icons || !icon_count) {
-        return false;
+    if (icon) {
+        SDL_Surface **images = SDL_GetSurfaceImages(icon, NULL);
+        if (!images) {
+            return false;
+        }
+
+        SDL_Surface *image_small = find_closest_icon(images, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+        SDL_Surface *image_large = find_closest_icon(images, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
+        SDL_free(images);
+
+        hicon_small = create_hicon(image_small);
+        if (!hicon_small) {
+            return false;
+        }
+
+        hicon_large = create_hicon(image_large);
+        if (!hicon_large) {
+            DestroyIcon(hicon_small);
+            return false;
+        }
     }
 
-    // Dispose the old icons, if available
+    // Set the new icons, or go back to the window class icon if there are none
+    SendMessage(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hicon_small);
+    SendMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hicon_large);
+
     if (data->hicon_small) {
         DestroyIcon(data->hicon_small);
-        data->hicon_small = NULL;
     }
     if (data->hicon_large) {
         DestroyIcon(data->hicon_large);
-        data->hicon_large = NULL;
     }
-
-    SDL_Surface* icon_small;
-    SDL_Surface* icon_large;
-
-    int small_icon_w = GetSystemMetrics(SM_CXSMICON);
-    int small_icon_h = GetSystemMetrics(SM_CYSMICON);
-    int small_closest_distance = -1;
-
-    int large_icon_w = GetSystemMetrics(SM_CXICON);
-    int large_icon_h = GetSystemMetrics(SM_CYICON);
-    int large_closest_distance = -1;
-
-    for (int i = 0; i < icon_count; ++i) {
-        SDL_Surface *candidate = icons[i];
-
-        int small_delta_w = candidate->w - small_icon_w;
-        int small_delta_h = candidate->h - small_icon_h;
-        int small_distance = (small_delta_w * small_delta_w) + (small_delta_h * small_delta_h);
-
-        if (small_delta_w < 0 || small_delta_h < 0) {
-            small_distance += 1000000;
-        }
-
-        if (small_closest_distance < 0 || small_distance < small_closest_distance) {
-            icon_small = candidate;
-            small_closest_distance = small_distance;
-        }
-
-        int large_delta_w = candidate->w - large_icon_w;
-        int large_delta_h = candidate->h - large_icon_h;
-        int large_distance = (large_delta_w * large_delta_w) + (large_delta_h * large_delta_h);
-
-        if (large_delta_w < 0 || large_delta_h < 0) {
-            large_distance += 1000000;
-        }
-
-        if (large_closest_distance < 0 || large_distance < large_closest_distance) {
-            icon_large = candidate;
-            large_closest_distance = large_distance;
-        }
-    }
-
-    SDL_free(icons);
-
-    if (!icon_small || !icon_large) {
-        return false;
-    }
-
-    HICON hicon_small = create_hicon(icon_small);
-    HICON hicon_large = create_hicon(icon_large);
-    if (!hicon_small || !hicon_large) {
-        return false;
-    }
-
     data->hicon_small = hicon_small;
     data->hicon_large = hicon_large;
-
-    // Set the icons for the window
-    SendMessage(hwnd, WM_SETICON, ICON_SMALL, (LPARAM)hicon_small);
-    SendMessage(hwnd, WM_SETICON, ICON_BIG, (LPARAM)hicon_large);
 
     return true;
 #else
