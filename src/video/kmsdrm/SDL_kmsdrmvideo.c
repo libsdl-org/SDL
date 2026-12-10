@@ -1548,6 +1548,12 @@ static bool KMSDRM_GBMInit(SDL_VideoDevice *_this, SDL_DisplayData *dispdata)
     }
 
     viddata->is_atomic = set_client_atomic_caps(viddata->drm_fd);
+    if (!viddata->is_atomic) {
+        /* Without atomic, still ask for universal planes: they don't change
+           legacy modesetting, but let us find the primary plane and check
+           which formats it can scan out. */
+        KMSDRM_drmSetClientCap(viddata->drm_fd, DRM_CLIENT_CAP_UNIVERSAL_PLANES, 1);
+    }
 
     // Set the FD as current DRM master.
     KMSDRM_drmSetMaster(viddata->drm_fd);
@@ -1773,6 +1779,23 @@ static void KMSDRM_DirtySurfaces(SDL_Window *window)
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, mode.hdisplay, mode.vdisplay);
 }
 
+/* Can the plane scan out buffers of this format? GBM may support a format
+   for scanout (e.g. ARGB8888) that the plane itself doesn't (virtio-gpu's
+   primary plane takes only XRGB8888). If we don't know the plane, let the
+   driver decide, as before. */
+static bool KMSDRM_PlaneSupportsFormat(const KMSDRM_plane *plane, uint32_t format)
+{
+    if (!plane || !plane->plane) {
+        return true;
+    }
+    for (uint32_t i = 0; i < plane->plane->count_formats; i++) {
+        if (plane->plane->formats[i] == format) {
+            return true;
+        }
+    }
+    return false;
+}
+
 /* This determines the size of the fb, which comes from the GBM surface
    that we create here. */
 bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
@@ -1830,6 +1853,11 @@ bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
 
         if (!KMSDRM_gbm_device_is_format_supported(viddata->gbm_dev, surface_fmt, surface_flags)) {
             SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: GBM_FORMAT_%s is not supported.", gbm_formats[i].name);
+            continue;  // try the next one.
+        }
+
+        if (!KMSDRM_PlaneSupportsFormat(dispdata->display_plane, surface_fmt)) {
+            SDL_LogWarn(SDL_LOG_CATEGORY_VIDEO, "KMSDRM: GBM_FORMAT_%s is not supported by the display plane.", gbm_formats[i].name);
             continue;  // try the next one.
         }
 
