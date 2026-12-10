@@ -1757,14 +1757,10 @@ SDL_Cursor *SDL_CreateAnimatedCursor(SDL_CursorFrameInfo *frames, int frame_coun
             goto cleanup;
         }
 
-        if (frames[i].surface->format == SDL_PIXELFORMAT_ARGB8888) {
-            temp_frames[i].surface = frames[i].surface;
-        } else {
-            SDL_Surface *temp = SDL_ConvertSurface(frames[i].surface, SDL_PIXELFORMAT_ARGB8888);
-            if (!temp) {
-                goto cleanup;
-            }
-            temp_frames[i].surface = temp;
+        // Convert the frame and its alternate images into ARGB8888
+        temp_frames[i].surface = SDL_ConvertSurfaceImages(frames[i].surface, SDL_PIXELFORMAT_ARGB8888);
+        if (!temp_frames[i].surface) {
+            goto cleanup;
         }
         temp_frames[i].duration = frames[i].duration;
     }
@@ -1793,9 +1789,7 @@ SDL_Cursor *SDL_CreateAnimatedCursor(SDL_CursorFrameInfo *frames, int frame_coun
 cleanup:
     // Clean up any temporary converted surfaces.
     for (int i = 0; i < frame_count; ++i) {
-        if (temp_frames[i].surface && frames[i].surface != temp_frames[i].surface) {
-            SDL_DestroySurface(temp_frames[i].surface);
-        }
+        SDL_DestroySurface(temp_frames[i].surface);
     }
 
     SDL_small_free(temp_frames, isstack);
@@ -1826,13 +1820,12 @@ SDL_Cursor *SDL_CreateColorCursor(SDL_Surface *surface, int hot_x, int hot_y)
         return NULL;
     }
 
-    if (surface->format != SDL_PIXELFORMAT_ARGB8888) {
-        temp = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-        if (!temp) {
-            return NULL;
-        }
-        surface = temp;
+    // Convert the cursor and its alternate images into ARGB8888
+    temp = SDL_ConvertSurfaceImages(surface, SDL_PIXELFORMAT_ARGB8888);
+    if (!temp) {
+        return NULL;
     }
+    surface = temp;
 
     if (mouse->CreateCursor) {
         cursor = mouse->CreateCursor(surface, hot_x, hot_y);

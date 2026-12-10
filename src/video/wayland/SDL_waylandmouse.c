@@ -640,14 +640,6 @@ static SDL_Cursor *Wayland_CreateAnimatedCursor(SDL_CursorFrameInfo *frames, int
         for (int j = 0; j < surfaces[i].count; ++j) {
             SDL_Surface *surface = surfaces[i].surfaces[j];
 
-            // Convert the surface format, if required.
-            if (surface->format != SDL_PIXELFORMAT_ARGB8888) {
-                surface = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-                if (!surface) {
-                    goto failed;
-                }
-            }
-
             data->cursor_data.custom.images[offset + j].width = surface->w;
             data->cursor_data.custom.images[offset + j].height = surface->h;
 
@@ -657,10 +649,6 @@ static SDL_Cursor *Wayland_CreateAnimatedCursor(SDL_CursorFrameInfo *frames, int
             SDL_PremultiplyAlpha(surface->w, surface->h,
                                  surface->format, surface->pixels, surface->pitch,
                                  SDL_PIXELFORMAT_ARGB8888, buf_data, surface->w * 4, true);
-
-            if (surface != surfaces[i].surfaces[j]) {
-                SDL_DestroySurface(surface);
-            }
         }
 
         // Free the memory returned by SDL_GetSurfaceImages().

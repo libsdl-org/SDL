@@ -3042,8 +3042,8 @@ bool SDL_SetWindowIcon(SDL_Window *window, SDL_Surface *icon)
     SDL_DestroySurface(window->icon);
 
     if (icon) {
-        // Convert the icon into ARGB8888
-        window->icon = SDL_ConvertSurface(icon, SDL_PIXELFORMAT_ARGB8888);
+        // Convert the icon and its alternate images into ARGB8888
+        window->icon = SDL_ConvertSurfaceImages(icon, SDL_PIXELFORMAT_ARGB8888);
         if (!window->icon) {
             return false;
         }

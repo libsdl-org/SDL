@@ -2247,6 +2247,27 @@ SDL_Surface *SDL_DuplicateSurface(SDL_Surface *surface)
     return SDL_ConvertSurfaceAndColorspace(surface, surface->format, surface->palette, surface->colorspace, surface->props);
 }
 
+SDL_Surface *SDL_ConvertSurfaceImages(SDL_Surface *surface, SDL_PixelFormat format)
+{
+    SDL_Surface *convert = SDL_ConvertSurface(surface, format);
+    if (!convert) {
+        return NULL;
+    }
+
+    // SDL_ConvertSurface() shares the alternate images, so replace them with converted copies
+    for (int i = 0; i < convert->num_images; ++i) {
+        SDL_Surface *image = convert->images[i];
+        SDL_Surface *converted = SDL_ConvertSurface(image, format);
+        if (!converted) {
+            SDL_DestroySurface(convert);
+            return NULL;
+        }
+        convert->images[i] = converted;
+        SDL_DestroySurface(image);
+    }
+    return convert;
+}
+
 static SDL_Surface *SDL_ScaleSurfaceInternal(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode)
 {
     SDL_Surface *convert = NULL;

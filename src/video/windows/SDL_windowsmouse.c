@@ -256,16 +256,6 @@ static void *CreateIconMask(SDL_Surface *surface, bool monochrome, size_t *mask_
 
 static bool WriteIconSurface(SDL_IOStream *dst, SDL_Surface *surface)
 {
-    SDL_Surface *temp = NULL;
-
-    if (surface->format != SDL_PIXELFORMAT_ARGB8888) {
-        temp = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-        if (!temp) {
-            return false;
-        }
-        surface = temp;
-    }
-
     // Cursor data is double height (DIB and mask), stored bottom-up
     bool monochrome = SDL_GetBooleanProperty(surface->props, SDL_PROP_SURFACE_MONOCHROME_CURSOR_BOOLEAN, false);
     bool ok = true;
@@ -313,7 +303,6 @@ static bool WriteIconSurface(SDL_IOStream *dst, SDL_Surface *surface)
 
 done:
     SDL_free(mask);
-    SDL_DestroySurface(temp);
     return ok;
 }
 

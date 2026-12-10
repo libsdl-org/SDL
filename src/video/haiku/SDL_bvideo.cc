@@ -215,16 +215,8 @@ static void HAIKU_FreeCursor(SDL_Cursor * cursor)
 
 static SDL_Cursor * HAIKU_CreateCursor(SDL_Surface * surface, int hot_x, int hot_y)
 {
-    SDL_Surface *converted;
-
-    converted = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-    if (!converted) {
-        return NULL;
-    }
-
 	BBitmap *cursorBitmap = new BBitmap(BRect(0, 0, surface->w - 1, surface->h - 1), B_RGBA32);
-	cursorBitmap->SetBits(converted->pixels, converted->h * converted->pitch, 0, B_RGBA32);
-    SDL_DestroySurface(converted);
+	cursorBitmap->SetBits(surface->pixels, surface->h * surface->pitch, 0, B_RGBA32);
 
     return HAIKU_CreateCursorAndData(new BCursor(cursorBitmap, BPoint(hot_x, hot_y)));
 }

@@ -3640,21 +3640,9 @@ bool Wayland_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surfa
                 continue;
             }
 
-            if (surface->format != SDL_PIXELFORMAT_ARGB8888) {
-                surface = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-                if (!surface) {
-                    SDL_SetError("wayland: failed to convert the icon image to ARGB8888 format");
-                    goto failure_cleanup;
-                }
-            }
-
             void *buffer_mem;
             struct wl_buffer *buffer = Wayland_AllocBufferFromPool(shm_pool, level_size, level_size, &buffer_mem);
             if (!buffer) {
-                // Clean up the temporary conversion surface.
-                if (surface != images[i]) {
-                    SDL_DestroySurface(surface);
-                }
                 SDL_SetError("wayland: failed to allocate a wl_buffer for the icon");
                 goto failure_cleanup;
             }
@@ -3674,11 +3662,6 @@ bool Wayland_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surfa
                                  SDL_PIXELFORMAT_ARGB8888, buffer_mem, level_size * 4, true);
 
             xdg_toplevel_icon_v1_add_buffer(wind->xdg_toplevel_icon_v1, buffer, scale);
-
-            // Clean up the temporary conversion surface.
-            if (surface != images[i]) {
-                SDL_DestroySurface(surface);
-            }
         }
 
         Wayland_ReleaseSHMPool(shm_pool);

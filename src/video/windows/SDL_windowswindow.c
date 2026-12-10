@@ -894,9 +894,8 @@ void WIN_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window)
 }
 
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
-static HICON create_hicon(SDL_Surface *surface)
+static HICON create_hicon(SDL_Surface *icon)
 {
-    SDL_Surface *icon = surface;
     HICON hicon = NULL;
     BYTE *icon_bmp;
     int icon_len, mask_len, row_len, y;
@@ -904,24 +903,12 @@ static HICON create_hicon(SDL_Surface *surface)
     Uint8 *dst;
     bool isstack;
 
-    // Alternate images aren't converted along with the main image
-    if (icon->format != SDL_PIXELFORMAT_ARGB8888) {
-        icon = SDL_ConvertSurface(icon, SDL_PIXELFORMAT_ARGB8888);
-        if (!icon) {
-            return NULL;
-        }
-    }
-
     // Create temporary buffer for ICONIMAGE structure
     SDL_COMPILE_TIME_ASSERT(WIN_SetWindowIcon_uses_BITMAPINFOHEADER_to_prepare_an_ICONIMAGE, sizeof(BITMAPINFOHEADER) == 40);
     mask_len = (icon->h * (icon->w + 7) / 8);
     icon_len = sizeof(BITMAPINFOHEADER) + icon->h * icon->w * sizeof(Uint32) + mask_len;
     icon_bmp = SDL_small_alloc(BYTE, icon_len, &isstack);
     if (!icon_bmp) {
-        if (icon != surface) {
-            SDL_DestroySurface(icon);
-        }
-
         return NULL;
     }
 
@@ -955,10 +942,6 @@ static HICON create_hicon(SDL_Surface *surface)
     hicon = CreateIconFromResource(icon_bmp, icon_len, TRUE, 0x00030000);
 
     SDL_small_free(icon_bmp, isstack);
-
-    if (icon != surface) {
-        SDL_DestroySurface(icon);
-    }
 
     if (!hicon) {
         SDL_SetError("SetWindowIcon() failed, error %08X", (unsigned int)GetLastError());

@@ -89,15 +89,7 @@ static SDL_Cursor *Android_CreateDefaultCursor(void)
 
 static SDL_Cursor *Android_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y)
 {
-    int custom_cursor;
-    SDL_Surface *converted;
-
-    converted = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
-    if (!converted) {
-        return NULL;
-    }
-    custom_cursor = Android_JNI_CreateCustomCursor(converted, hot_x, hot_y);
-    SDL_DestroySurface(converted);
+    int custom_cursor = Android_JNI_CreateCustomCursor(surface, hot_x, hot_y);
     if (!custom_cursor) {
         SDL_Unsupported();
         return NULL;
