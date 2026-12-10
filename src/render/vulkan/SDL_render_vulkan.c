@@ -1288,7 +1288,7 @@ static bool VULKAN_EnsureCommandBuffer(VULKAN_RenderData *rendererData)
                 rendererData->swapchainImages[rendererData->currentSwapchainImageIndex],
                 &rendererData->swapchainImageLayouts[rendererData->currentSwapchainImageIndex]);
         }
-        else if (rendererData->swapchainImageLayouts[rendererData->currentCommandBufferIndex] != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) {
+        else if (rendererData->swapchainImageLayouts[rendererData->currentSwapchainImageIndex] != VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL) {
             VULKAN_RecordPipelineImageBarrier(rendererData,
                 VK_ACCESS_COLOR_ATTACHMENT_READ_BIT,
                 VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
@@ -5264,12 +5264,12 @@ static bool VULKAN_RenderPresent(SDL_Renderer *renderer)
         submitInfo.pCommandBuffers = &rendererData->currentCommandBuffer;
         if (rendererData->signalRenderSemaphoreCount > 0) {
             submitInfo.signalSemaphoreCount = rendererData->signalRenderSemaphoreCount + 1;
-            rendererData->signalRenderSemaphores[rendererData->signalRenderSemaphoreCount] = rendererData->renderingFinishedSemaphores[rendererData->currentCommandBufferIndex];
+            rendererData->signalRenderSemaphores[rendererData->signalRenderSemaphoreCount] = rendererData->renderingFinishedSemaphores[rendererData->currentSwapchainImageIndex];
             submitInfo.pSignalSemaphores = rendererData->signalRenderSemaphores;
             rendererData->signalRenderSemaphoreCount = 0;
         } else {
             submitInfo.signalSemaphoreCount = 1;
-            submitInfo.pSignalSemaphores = &rendererData->renderingFinishedSemaphores[rendererData->currentCommandBufferIndex];
+            submitInfo.pSignalSemaphores = &rendererData->renderingFinishedSemaphores[rendererData->currentSwapchainImageIndex];
         }
         result = vkQueueSubmit(rendererData->graphicsQueue, 1, &submitInfo, rendererData->fences[rendererData->currentCommandBufferIndex]);
         if (result != VK_SUCCESS) {
@@ -5290,7 +5290,7 @@ static bool VULKAN_RenderPresent(SDL_Renderer *renderer)
         VkPresentInfoKHR presentInfo = { 0 };
         presentInfo.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
         presentInfo.waitSemaphoreCount = 1;
-        presentInfo.pWaitSemaphores = &rendererData->renderingFinishedSemaphores[rendererData->currentCommandBufferIndex];
+        presentInfo.pWaitSemaphores = &rendererData->renderingFinishedSemaphores[rendererData->currentSwapchainImageIndex];
         presentInfo.swapchainCount = 1;
         presentInfo.pSwapchains = &rendererData->swapchain;
         presentInfo.pImageIndices = &rendererData->currentSwapchainImageIndex;
