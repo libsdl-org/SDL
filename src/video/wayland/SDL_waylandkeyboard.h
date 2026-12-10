@@ -30,5 +30,7 @@ extern bool Wayland_StopTextInput(SDL_VideoDevice *_this, SDL_Window *window);
 extern bool Wayland_UpdateTextInputArea(SDL_VideoDevice *_this, SDL_Window *window);
 extern void Wayland_UpdateTextInput(Wayland_Seat *seat);
 extern bool Wayland_HasScreenKeyboardSupport(SDL_VideoDevice *_this);
+extern void Wayland_ShowScreenKeyboard(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID props);
+extern void Wayland_HideScreenKeyboard(SDL_VideoDevice *_this, SDL_Window *window);
 
 #endif // SDL_waylandkeyboard_h_
