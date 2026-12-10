@@ -62,6 +62,13 @@ void Wayland_UpdateTextInput(Wayland_Seat *seat)
             // Enabling will reset all state, so don't do it redundantly.
             if (!seat->text_input.enabled) {
                 seat->text_input.enabled = true;
+
+                // Hack to enable the OSK on old versions of GNOME, which requires two enable calls for whatever reason.
+                if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) < ZWP_TEXT_INPUT_V3_SHOW_INPUT_PANEL_SINCE_VERSION) {
+                    zwp_text_input_v3_enable(seat->text_input.zwp_text_input);
+                    zwp_text_input_v3_commit(seat->text_input.zwp_text_input);
+                }
+
                 zwp_text_input_v3_enable(seat->text_input.zwp_text_input);
 
                 // Now that it's enabled, set the input properties
