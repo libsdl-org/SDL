@@ -1699,6 +1699,40 @@ void SDL_UpdateCursorAnimation(void)
     SDL_RedrawCursor();
 }
 
+// Make sure every image has a hot spot, scaling the main hot spot for alternate images that don't have one
+static void SDL_SetCursorHotSpots(SDL_Surface *surface, int hot_x, int hot_y)
+{
+    SDL_PropertiesID props = SDL_GetSurfaceProperties(surface);
+    if (SDL_HasProperty(props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER)) {
+        hot_x = (int)SDL_GetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, hot_x);
+    } else {
+        SDL_SetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, hot_x);
+    }
+    if (SDL_HasProperty(props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER)) {
+        hot_y = (int)SDL_GetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, hot_y);
+    } else {
+        SDL_SetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, hot_y);
+    }
+
+    int count = 0;
+    SDL_Surface **images = SDL_GetSurfaceImages(surface, &count);
+    if (images) {
+        for (int i = 1; i < count; ++i) {
+            SDL_Surface *image = images[i];
+            SDL_PropertiesID image_props = SDL_GetSurfaceProperties(image);
+            if (!SDL_HasProperty(image_props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER)) {
+                Sint64 x = (Sint64)hot_x * image->w / surface->w;
+                SDL_SetNumberProperty(image_props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, x);
+            }
+            if (!SDL_HasProperty(image_props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER)) {
+                Sint64 y = (Sint64)hot_y * image->h / surface->h;
+                SDL_SetNumberProperty(image_props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, y);
+            }
+        }
+        SDL_free(images);
+    }
+}
+
 SDL_Cursor *SDL_CreateAnimatedCursor(SDL_CursorFrameInfo *frames, int frame_count, int hot_x, int hot_y)
 {
     SDL_Mouse *mouse = SDL_GetMouse();
@@ -1763,6 +1797,7 @@ SDL_Cursor *SDL_CreateAnimatedCursor(SDL_CursorFrameInfo *frames, int frame_coun
             goto cleanup;
         }
         temp_frames[i].duration = frames[i].duration;
+        SDL_SetCursorHotSpots(temp_frames[i].surface, hot_x, hot_y);
     }
 
     if (mouse->CreateAnimatedCursor) {
@@ -1826,6 +1861,7 @@ SDL_Cursor *SDL_CreateColorCursor(SDL_Surface *surface, int hot_x, int hot_y)
         return NULL;
     }
     surface = temp;
+    SDL_SetCursorHotSpots(surface, hot_x, hot_y);
 
     if (mouse->CreateCursor) {
         cursor = mouse->CreateCursor(surface, hot_x, hot_y);

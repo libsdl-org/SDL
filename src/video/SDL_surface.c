@@ -2421,57 +2421,90 @@ SDL_Surface *SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_S
         return NULL;
     }
 
+    SDL_Surface *scaled;
     if (scaleMode != SDL_SCALEMODE_LINEAR ||
         !SDL_ISPIXELFORMAT_ALPHA(surface->format) ||
         (surface->map.info.flags & (SDL_COPY_BLEND_PREMULTIPLIED | SDL_COPY_ADD_PREMULTIPLIED))) {
-        return SDL_ScaleSurfaceInternal(surface, width, height, scaleMode);
-    }
-
-    // Premultiply the alpha so transparent pixel color doesn't bleed in while scaling
-
-    SDL_BlendMode blend_mode;
-    if (!SDL_GetSurfaceBlendMode(surface, &blend_mode)) {
-        return NULL;
-    }
-
-    SDL_PixelFormat format = SDL_PromotePixelFormatTo8888(surface->format);
-    SDL_Surface *premultiplied = SDL_ConvertSurfaceAndColorspace(surface, format, NULL, surface->colorspace, surface->props);
-    if (!premultiplied) {
-        return NULL;
-    }
-
-    // If the alpha is the same everywhere, weighting by alpha doesn't change anything and would lose precision
-    if (SDL_SurfaceHasUniformAlpha8888(premultiplied)) {
-        SDL_DestroySurface(premultiplied);
-        return SDL_ScaleSurfaceInternal(surface, width, height, scaleMode);
-    }
-
-    if (!SDL_PremultiplySurfaceAlpha(premultiplied, false)) {
-        SDL_DestroySurface(premultiplied);
-        return NULL;
-    }
-
-    SDL_Surface *scaled = SDL_ScaleSurfaceInternal(premultiplied, width, height, scaleMode);
-    SDL_DestroySurface(premultiplied);
-    if (!scaled) {
-        return NULL;
-    }
-    if (!SDL_UnPremultiplySurfaceAlpha(scaled)) {
-        SDL_DestroySurface(scaled);
-        return NULL;
-    }
-
-    if (scaled->format != surface->format) {
-        SDL_Surface *result = SDL_ConvertSurfaceAndColorspace(scaled, surface->format, NULL, surface->colorspace, surface->props);
-        SDL_DestroySurface(scaled);
-        if (!result) {
+        scaled = SDL_ScaleSurfaceInternal(surface, width, height, scaleMode);
+        if (!scaled) {
             return NULL;
         }
-        scaled = result;
+    } else {
+        // Premultiply the alpha so transparent pixel color doesn't bleed in while scaling
+
+        SDL_BlendMode blend_mode;
+        if (!SDL_GetSurfaceBlendMode(surface, &blend_mode)) {
+            return NULL;
+        }
+
+        SDL_PixelFormat format = SDL_PromotePixelFormatTo8888(surface->format);
+        SDL_Surface *premultiplied = SDL_ConvertSurfaceAndColorspace(surface, format, NULL, surface->colorspace, surface->props);
+        if (!premultiplied) {
+            return NULL;
+        }
+
+        // If the alpha is the same everywhere, weighting by alpha doesn't change anything and would lose precision
+        if (SDL_SurfaceHasUniformAlpha8888(premultiplied)) {
+            SDL_DestroySurface(premultiplied);
+
+            scaled = SDL_ScaleSurfaceInternal(surface, width, height, scaleMode);
+            if (!scaled) {
+                return NULL;
+            }
+        } else {
+            if (!SDL_PremultiplySurfaceAlpha(premultiplied, false)) {
+                SDL_DestroySurface(premultiplied);
+                return NULL;
+            }
+
+            scaled = SDL_ScaleSurfaceInternal(premultiplied, width, height, scaleMode);
+            SDL_DestroySurface(premultiplied);
+            if (!scaled) {
+                return NULL;
+            }
+
+            if (!SDL_UnPremultiplySurfaceAlpha(scaled)) {
+                SDL_DestroySurface(scaled);
+                return NULL;
+            }
+
+            if (scaled->format != surface->format) {
+                SDL_Surface *result = SDL_ConvertSurfaceAndColorspace(scaled, surface->format, NULL, surface->colorspace, surface->props);
+                SDL_DestroySurface(scaled);
+                if (!result) {
+                    return NULL;
+                }
+                scaled = result;
+            }
+
+            // Converting to a format with alpha sets the blend mode to SDL_BLENDMODE_BLEND
+            SDL_SetSurfaceBlendMode(scaled, blend_mode);
+        }
     }
 
-    // Converting to a format with alpha sets the blend mode to SDL_BLENDMODE_BLEND
-    SDL_SetSurfaceBlendMode(scaled, blend_mode);
+    if (surface->props) {
+        SDL_PropertiesID props = SDL_GetSurfaceProperties(scaled);
+
+        if (!SDL_CopyProperties(surface->props, props)) {
+            SDL_DestroySurface(scaled);
+            return NULL;
+        }
+
+        // Make sure the new surface doesn't reference an old SDL2 surface.
+        SDL_ClearProperty(props, "sdl2-compat.surface2");
+
+        // The hot spot is in surface coordinates, so scale it along with the surface
+        if (surface->w > 0 && SDL_HasProperty(props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER)) {
+            Sint64 hot_x = SDL_GetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, 0);
+            hot_x = hot_x * scaled->w / surface->w;
+            SDL_SetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, hot_x);
+        }
+        if (surface->h > 0 && SDL_HasProperty(props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER)) {
+            Sint64 hot_y = SDL_GetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, 0);
+            hot_y = hot_y * scaled->h / surface->h;
+            SDL_SetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, hot_y);
+        }
+    }
 
     return scaled;
 }
