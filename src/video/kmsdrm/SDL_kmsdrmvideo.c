@@ -1799,20 +1799,19 @@ static bool KMSDRM_PlaneSupportsFormat(const KMSDRM_plane *plane, uint32_t forma
 bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window)
 {
     static const struct { uint32_t fmt; const char *name; int r; int g; int b; int a; } gbm_formats[] = {
-        // !!! FIXME: I have no idea if this is a good preferred order for this list.
         #define FMT(name, r, g, b, a) { GBM_FORMAT_##name, #name, r, g, b, a }
         FMT(ARGB8888, 8, 8, 8, 8),
         FMT(ABGR8888, 8, 8, 8, 8),
         FMT(BGRA8888, 8, 8, 8, 8),
         FMT(RGBA8888, 8, 8, 8, 8),
-        FMT(BGRX8888, 8, 8, 8, 0),
-        FMT(RGBX8888, 8, 8, 8, 0),
         FMT(XRGB8888, 8, 8, 8, 0),
         FMT(XBGR8888, 8, 8, 8, 0),
-        FMT(RGBA1010102, 10, 10, 10, 2),
-        FMT(BGRA1010102, 10, 10, 10, 2),
+        FMT(BGRX8888, 8, 8, 8, 0),
+        FMT(RGBX8888, 8, 8, 8, 0),
         FMT(ARGB2101010, 10, 10, 10, 2),
         FMT(ABGR2101010, 10, 10, 10, 2),
+        FMT(RGBA1010102, 10, 10, 10, 2),
+        FMT(BGRA1010102, 10, 10, 10, 2),
         FMT(XRGB2101010, 10, 10, 10, 0),
         FMT(XBGR2101010, 10, 10, 10, 0),
         FMT(RGBX1010102, 10, 10, 10, 0),
