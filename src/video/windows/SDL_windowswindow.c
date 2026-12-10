@@ -994,6 +994,21 @@ static SDL_Surface *find_closest_icon(SDL_Surface **images, int w, int h)
     }
     return closest;
 }
+
+static void get_small_icon_size(SDL_WindowData *data, int *w, int *h)
+{
+    SDL_VideoData *videodata = data->videodata;
+
+    // The title bar draws the small icon at the window's DPI
+    if (videodata->GetSystemMetricsForDpi && videodata->GetDpiForWindow) {
+        UINT dpi = videodata->GetDpiForWindow(data->hwnd);
+        *w = videodata->GetSystemMetricsForDpi(SM_CXSMICON, dpi);
+        *h = videodata->GetSystemMetricsForDpi(SM_CYSMICON, dpi);
+    } else {
+        *w = GetSystemMetrics(SM_CXSMICON);
+        *h = GetSystemMetrics(SM_CYSMICON);
+    }
+}
 #endif
 
 bool WIN_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *icon)
@@ -1010,15 +1025,29 @@ bool WIN_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *
             return false;
         }
 
-        SDL_Surface *image_small = find_closest_icon(images, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
+        int small_w, small_h;
+        get_small_icon_size(data, &small_w, &small_h);
+
+        SDL_Surface *image_small = find_closest_icon(images, small_w, small_h);
         SDL_Surface *image_large = find_closest_icon(images, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
         SDL_free(images);
 
-        hicon_small = create_hicon(image_small);
+        // Scale the icon to the correct size expected by Windows
+        SDL_Surface *scaled_small = NULL;
+        if (image_small->w > small_w || image_small->h > small_h) {
+            scaled_small = SDL_ScaleSurface(image_small, small_w, small_h, SDL_SCALEMODE_LINEAR);
+        }
+        if (scaled_small) {
+            hicon_small = create_hicon(scaled_small);
+            SDL_DestroySurface(scaled_small);
+        } else {
+            hicon_small = create_hicon(image_small);
+        }
         if (!hicon_small) {
             return false;
         }
 
+        // Windows will do its own scaling depending on where the icon is used
         hicon_large = create_hicon(image_large);
         if (!hicon_large) {
             DestroyIcon(hicon_small);
