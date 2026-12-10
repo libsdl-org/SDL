@@ -187,11 +187,15 @@ static bool SaveChunkSize(SDL_IOStream* dst, Sint64 offset)
     return SDL_SeekIO(dst, here, SDL_IO_SEEK_SET);
 }
 
-static bool FillIconEntry(CURSORICONFILEDIRENTRY *entry, SDL_Surface *surface, int hot_x, int hot_y, DWORD dwImageSize, DWORD dwImageOffset)
+static bool FillIconEntry(CURSORICONFILEDIRENTRY *entry, SDL_Surface *surface, int base_w, int base_h, int hot_x, int hot_y, DWORD dwImageSize, DWORD dwImageOffset)
 {
-    if (surface->props) {
+    if (surface->props && SDL_HasProperty(surface->props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER)) {
         hot_x = (int)SDL_GetNumberProperty(surface->props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, hot_x);
         hot_y = (int)SDL_GetNumberProperty(surface->props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, hot_y);
+    } else if (surface->w != base_w || surface->h != base_h) {
+        // The hot spot is in base image coordinates, scale it to this image
+        hot_x = (int)((Sint64)hot_x * surface->w / base_w);
+        hot_y = (int)((Sint64)hot_y * surface->h / base_h);
     }
     hot_x = SDL_clamp(hot_x, 0, surface->w - 1);
     hot_y = SDL_clamp(hot_y, 0, surface->h - 1);
@@ -308,6 +312,9 @@ done:
 
 static bool WriteIconFrame(SDL_IOStream *dst, SDL_Surface *surface, int hot_x, int hot_y, float scale)
 {
+    const int base_w = surface->w;
+    const int base_h = surface->h;
+
 #ifdef SAVE_MULTIPLE_ICONS
     int count = 0;
     SDL_Surface **surfaces = SDL_GetSurfaceImages(surface, &count);
@@ -354,7 +361,7 @@ static bool WriteIconFrame(SDL_IOStream *dst, SDL_Surface *surface, int hot_x, i
         DWORD dwImageSize = (DWORD)(next_offset - image_offset);
         DWORD dwImageOffset = (DWORD)(image_offset - base_offset);
 
-        ok &= FillIconEntry(&entries[i], surfaces[i], hot_x, hot_y, dwImageSize, dwImageOffset);
+        ok &= FillIconEntry(&entries[i], surfaces[i], base_w, base_h, hot_x, hot_y, dwImageSize, dwImageOffset);
 
         image_offset = next_offset;
     }
