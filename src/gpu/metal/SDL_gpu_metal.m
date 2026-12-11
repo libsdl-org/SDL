@@ -717,6 +717,7 @@ struct MetalRenderer
     double gpuStartTimestamp;
 
     float timestampPeriod;
+    id<MTLSharedEvent> resolveTimestampHackSharedEvent; // hack because Apple broke timestamp resolve synchronization.
 };
 
 // Helper Functions
@@ -1822,6 +1823,16 @@ static void METAL_UnmapTransferBuffer(
 #endif
 }
 
+// Apple completely broke timestamp synchronization so we have to do this stupid shared event workaround.
+// The signal value does not matter, the event alone prevents reordering.
+// Documented here: https://dawn.googlesource.com/dawn/+/f5fcc294c56511b3052afe928f0d37d1bdc9caeb
+// We can remove this if Apple ever gets their shit together. -cosmonaut
+static void METAL_INTERNAL_ResolveTimestampSynchronizationHack(MetalCommandBuffer *commandBuffer)
+{
+    [commandBuffer->handle encodeSignalEvent:commandBuffer->renderer->resolveTimestampHackSharedEvent value:1];
+    [commandBuffer->handle encodeWaitForEvent:commandBuffer->renderer->resolveTimestampHackSharedEvent value:1];
+}
+
 // Copy Pass
 
 static void METAL_BeginCopyPass(
@@ -2079,6 +2090,8 @@ static void METAL_EndCopyPass(
 
         if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
             if (metalCommandBuffer->timestampBuffer != NULL) {
+                METAL_INTERNAL_ResolveTimestampSynchronizationHack(metalCommandBuffer);
+
                 id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
                 [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
@@ -3281,6 +3294,8 @@ static void METAL_EndRenderPass(
 
         if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
             if (metalCommandBuffer->timestampBuffer != NULL) {
+                METAL_INTERNAL_ResolveTimestampSynchronizationHack(metalCommandBuffer);
+
                 id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
                 [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
@@ -3742,6 +3757,8 @@ static void METAL_EndComputePass(
 
         if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
             if (metalCommandBuffer->timestampBuffer != NULL) {
+                METAL_INTERNAL_ResolveTimestampSynchronizationHack(metalCommandBuffer);
+
                 id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
                 [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
@@ -5181,6 +5198,8 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
 
                 [timestampCommandBuffer commit];
                 [timestampCommandBuffer waitUntilCompleted];
+
+                renderer->resolveTimestampHackSharedEvent = [device newSharedEvent];
             }
         }
 
