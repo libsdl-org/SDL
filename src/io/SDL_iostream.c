@@ -141,7 +141,7 @@ static HANDLE SDLCALL windows_file_open(const char *filename, const char *mode)
         LPWSTR str = WIN_UTF8ToStringW(filename);
         h = CreateFileW(str,
                        (w_right | r_right),
-                       (w_right) ? 0 : FILE_SHARE_READ,
+                       FILE_SHARE_READ | FILE_SHARE_WRITE,
                        NULL,
                        (must_exist | truncate | a_mode),
                        FILE_ATTRIBUTE_NORMAL,
