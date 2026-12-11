@@ -1859,8 +1859,8 @@ static void METAL_BeginCopyPass(
                     metalCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
 
                     passDescriptor.sampleBufferAttachments[0].sampleBuffer = metalCommandBuffer->timestampCounterSampleBuffer;
-                    passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = copyPassInfo->timestamp_info->pass_start_timestamp_offset / 8;
-                    passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = copyPassInfo->timestamp_info->pass_end_timestamp_offset / 8;
+                    passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = 0;
+                    passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = 1;
                 } else {
                     SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
                 }
@@ -2206,7 +2206,6 @@ static void METAL_INTERNAL_AllocateCommandBuffers(
 
                 if (error == nil) {
                     commandBuffer->timestampCounterSampleBuffer = timestampCounterSampleBuffer;
-                    SDL_LogInfo(SDL_LOG_CATEGORY_GPU, "Created counter sample buffer!");
                 } else {
                     SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create counter sample buffer!");
                 }
@@ -2590,10 +2589,10 @@ static void METAL_BeginRenderPass(
                     metalCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
 
                     passDescriptor.sampleBufferAttachments[0].sampleBuffer = metalCommandBuffer->timestampCounterSampleBuffer;
-                    passDescriptor.sampleBufferAttachments[0].startOfVertexSampleIndex = renderPassInfo->timestamp_info->pass_start_timestamp_offset / 8;
+                    passDescriptor.sampleBufferAttachments[0].startOfVertexSampleIndex = 0;
                     passDescriptor.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
                     passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
-                    passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = renderPassInfo->timestamp_info->pass_end_timestamp_offset / 8;
+                    passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = 1;
                 } else {
                     SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp counter sample buffer not available!");
                 }
@@ -3486,8 +3485,8 @@ static void METAL_BeginComputePass(
                     metalCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
 
                     passDescriptor.sampleBufferAttachments[0].sampleBuffer = metalCommandBuffer->timestampCounterSampleBuffer;
-                    passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = computePassInfo->timestamp_info->pass_start_timestamp_offset / 8;
-                    passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = computePassInfo->timestamp_info->pass_end_timestamp_offset / 8;
+                    passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = 0;
+                    passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = 1;
                 } else {
                     SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
                 }
