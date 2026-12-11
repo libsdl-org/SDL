@@ -684,6 +684,7 @@ static SDL_VideoDevice *KMSDRM_CreateDevice(void)
     device->RestoreWindow = KMSDRM_RestoreWindow;
     device->DestroyWindow = KMSDRM_DestroyWindow;
     device->SetWindowFocusable = KMSDRM_SetWindowFocusable;
+    device->ReconfigureWindow = KMSDRM_ReconfigureWindow;
 
     device->GL_LoadLibrary = KMSDRM_GLES_LoadLibrary;
     device->GL_GetProcAddress = KMSDRM_GLES_GetProcAddress;
@@ -2087,25 +2088,13 @@ bool KMSDRM_SetDisplayMode(SDL_VideoDevice *_this, SDL_VideoDisplay *display, SD
     return true;
 }
 
-void KMSDRM_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+static void DestroyWindowGPUState(SDL_VideoDevice *_this, SDL_Window *window, SDL_DisplayData *dispdata)
 {
     SDL_WindowData *windata = window->internal;
-    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
-    SDL_VideoData *viddata;
-    bool is_vulkan = window->flags & SDL_WINDOW_VULKAN; // Is this a VK window?
-    unsigned int i, j;
-
-    if (!windata) {
-        return;
-    }
-
-    // restore vrr state
-    KMSDRM_CrtcSetVrr(windata->viddata->drm_fd, dispdata->crtc.crtc->crtc_id, dispdata->saved_vrr);
-
-    viddata = windata->viddata;
+    SDL_VideoData *viddata = windata->viddata;
+    const bool is_vulkan = window->flags & SDL_WINDOW_VULKAN; // Is this a VK window?
 
     if (!is_vulkan && viddata->gbm_init) {
-
         // Destroy cursor GBM BO of the display of this window.
         KMSDRM_DestroyCursorBO(_this, SDL_GetVideoDisplayForWindow(window));
 
@@ -2130,25 +2119,39 @@ void KMSDRM_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
         }
 
     } else {
-
         // If we were in Vulkan mode, get out of it.
         if (viddata->vulkan_mode) {
             viddata->vulkan_mode = false;
         }
     }
+}
+
+void KMSDRM_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    SDL_WindowData *windata = window->internal;
+    if (!windata) {
+        return;
+    }
+
+    SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
+    SDL_VideoData *viddata = windata->viddata;
+
+    // restore vrr state
+    KMSDRM_CrtcSetVrr(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, dispdata->saved_vrr);
+
+    DestroyWindowGPUState(_this, window, dispdata);
 
     /********************************************/
     // Remove from the internal SDL window list
     /********************************************/
 
-    for (i = 0; i < viddata->num_windows; i++) {
+    for (unsigned int i = 0; i < viddata->num_windows; i++) {
         if (viddata->windows[i] == window) {
             viddata->num_windows--;
 
-            for (j = i; j < viddata->num_windows; j++) {
+            for (unsigned int j = i; j < viddata->num_windows; j++) {
                 viddata->windows[j] = viddata->windows[j + 1];
             }
-
             break;
         }
     }
@@ -2169,12 +2172,7 @@ bool KMSDRM_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Propert
 {
     SDL_WindowData *windata = NULL;
     SDL_VideoData *viddata = _this->internal;
-    SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
-    SDL_DisplayData *dispdata = display->internal;
-    bool is_vulkan = window->flags & SDL_WINDOW_VULKAN; // Is this a VK window?
-    bool vulkan_mode = viddata->vulkan_mode;            // Do we have any Vulkan windows?
-    NativeDisplayType egl_display;
-    drmModeModeInfo *mode;
+    const bool is_vulkan = window->flags & SDL_WINDOW_VULKAN; // Is this a VK window?
     bool result = true;
 
     // Allocate window internal data
@@ -2193,82 +2191,8 @@ bool KMSDRM_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Propert
         windata->double_buffer = true;
     }
 
-    if (!is_vulkan && !vulkan_mode) { // NON-Vulkan block.
-
-        /* Maybe you didn't ask for an OPENGL window, but that's what you will get.
-           See following comments on why. */
-        window->flags |= SDL_WINDOW_OPENGL;
-
-        if (!(viddata->gbm_init)) {
-
-            /* After SDL_CreateWindow, most SDL programs will do SDL_CreateRenderer(),
-               which will in turn call GL_CreateRenderer() or GLES2_CreateRenderer().
-               In order for the GL_CreateRenderer() or GLES2_CreateRenderer() call to
-               succeed without an unnecessary window re-creation, we must:
-               -Mark the window as being OPENGL
-               -Load the GL library (which can't be done until the GBM device has been
-                created, so we have to do it here instead of doing it on VideoInit())
-                and mark it as loaded by setting gl_config.driver_loaded to 1.
-               So if you ever see KMSDRM_CreateWindow() to be called two times in tests,
-               don't be shy to debug GL_CreateRenderer() or GLES2_CreateRenderer()
-               to find out why!
-             */
-
-            /* Reopen FD, create gbm dev, setup display plane, etc,.
-               but only when we come here for the first time,
-               and only if it's not a VK window. */
-            if (!KMSDRM_GBMInit(_this, dispdata)) {
-                return SDL_SetError("Can't init GBM on window creation.");
-            }
-        }
-
-        /* Manually load the GL library. KMSDRM_EGL_LoadLibrary() has already
-           been called by SDL_CreateWindow() but we don't do anything there,
-           our KMSDRM_EGL_LoadLibrary() is a dummy precisely to be able to load it here.
-           If we let SDL_CreateWindow() load the lib, it would be loaded
-           before we call KMSDRM_GBMInit(), causing all GLES programs to fail. */
-        if (!_this->egl_data) {
-            egl_display = (NativeDisplayType)_this->internal->gbm_dev;
-            if (!SDL_EGL_LoadLibrary(_this, NULL, egl_display)) {
-                // Try again with OpenGL ES 2.0
-                _this->gl_config.profile_mask = SDL_GL_CONTEXT_PROFILE_ES;
-                _this->gl_config.major_version = 2;
-                _this->gl_config.minor_version = 0;
-                if (!SDL_EGL_LoadLibrary(_this, NULL, egl_display)) {
-                    return SDL_SetError("Can't load EGL/GL library on window creation.");
-                }
-            }
-
-            _this->gl_config.driver_loaded = 1;
-        }
-
-        /* Create the cursor BO for the display of this window,
-           now that we know this is not a VK window. */
-        KMSDRM_CreateCursorBO(display);
-
-        /* Create and set the default cursor for the display
-           of this window, now that we know this is not a VK window. */
-        KMSDRM_InitMouse(_this, display);
-
-        /* The FULLSCREEN flags are cut out from window->flags at this point,
-           so we can't know if a window is fullscreen or not, hence all windows
-           are considered "windowed" at this point of their life.
-           If a window is fullscreen, SDL internals will call
-           KMSDRM_SetWindowFullscreen() to reconfigure it if necessary. */
-        mode = KMSDRM_GetClosestDisplayMode(display, window->windowed.w, window->windowed.h);
-
-        if (mode) {
-            dispdata->fullscreen_mode = *mode;
-        } else {
-            dispdata->fullscreen_mode = dispdata->original_mode;
-        }
-
-        /* Create the window surfaces with the size we have just chosen.
-           Needs the window driverdata in place. */
-        if (!KMSDRM_CreateSurfaces(_this, window)) {
-            return false;
-        }
-    } // NON-Vulkan block ends.
+    // set up initial OpenGL/Vulkan state, if the window requested it.
+    KMSDRM_ReconfigureWindow(_this, window, window->flags);
 
     /* Add window to the internal list of tracked windows. Note, while it may
        seem odd to support multiple fullscreen windows, some apps create an
@@ -2312,6 +2236,80 @@ bool KMSDRM_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Propert
        if we return error on any of the previous returns of the function. */
     return result;
 }
+
+bool KMSDRM_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_WindowFlags flags)
+{
+    SDL_VideoData *viddata = _this->internal;
+    SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
+    SDL_DisplayData *dispdata = display->internal;
+
+    if ( (((flags & SDL_WINDOW_OPENGL) == 0) && viddata->gbm_init) ||
+         (((flags & SDL_WINDOW_VULKAN) == 0) && viddata->vulkan_mode) ) {
+        DestroyWindowGPUState(_this, window, dispdata);
+    }
+
+    if (flags & SDL_WINDOW_OPENGL) {
+        if (!(viddata->gbm_init)) {
+            /* Reopen FD, create gbm dev, setup display plane, etc,.
+               but only when we come here for the first time,
+               and only if it's not a VK window. */
+            if (!KMSDRM_GBMInit(_this, dispdata)) {
+                return SDL_SetError("Can't init GBM on window creation.");
+            }
+        }
+
+        /* Manually load the GL library. KMSDRM_EGL_LoadLibrary() has already
+           been called by SDL_CreateWindow() but we don't do anything there,
+           our KMSDRM_EGL_LoadLibrary() is a dummy precisely to be able to load it here.
+           If we let SDL_CreateWindow() load the lib, it would be loaded
+           before we call KMSDRM_GBMInit(), causing all GLES programs to fail. */
+        if (!_this->egl_data) {
+            NativeDisplayType egl_display = (NativeDisplayType)_this->internal->gbm_dev;
+            if (!SDL_EGL_LoadLibrary(_this, NULL, egl_display)) {
+                // Try again with OpenGL ES 2.0
+                _this->gl_config.profile_mask = SDL_GL_CONTEXT_PROFILE_ES;
+                _this->gl_config.major_version = 2;
+                _this->gl_config.minor_version = 0;
+                if (!SDL_EGL_LoadLibrary(_this, NULL, egl_display)) {
+                    return SDL_SetError("Can't load EGL/GL library on window creation.");
+                }
+            }
+
+            _this->gl_config.driver_loaded = 1;
+        }
+
+        /* Create the cursor BO for the display of this window,
+           now that we know this is not a VK window. */
+        KMSDRM_CreateCursorBO(display);
+
+        /* Create and set the default cursor for the display
+           of this window, now that we know this is not a VK window. */
+        KMSDRM_InitMouse(_this, display);
+
+        /* The FULLSCREEN flags are cut out from window->flags at this point,
+           so we can't know if a window is fullscreen or not, hence all windows
+           are considered "windowed" at this point of their life.
+           If a window is fullscreen, SDL internals will call
+           KMSDRM_SetWindowFullscreen() to reconfigure it if necessary. */
+        drmModeModeInfo *mode = KMSDRM_GetClosestDisplayMode(display, window->windowed.w, window->windowed.h);
+        if (mode) {
+            dispdata->fullscreen_mode = *mode;
+        } else {
+            dispdata->fullscreen_mode = dispdata->original_mode;
+        }
+
+        /* Create the window surfaces with the size we have just chosen.
+           Needs the window driverdata in place. */
+        if (!KMSDRM_CreateSurfaces(_this, window)) {
+            return false;
+        }
+    } else if (flags & SDL_WINDOW_VULKAN) {
+        viddata->vulkan_mode = true;
+    }
+
+    return true;
+}
+
 
 void KMSDRM_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window)
 {
