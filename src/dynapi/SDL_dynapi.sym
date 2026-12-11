@@ -1330,6 +1330,13 @@ SDL3_0.0.0 {
     SDL_SetWindowMousePassthrough;
     SDL_WGPU_CreateSurface;
     SDL_WGPU_DestroySurface;
+    SDL_CreateGPUShader2;
+    SDL_BeginGPURenderPass2;
+    SDL_BeginGPUOcclusionQuery;
+    SDL_EndGPUOcclusionQuery;
+    SDL_BeginGPUComputePass2;
+    SDL_BeginGPUCopyPass2;
+    SDL_GetGPUTimestampFrequency;
     # extra symbols go here (don't modify this line)
   local: *;
 };

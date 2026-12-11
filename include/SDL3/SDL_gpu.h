@@ -1048,6 +1048,7 @@ typedef Uint32 SDL_GPUBufferUsageFlags;
 #define SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ                    (1u << 4) /**< Buffer supports storage reads in the compute stage. */
 #define SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE                   (1u << 5) /**< Buffer supports storage writes in the compute stage. */
 #define SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_WRITE                  (1u << 6) /**< Buffer supports storage writes in graphics stages. */
+#define SDL_GPU_BUFFERUSAGE_QUERY                                   (1u << 7) /**< Buffer supports queries. */
 
 /**
  * Specifies how a transfer buffer is intended to be used by the client.
@@ -4597,6 +4598,10 @@ extern SDL_DECLSPEC void SDLCALL SDL_DrawGPUIndexedPrimitivesIndirect(
 
 /**
  * Begins an occlusion query during a render pass.
+ *
+ * Note that occlusion queries should be considered a legacy feature.
+ * There are often much more performant ways to accomplish the task of an occlusion query,
+ * particularly with compute passes.
  *
  * \param render_pass a render pass handle.
  * \param type the type of occlusion query to perform.

@@ -1329,3 +1329,10 @@ _SDL_IsGooglePlayOnPC
 _SDL_SetWindowMousePassthrough
 _SDL_WGPU_CreateSurface
 _SDL_WGPU_DestroySurface
+_SDL_CreateGPUShader2
+_SDL_BeginGPURenderPass2
+_SDL_BeginGPUOcclusionQuery
+_SDL_EndGPUOcclusionQuery
+_SDL_BeginGPUComputePass2
+_SDL_BeginGPUCopyPass2
+_SDL_GetGPUTimestampFrequency

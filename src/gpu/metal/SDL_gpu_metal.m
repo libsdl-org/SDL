@@ -2193,8 +2193,9 @@ static void METAL_INTERNAL_AllocateCommandBuffers(
 
                 if (error == nil) {
                     commandBuffer->timestampCounterSampleBuffer = timestampCounterSampleBuffer;
+                    SDL_LogInfo(SDL_LOG_CATEGORY_GPU, "Created counter sample buffer!");
                 } else {
-                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp buffer!");
+                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create counter sample buffer!");
                 }
             }
         }
@@ -2581,7 +2582,7 @@ static void METAL_BeginRenderPass(
                     passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
                     passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = renderPassInfo->timestamp_info->pass_end_timestamp_offset / 8;
                 } else {
-                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
+                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp counter sample buffer not available!");
                 }
             }
         } else {
@@ -3278,18 +3279,17 @@ static void METAL_EndRenderPass(
             metalCommandBuffer->fragmentReadWriteStorageBuffers[i] = nil;
         }
 
-        // TODO: how to convert these to actual timestamps?
         if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
             if (metalCommandBuffer->timestampBuffer != NULL) {
                 id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
                 [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                            inRange:NSMakeRange(0, 1)
+                                                          inRange:NSMakeRange(0, 1)
                                                 destinationBuffer:metalCommandBuffer->timestampBuffer->handle
                                                 destinationOffset:metalCommandBuffer->passStartTimestampOffset];
 
                 [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                            inRange:NSMakeRange(1, 1)
+                                                          inRange:NSMakeRange(1, 1)
                                                 destinationBuffer:metalCommandBuffer->timestampBuffer->handle
                                                 destinationOffset:metalCommandBuffer->passEndTimestampOffset];
 
@@ -3975,11 +3975,11 @@ static void METAL_INTERNAL_PerformPendingDestroys(
 }
 
 // Fences
-static bool METAL_INTERNAL_IsFenceBusy(
+static bool METAL_INTERNAL_IsFenceFinished(
         MetalFence *fence
 ) {
     MTLCommandBufferStatus status = fence->commandBuffer.status;
-    return status == MTLCommandBufferStatusCommitted || status == MTLCommandBufferStatusScheduled;
+    return status == MTLCommandBufferStatusCompleted;
 }
 
 static bool METAL_WaitForFences(
@@ -4001,7 +4001,7 @@ static bool METAL_WaitForFences(
             while (waiting) {
                 for (Uint32 i = 0; i < numFences; i += 1) {
                     MetalFence *fence = (MetalFence *)fences[i];
-                    if (!METAL_INTERNAL_IsFenceBusy(fence)) {
+                    if (METAL_INTERNAL_IsFenceFinished(fence)) {
                         waiting = false;
                         break;
                     }
@@ -4020,7 +4020,7 @@ static bool METAL_QueryFence(
     SDL_GPUFence *fence)
 {
     MetalFence *metalFence = (MetalFence *)fence;
-    return !METAL_INTERNAL_IsFenceBusy(metalFence);
+    return METAL_INTERNAL_IsFenceFinished(metalFence);
 }
 
 // Window and Swapchain Management
@@ -4537,7 +4537,7 @@ static bool METAL_INTERNAL_Submit(
 
         // Check if we can perform any cleanups
         for (Sint32 i = renderer->submittedCommandBufferCount - 1; i >= 0; i -= 1) {
-            if (!METAL_INTERNAL_IsFenceBusy(renderer->submittedCommandBuffers[i]->fence)) {
+            if (METAL_INTERNAL_IsFenceFinished(renderer->submittedCommandBuffers[i]->fence)) {
                 METAL_INTERNAL_CleanCommandBuffer(
                     renderer,
                     renderer->submittedCommandBuffers[i],
@@ -5105,9 +5105,6 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
         renderer->fenceLock = SDL_CreateMutex();
         renderer->windowLock = SDL_CreateMutex();
 
-        // Create command buffer pool
-        METAL_INTERNAL_AllocateCommandBuffers(renderer, 2);
-
         // Create fence pool
         renderer->availableFenceCapacity = 2;
         renderer->availableFences = SDL_calloc(
@@ -5183,8 +5180,12 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
                 }];
 
                 [timestampCommandBuffer commit];
+                [timestampCommandBuffer waitUntilCompleted];
             }
         }
+
+        // Create command buffer pool
+        METAL_INTERNAL_AllocateCommandBuffers(renderer, 2);
 
         SDL_GPUDevice *result = SDL_calloc(1, sizeof(SDL_GPUDevice));
         ASSIGN_DRIVER(METAL)

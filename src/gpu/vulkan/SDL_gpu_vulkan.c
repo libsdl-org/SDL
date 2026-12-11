@@ -2937,6 +2937,9 @@ static VulkanBufferUsageModeFlags VULKAN_INTERNAL_DefaultBufferUsageMode(
     if (buffer->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) {
         flags |= VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ;
     }
+    if (buffer->usage & SDL_GPU_BUFFERUSAGE_QUERY) {
+        flags |= VULKAN_BUFFER_USAGE_MODE_COPY_SOURCE;
+    }
 
     // If no read flags are set, read-write can be the default.
     if (!flags && buffer->usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_WRITE) {
@@ -8326,6 +8329,13 @@ static void VULKAN_BeginRenderPass(
         vulkanCommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
         vulkanCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
         vulkanCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
+
+        // We have to reset the query pool before any usage and before the render pass.
+        renderer->vkCmdResetQueryPool(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            32); // just reset the whole thing as if it were maxed out
     }
 
     VkRenderPassBeginInfo renderPassBeginInfo;
@@ -8638,12 +8648,6 @@ static void VULKAN_EndRenderPass(
         VULKAN_INTERNAL_TrackBuffer(
             vulkanCommandBuffer,
             timestampBuffer);
-
-        renderer->vkCmdResetQueryPool(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->timestampQueryPool,
-            0,
-            32); // just reset the whole thing as if it were maxed out
 
         vulkanCommandBuffer->timestampBuffer = NULL;
     }
@@ -10398,6 +10402,9 @@ static SDL_GPUCommandBuffer *VULKAN_AcquireCommandBuffer(
 
     commandBuffer->swapchainRequested = false;
     commandBuffer->isDefrag = 0;
+
+    commandBuffer->occlusionBuffer = NULL;
+    commandBuffer->timestampBuffer = NULL;
 
     /* Reset the command buffer here to avoid resets being called
      * from a separate thread than where the command buffer was acquired
