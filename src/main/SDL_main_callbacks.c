@@ -115,6 +115,15 @@ SDL_AppResult SDL_InitMainCallbacks(int argc, char *argv[], SDL_AppInit_func app
 
 SDL_AppResult SDL_IterateMainCallbacks(bool pump_events)
 {
+    // Don't let SDL_AppIterate recurse; if the platform decides to Iterate again while the current Iterate
+    //  hasn't returned, drop out immediately. This can happen if event loops are reentered, for modal
+    //  dialog boxes, window drags, etc, on some platforms.
+    static bool iterate_currently_running = false;
+    if (iterate_currently_running) {
+        return SDL_APP_CONTINUE;
+    }
+    iterate_currently_running = true;
+
     if (pump_events) {
         SDL_PumpEvents();
     }
@@ -127,6 +136,9 @@ SDL_AppResult SDL_IterateMainCallbacks(bool pump_events)
             rc = (SDL_AppResult)SDL_GetAtomicInt(&apprc); // something else already set a quit result, keep that.
         }
     }
+
+    iterate_currently_running = false;
+
     return rc;
 }
 
