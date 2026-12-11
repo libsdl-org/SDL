@@ -45,11 +45,14 @@
     int _pendingRawCode;
     SDL_Scancode _pendingScancode;
     Uint64 _pendingTimestamp;
+    BOOL _pendingWhileComposing;
+    BOOL _pendingPassedOn;
 }
 - (void)doCommandBySelector:(SEL)myselector;
 - (void)setInputRect:(const SDL_Rect *)rect;
 - (void)setPendingKey:(int)rawcode scancode:(SDL_Scancode)scancode timestamp:(Uint64)timestamp;
 - (void)sendPendingKey;
+- (void)finishPendingKey;
 - (void)clearPendingKey;
 @end
 
@@ -108,6 +111,10 @@
        selectors to handle special keys, instead we use SDL
        key events to do the same job.
     */
+    DEBUG_IME(@"doCommandBySelector: %@", NSStringFromSelector(myselector));
+
+    // The input method passed this key on, so it belongs to the application
+    _pendingPassedOn = YES;
 }
 
 - (BOOL)hasMarkedText
@@ -230,6 +237,8 @@
     _pendingRawCode = rawcode;
     _pendingScancode = scancode;
     _pendingTimestamp = timestamp;
+    _pendingWhileComposing = [self hasMarkedText];
+    _pendingPassedOn = NO;
 }
 
 - (void)sendPendingKey
@@ -240,6 +249,20 @@
 
     SDL_SendKeyboardKey(_pendingTimestamp, SDL_DEFAULT_KEYBOARD_ID, _pendingRawCode, _pendingScancode, true);
     [self clearPendingKey];
+}
+
+- (void)finishPendingKey
+{
+    // If text was being composed when the key was pressed, the input method
+    // owns the key unless it passed it on with doCommandBySelector:. Some input
+    // methods use a key without changing the composition during the call, e.g.
+    // the Japanese input method settles a conversion with Return and commits
+    // the text later.
+    if (_pendingWhileComposing && !_pendingPassedOn) {
+        [self clearPendingKey];
+        return;
+    }
+    [self sendPendingKey];
 }
 
 - (void)clearPendingKey
@@ -582,7 +605,12 @@ void Cocoa_HandleKeyEvent(SDL_VideoDevice *_this, NSEvent *event)
         if (SDL_TextInputActive(SDL_GetKeyboardFocus())) {
             [data.fieldEdit setPendingKey:scancode scancode:code timestamp:Cocoa_GetEventTimestamp([event timestamp])];
             [data.fieldEdit interpretKeyEvents:[NSArray arrayWithObject:event]];
-            [data.fieldEdit sendPendingKey];
+            if ([event modifierFlags] & NSEventModifierFlagCommand) {
+                // Command key shortcuts belong to the application, even while composing
+                [data.fieldEdit sendPendingKey];
+            } else {
+                [data.fieldEdit finishPendingKey];
+            }
         } else if (SDL_GetKeyboardFocus()) {
             SDL_SendKeyboardKey(Cocoa_GetEventTimestamp([event timestamp]), SDL_DEFAULT_KEYBOARD_ID, scancode, code, true);
         }
