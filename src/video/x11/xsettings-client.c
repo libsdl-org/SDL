@@ -287,7 +287,7 @@ parse_settings (unsigned char *data,
             goto out;
 
           pad_len = XSETTINGS_PAD (v_int, 4);
-          if (v_int + 1 == 0 || /* Guard against wrap-around */
+          if (v_int + 3 < 3 || /* Guard against wrap-around */
               BYTES_LEFT (&buffer) < pad_len)
             {
               result = XSETTINGS_ACCESS;
