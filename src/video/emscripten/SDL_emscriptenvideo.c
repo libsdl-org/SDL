@@ -782,69 +782,86 @@ static void Emscripten_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window
     emscripten_set_window_title(window->title);
 }
 
+static void remove_icons()
+{
+    // Remove the favicons we set, if any
+    MAIN_THREAD_EM_ASM({
+        var links = document.querySelectorAll("link[rel~='icon']");
+        links.forEach((link) => {
+            if (!link) {
+                return;
+            }
+
+            if (link.href && link.href.startsWith('blob:')) {
+                URL.revokeObjectURL(link.href);
+            }
+
+            link.parentNode.removeChild(link);
+        });
+    });
+}
+
 static bool Emscripten_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *icon)
 {
     if (!icon) {
-        // Remove the favicon we set, if any
-        MAIN_THREAD_EM_ASM({
-            var link = document.querySelector("link[rel~='icon']");
-            if (link && link.href && link.href.startsWith('blob:')) {
-                URL.revokeObjectURL(link.href);
-                link.parentNode.removeChild(link);
-            }
-        });
+        remove_icons();
         return true;
     }
 
-    // Create dynamic memory stream for PNG encoding
-    SDL_IOStream *stream = SDL_IOFromDynamicMem();
-    if (!stream) {
+    SDL_Surface **images = SDL_GetSurfaceImages(icon, NULL);
+    if (!images) {
         return false;
     }
 
-    // Encode icon to PNG using SDL's native PNG encoder
-    if (!SDL_SavePNG_IO(icon, stream, false)) {
-        SDL_CloseIO(stream);
-        return false;
-    }
+    remove_icons();
 
-    // Get the PNG data from the stream
-    void *png_data = SDL_GetPointerProperty(
-        SDL_GetIOProperties(stream),
-        SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER,
-        NULL
-    );
-    size_t png_size = (size_t)SDL_GetIOSize(stream);
+    for (int i = 0; images[i]; ++i) {
+        if (!images[i]) {
+            continue;
+        }
 
-    // Pass PNG data to JavaScript
-    MAIN_THREAD_EM_ASM({
-        // Use `.slice` to make a copy of the data if we are dealing with a SharedArrayBuffer, or `.subarray` to create a
-        // view into the existing buffer if its non-shared.
-        var ptr = Number($0);
-        var len = Number($1);
-        var pngData = HEAPU8.buffer instanceof ArrayBuffer ? HEAPU8.subarray(ptr, ptr + len) : HEAPU8.slice(ptr, ptr + len);
+        SDL_IOStream *stream = SDL_IOFromDynamicMem();
+        if (!stream) {
+            continue;
+        }
 
-        var blob = new Blob([pngData], {type: 'image/png'});
-        var url = URL.createObjectURL(blob);
+        // Encode icon to PNG using SDL's native PNG encoder
+        if (!SDL_SavePNG_IO(images[i], stream, false)) {
+            SDL_CloseIO(stream);
+            continue;
+        }
 
-        // Set as favicon (create link element if it doesn't exist)
-        var link = document.querySelector("link[rel~='icon']");
-        if (!link) {
+        // Get the PNG data from the stream
+        void *png_data = SDL_GetPointerProperty(
+            SDL_GetIOProperties(stream),
+            SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER,
+            NULL
+        );
+        size_t png_size = (size_t)SDL_GetIOSize(stream);
+
+        // Pass PNG data to JavaScript
+        MAIN_THREAD_EM_ASM({
+            // Use `.slice` to make a copy of the data if we are dealing with a SharedArrayBuffer, or `.subarray` to create a
+            // view into the existing buffer if its non-shared.
+            var ptr = Number($0);
+            var len = Number($1);
+            var pngData = HEAPU8.buffer instanceof ArrayBuffer ? HEAPU8.subarray(ptr, ptr + len) : HEAPU8.slice(ptr, ptr + len);
+
+            var blob = new Blob([pngData], {type: 'image/png'});
+            var url = URL.createObjectURL(blob);
+
+            // Add favicon
             link = document.createElement('link');
             link.rel = 'icon';
+            link.href = url;
             link.type = 'image/png';
+            link.sizes = Number($2) + 'x' + Number($3);
             document.head.appendChild(link);
-        }
+        }, png_data, png_size, images[i]->w, images[i]->h);
 
-        // Revoke old URL if it exists to prevent memory leaks
-        if (link.href && link.href.startsWith('blob:')) {
-            URL.revokeObjectURL(link.href);
-        }
+        SDL_CloseIO(stream);
+    }
 
-        link.href = url;
-    }, png_data, png_size);
-
-    SDL_CloseIO(stream);
     return true;
 }
 
