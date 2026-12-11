@@ -858,12 +858,33 @@ static void PushVertexUniforms(GPU_RenderData *data, SDL_RenderCommand *cmd)
     SDL_PushGPUVertexUniformData(data->state.command_buffer, 0, &uniforms, sizeof(uniforms));
 }
 
+static void SetScissor(GPU_RenderData *data, const SDL_Rect *rect)
+{
+    SDL_Rect output;
+    SDL_Rect clip;
+
+    // Metal and Vulkan reject scissor rects that extend outside the render target
+    output.x = 0;
+    output.y = 0;
+    if (data->state.render_target) {
+        output.w = data->state.render_target->w;
+        output.h = data->state.render_target->h;
+    } else {
+        output.w = (int)data->backbuffer.width;
+        output.h = (int)data->backbuffer.height;
+    }
+    if (!SDL_GetRectIntersection(&output, rect, &clip)) {
+        SDL_zero(clip);
+    }
+    SDL_SetGPUScissor(data->state.render_pass, &clip);
+}
+
 static void SetViewportAndScissor(GPU_RenderData *data)
 {
     SDL_SetGPUViewport(data->state.render_pass, &data->state.viewport);
 
     if (data->state.scissor_enabled) {
-        SDL_SetGPUScissor(data->state.render_pass, &data->state.scissor);
+        SetScissor(data, &data->state.scissor);
         data->state.scissor_was_enabled = true;
     } else if (data->state.scissor_was_enabled) {
         SDL_Rect r;
@@ -871,7 +892,7 @@ static void SetViewportAndScissor(GPU_RenderData *data)
         r.y = (int)data->state.viewport.y;
         r.w = (int)data->state.viewport.w;
         r.h = (int)data->state.viewport.h;
-        SDL_SetGPUScissor(data->state.render_pass, &r);
+        SetScissor(data, &r);
         data->state.scissor_was_enabled = false;
     }
 }

@@ -4055,25 +4055,42 @@ static bool VULKAN_UpdateClipRect(SDL_Renderer *renderer)
     VkSurfaceTransformFlagBitsKHR rotation = VULKAN_GetRotationForCurrentRenderTarget(rendererData);
     bool swapDimensions = VULKAN_IsDisplayRotated90Degrees(rotation);
 
-    VkRect2D scissor;
+    SDL_Rect output;
+    SDL_Rect clip;
     if (rendererData->currentCliprectEnabled) {
-        scissor.offset.x = viewport->x + rendererData->currentCliprect.x;
-        scissor.offset.y = viewport->y + rendererData->currentCliprect.y;
-        scissor.extent.width = rendererData->currentCliprect.w;
-        scissor.extent.height = rendererData->currentCliprect.h;
+        clip = rendererData->currentCliprect;
+        clip.x += viewport->x;
+        clip.y += viewport->y;
     } else {
-        scissor.offset.x = viewport->x;
-        scissor.offset.y = viewport->y;
-        scissor.extent.width = viewport->w;
-        scissor.extent.height = viewport->h;
+        clip = *viewport;
     }
     if (swapDimensions) {
-        VkRect2D scissorTemp = scissor;
-        scissor.offset.x = scissorTemp.offset.y;
-        scissor.offset.y = scissorTemp.offset.x;
-        scissor.extent.width = scissorTemp.extent.height;
-        scissor.extent.height = scissorTemp.extent.width;
+        SDL_Rect tmp = clip;
+        clip.x = tmp.y;
+        clip.y = tmp.x;
+        clip.w = tmp.h;
+        clip.h = tmp.w;
     }
+
+    // The scissor offset must not be negative, so clip to the framebuffer
+    output.x = 0;
+    output.y = 0;
+    if (rendererData->textureRenderTarget) {
+        output.w = rendererData->textureRenderTarget->width;
+        output.h = rendererData->textureRenderTarget->height;
+    } else {
+        output.w = (int)rendererData->swapchainSize.width;
+        output.h = (int)rendererData->swapchainSize.height;
+    }
+    if (!SDL_GetRectIntersection(&output, &clip, &clip)) {
+        SDL_zero(clip);
+    }
+
+    VkRect2D scissor;
+    scissor.offset.x = clip.x;
+    scissor.offset.y = clip.y;
+    scissor.extent.width = (uint32_t)clip.w;
+    scissor.extent.height = (uint32_t)clip.h;
     vkCmdSetScissor(rendererData->currentCommandBuffer, 0, 1, &scissor);
 
     rendererData->cliprectDirty = false;

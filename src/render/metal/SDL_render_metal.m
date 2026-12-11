@@ -1684,7 +1684,9 @@ static bool SetDrawState(SDL_Renderer *renderer, const SDL_RenderCommand *cmd, c
             METAL_GetOutputSize(renderer, &output.w, &output.h);
         }
 
-        SDL_GetRectIntersection(&output, &clip, &clip);
+        if (!SDL_GetRectIntersection(&output, &clip, &clip)) {
+            SDL_zero(clip);
+        }
 
         MTLScissorRect mtlrect;
         mtlrect.x = clip.x;
