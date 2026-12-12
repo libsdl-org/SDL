@@ -202,7 +202,8 @@ typedef enum
     VIDEO_DEVICE_CAPS_FULLSCREEN_ONLY = 0x08,
     VIDEO_DEVICE_CAPS_SENDS_DISPLAY_CHANGES = 0x10,
     VIDEO_DEVICE_CAPS_SENDS_HDR_CHANGES = 0x20,
-    VIDEO_DEVICE_CAPS_SLOW_FRAMEBUFFER = 0x40
+    VIDEO_DEVICE_CAPS_SLOW_FRAMEBUFFER = 0x40,
+    VIDEO_DEVICE_CAPS_WINDOWS_CANT_LOSE_FOCUS = 0x80
 } DeviceCaps;
 
 // Fullscreen operations
@@ -634,6 +635,7 @@ extern bool SDL_UpdateFullscreenMode(SDL_Window *window, SDL_FullscreenOp fullsc
 extern SDL_Window *SDL_GetToplevelForKeyboardFocus(void);
 
 extern bool SDL_ShouldAllowTopmost(void);
+extern bool SDL_WindowsCantLoseFocus(void);
 
 extern void SDL_ToggleDragAndDropSupport(void);
 

@@ -340,7 +340,7 @@ static SDL_VideoDevice *DOSVESA_CreateDevice(void)
     device->DestroyWindowFramebuffer = DOSVESA_DestroyWindowFramebuffer;
     device->GetWindowSizeInPixels = DOSVESA_GetWindowSizeInPixels;
     device->PumpEvents = DOSVESA_PumpEvents;
-    device->device_caps = VIDEO_DEVICE_CAPS_FULLSCREEN_ONLY;
+    device->device_caps = VIDEO_DEVICE_CAPS_FULLSCREEN_ONLY | VIDEO_DEVICE_CAPS_WINDOWS_CANT_LOSE_FOCUS;
 
     return device;
 }

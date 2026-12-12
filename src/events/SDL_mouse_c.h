@@ -208,6 +208,9 @@ extern void SDL_UpdateCursorAnimation(void);
 // Set the mouse focus window
 extern void SDL_SetMouseFocus(SDL_Window *window);
 
+// Keep the mouse position inside of a window
+extern void SDL_ConstrainMouseToWindow(SDL_Window *window);
+
 // Update the mouse capture window
 extern bool SDL_UpdateMouseCapture(bool force_release);
 

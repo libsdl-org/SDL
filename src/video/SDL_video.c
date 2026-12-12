@@ -4455,6 +4455,10 @@ void SDL_OnWindowResized(SDL_Window *window)
             _this->UpdateWindowShape(_this, window, surface);
         }
     }
+
+    if (SDL_WindowsCantLoseFocus() && window == SDL_GetMouseFocus()) {
+        SDL_ConstrainMouseToWindow(window);
+    }
 }
 
 void SDL_CheckWindowPixelSizeChanged(SDL_Window *window)
@@ -6322,6 +6326,12 @@ bool SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags flags, const char *title, cons
 
     return SDL_ShowMessageBox(&data, NULL);
 #endif
+}
+
+// The mouse can't leave the window, e.g. a single fullscreen window on a console
+bool SDL_WindowsCantLoseFocus(void)
+{
+    return _this && (_this->device_caps & VIDEO_DEVICE_CAPS_WINDOWS_CANT_LOSE_FOCUS);
 }
 
 bool SDL_ShouldAllowTopmost(void)

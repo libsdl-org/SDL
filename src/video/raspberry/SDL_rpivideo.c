@@ -128,6 +128,9 @@ static SDL_VideoDevice *RPI_Create(void)
 
     device->PumpEvents = RPI_PumpEvents;
 
+    // The window covers the whole display and the mouse can't leave it
+    device->device_caps = VIDEO_DEVICE_CAPS_WINDOWS_CANT_LOSE_FOCUS;
+
     return device;
 }
 
