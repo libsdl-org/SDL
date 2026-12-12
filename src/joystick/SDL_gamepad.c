@@ -1747,7 +1747,7 @@ static bool SDL_PrivateParseGamepadElement(SDL_Gamepad *gamepad, const char *szG
     if (*szJoystickButton == '+' || *szJoystickButton == '-') {
         half_axis_input = *szJoystickButton++;
     }
-    if (szJoystickButton[SDL_strlen(szJoystickButton) - 1] == '~') {
+    if (*szJoystickButton && szJoystickButton[SDL_strlen(szJoystickButton) - 1] == '~') {
         invert_input = true;
     }
 
@@ -2781,12 +2781,18 @@ static char *CreateMappingString(GamepadMapping_t *mapping, SDL_GUID guid)
     SDL_GUIDToString(guid, pchGUID, sizeof(pchGUID));
 
     // allocate enough memory for GUID + ',' + name + ',' + mapping + \0
-    needed = SDL_strlen(pchGUID) + 1 + SDL_strlen(mapping->name) + 1 + SDL_strlen(mapping->mapping) + 1;
+    size_t mapping_len = SDL_strlen(mapping->mapping);
+    needed = SDL_strlen(pchGUID) + 1 + SDL_strlen(mapping->name) + 1 + mapping_len + 1;
+
+    bool need_comma = false;
+    if (mapping_len > 0 && mapping->mapping[mapping_len - 1] != ',') {
+        need_comma = true;
+    }
 
     if (!SDL_strstr(mapping->mapping, SDL_GAMEPAD_PLATFORM_FIELD)) {
         // add memory for ',' + platform:PLATFORM
         need_platform = true;
-        if (mapping->mapping[SDL_strlen(mapping->mapping) - 1] != ',') {
+        if (need_comma) {
             needed += 1;
         }
         platform = SDL_GetPlatform();
@@ -2801,7 +2807,7 @@ static char *CreateMappingString(GamepadMapping_t *mapping, SDL_GUID guid)
     (void)SDL_snprintf(pMappingString, needed, "%s,%s,%s", pchGUID, mapping->name, mapping->mapping);
 
     if (need_platform) {
-        if (mapping->mapping[SDL_strlen(mapping->mapping) - 1] != ',') {
+        if (need_comma) {
             SDL_strlcat(pMappingString, ",", needed);
         }
         SDL_strlcat(pMappingString, SDL_GAMEPAD_PLATFORM_FIELD, needed);
