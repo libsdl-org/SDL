@@ -46,10 +46,10 @@ static Uint64 dos_joystick_next_poll_ns = 0;
 
 struct joystick_hwdata
 {
-    int axis_min[2];    /* minimum raw axis values seen */
-    int axis_max[2];    /* maximum raw axis values seen */
-    int axis_center[2]; /* center raw axis values (captured on first read) */
-    bool calibrated;    /* whether we've seen enough range */
+    int axis_min[2];         /* minimum raw axis values seen */
+    int axis_max[2];         /* maximum raw axis values seen */
+    int axis_center[2];      /* center raw axis values (captured on first read) */
+    bool center_captured[2]; /* whether axis_center has been captured */
 };
 
 /*
@@ -111,18 +111,14 @@ static Sint16 CalibrateAxis(int raw, struct joystick_hwdata *hwdata, int axis)
         hwdata->axis_max[axis] = raw;
     }
 
-    if (!hwdata->calibrated) {
+    if (!hwdata->center_captured[axis]) {
         hwdata->axis_center[axis] = raw;
-        /* Consider calibrated once we've seen some range on either axis */
-        if ((hwdata->axis_max[0] - hwdata->axis_min[0]) > 20 ||
-            (hwdata->axis_max[1] - hwdata->axis_min[1]) > 20) {
-            hwdata->calibrated = true;
-        }
+        hwdata->center_captured[axis] = true;
     }
 
     range = hwdata->axis_max[axis] - hwdata->axis_min[axis];
     if (range < 10) {
-        range = 10; /* avoid division issues */
+        return 0; /* not enough range yet; avoid amplifying resting jitter */
     }
 
     /* Map to -32768..32767 */
@@ -174,7 +170,8 @@ static bool DOS_JoystickOpen(SDL_Joystick *joystick, SDL_JoystickDevice *device)
     hwdata->axis_max[1] = 0;
     hwdata->axis_center[0] = 0;
     hwdata->axis_center[1] = 0;
-    hwdata->calibrated = false;
+    hwdata->center_captured[0] = false;
+    hwdata->center_captured[1] = false;
 
     joystick->hwdata = hwdata;
     joystick->naxes = 2;
