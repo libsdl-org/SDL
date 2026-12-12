@@ -248,6 +248,13 @@ static bool KMSDRM_DumpCursorToBO(SDL_VideoDisplay *display, SDL_Mouse *mouse, S
             result = SDL_SetError("Failed to set DRM cursor: %s", strerror(-rc));
             goto cleanup;
         }
+
+        // Move the cursor to the current mouse position when it's shown
+        rc = KMSDRM_drmModeMoveCursor(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, (int)mouse->x, (int)mouse->y);
+        if (rc < 0) {
+            result = SDL_SetError("drmModeMoveCursor() failed: %s", strerror(-rc));
+            goto cleanup;
+        }
     }
 
 cleanup:
