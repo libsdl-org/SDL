@@ -767,6 +767,84 @@ typedef struct LIBUSB_hid_device_ LIBUSB_hid_device;
 #undef read_thread
 #undef return_data
 
+#if defined(SDL_PLATFORM_MACOS) && defined(HAVE_PLATFORM_BACKEND)
+#define HAVE_PLATFORM_LIBUSB_HANDLE
+
+static bool GetUSBDeviceNumber(io_service_t service, CFStringRef key, UInt32 *value)
+{
+    bool result = false;
+    CFTypeRef ref = IORegistryEntrySearchCFProperty(service, kIOServicePlane, key, kCFAllocatorDefault, kIORegistryIterateRecursively | kIORegistryIterateParents);
+    if (ref) {
+        if (CFGetTypeID(ref) == CFNumberGetTypeID() &&
+            CFNumberGetValue((CFNumberRef)ref, kCFNumberSInt32Type, value)) {
+            result = true;
+        }
+        CFRelease(ref);
+    }
+    return result;
+}
+
+// Open the USB device behind an IOKit HID device with libusb, without claiming any interfaces
+static libusb_device_handle *OpenPlatformLibUSBHandle(PLATFORM_hid_device *device)
+{
+    IOHIDDeviceRef hid_device = device->device_handle;
+
+    if (!libusb_ctx || !usb_context) {
+        return NULL;
+    }
+
+    // These devices have a HID interface that is opened with IOKit and a vendor interface
+    // that the HIDAPI driver uses with libusb, so they need a libusb handle for the device.
+    Uint16 vendor = get_vendor_id(hid_device);
+    Uint16 product = get_product_id(hid_device);
+    bool needs_handle = false;
+    if (vendor == USB_VENDOR_NINTENDO) {
+        switch (product) {
+        case USB_PRODUCT_NINTENDO_SWITCH2_GAMECUBE_CONTROLLER:
+        case USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_LEFT:
+        case USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_RIGHT:
+        case USB_PRODUCT_NINTENDO_SWITCH2_PRO:
+            needs_handle = true;
+            break;
+        default:
+            break;
+        }
+    }
+    if (!needs_handle) {
+        return NULL;
+    }
+
+    // libusb on macOS takes the bus number from the top byte of the location ID and the address from IOKit
+    io_service_t service = IOHIDDeviceGetService(hid_device);
+    UInt32 location, address;
+    if (service == MACH_PORT_NULL ||
+        !GetUSBDeviceNumber(service, CFSTR("locationID"), &location) ||
+        !GetUSBDeviceNumber(service, CFSTR("USB Address"), &address)) {
+        return NULL;
+    }
+
+    libusb_device_handle *handle = NULL;
+    libusb_device **list;
+    ssize_t count = libusb_ctx->get_device_list(usb_context, &list);
+    if (count < 0) {
+        return NULL;
+    }
+    for (ssize_t i = 0; i < count; ++i) {
+        struct libusb_device_descriptor desc;
+        if (libusb_ctx->get_bus_number(list[i]) == (location >> 24) &&
+            libusb_ctx->get_device_address(list[i]) == address &&
+            libusb_ctx->get_device_descriptor(list[i], &desc) == 0 &&
+            desc.idVendor == vendor && desc.idProduct == product) {
+            libusb_ctx->open(list[i], &handle);
+            break;
+        }
+    }
+    libusb_ctx->free_device_list(list, 1);
+
+    return handle;
+}
+#endif // SDL_PLATFORM_MACOS && HAVE_PLATFORM_BACKEND
+
 #endif // HAVE_LIBUSB
 
 #endif // !SDL_HIDAPI_DISABLED
@@ -784,12 +862,13 @@ static const struct {
     Uint16 product;
 } SDL_libusb_required[] = {
 #ifndef SDL_PLATFORM_MACOS
+    // On macOS the OS owns the HID interface of these devices and libusb can't claim it
     { USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_GAMECUBE_ADAPTER },
-#endif
     { USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_SWITCH2_GAMECUBE_CONTROLLER },
     { USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_LEFT },
     { USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_RIGHT },
     { USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_SWITCH2_PRO },
+#endif
     { USB_VENDOR_MICROSOFT, USB_PRODUCT_XBOX360_BIGBUTTON_RECEIVER },
 };
 
@@ -983,6 +1062,9 @@ struct SDL_hid_device
     const struct hidapi_backend *backend;
     SDL_hid_device_info info;
     SDL_PropertiesID props;
+#ifdef HAVE_PLATFORM_LIBUSB_HANDLE
+    libusb_device_handle *libusb_handle;
+#endif
 };
 
 #if defined(HAVE_PLATFORM_BACKEND) || defined(HAVE_DRIVER_BACKEND) || defined(HAVE_LIBUSB)
@@ -993,6 +1075,14 @@ static SDL_hid_device *CreateHIDDeviceWrapper(void *device, const struct hidapi_
     SDL_SetObjectValid(wrapper, SDL_OBJECT_TYPE_HIDAPI_DEVICE, true);
     wrapper->device = device;
     wrapper->backend = backend;
+#ifdef HAVE_PLATFORM_LIBUSB_HANDLE
+    if (backend == &PLATFORM_Backend) {
+        wrapper->libusb_handle = OpenPlatformLibUSBHandle((PLATFORM_hid_device *)device);
+        if (wrapper->libusb_handle) {
+            SDL_SetPointerProperty(SDL_hid_get_properties(wrapper), SDL_PROP_HIDAPI_LIBUSB_DEVICE_HANDLE_POINTER, wrapper->libusb_handle);
+        }
+    }
+#endif
     SDL_zero(wrapper->info);
     return wrapper;
 }
@@ -1585,6 +1675,11 @@ int SDL_hid_close(SDL_hid_device *device)
     CHECK_DEVICE_MAGIC(device, -1);
 
     device->backend->hid_close(device->device);
+#ifdef HAVE_PLATFORM_LIBUSB_HANDLE
+    if (libusb_ctx && device->libusb_handle) {
+        libusb_ctx->close(device->libusb_handle);
+    }
+#endif
     SDL_DestroyProperties(device->props);
     DeleteHIDDeviceWrapper(device);
     return 0;
