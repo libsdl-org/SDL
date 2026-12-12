@@ -941,12 +941,6 @@ typedef struct FramebufferHashTableKey
 
 // Command structures
 
-typedef struct VulkanOcclusionQuery
-{
-    Uint32 index;  // in terms of query pool
-    Uint32 offset; // in bytes
-} VulkanOcclusionQuery;
-
 typedef struct VulkanFencePool
 {
     SDL_Mutex *lock;
