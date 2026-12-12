@@ -15,6 +15,8 @@
 #include <SDL3/SDL_test.h>
 #include <SDL3/SDL_test_common.h>
 
+#define DEBUG_TESTCAMERA 1
+
 static SDL_Window *window = NULL;
 static SDL_Renderer *renderer = NULL;
 static SDLTest_CommonState *state = NULL;
@@ -74,6 +76,10 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
     int i;
     const char *camera_name = NULL;
     SDL_CameraSpec spec;
+
+    #if DEBUG_TESTCAMERA
+    SDL_Log("DEBUG_TESTCAMERA is defined! We will log a lot of information!");
+    #endif
 
     /* Initialize test framework */
     state = SDLTest_CommonCreateState(argv, SDL_INIT_VIDEO | SDL_INIT_CAMERA);
@@ -312,13 +318,11 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     Uint64 timestampNS = 0;
     SDL_Surface *frame_next = camera ? SDL_AcquireCameraFrame(camera, &timestampNS) : NULL;
 
-    #if 0
     if (frame_next) {
+        #if DEBUG_TESTCAMERA
         SDL_Log("frame: %p  at %" SDL_PRIu64, frame_next->pixels, timestampNS);
-    }
-    #endif
+        #endif
 
-    if (frame_next) {
         if (save_image_num >= 0) {
             const bool is_mjpg = (frame_next->format == SDL_PIXELFORMAT_MJPG);
             char fname[64];
@@ -372,6 +376,9 @@ SDL_AppResult SDL_AppIterate(void *appstate)
 
         /* Update SDL_Texture with last video frame (only once per new frame) */
         if (frame_current && !texture_updated) {
+            #if DEBUG_TESTCAMERA
+            SDL_Log("Updating texture!");
+            #endif
             if (!SDL_UpdateTexture(texture, NULL, frame_current->pixels, frame_current->pitch)) {
                 SDL_Log("SDL_UpdateTexture failed! %s", SDL_GetError());
             } else {
@@ -389,6 +396,10 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         d.y = ((win_h - texture->h) / 2.0f);
         d.w = (float)texture->w;
         d.h = (float)texture->h;
+
+        #if DEBUG_TESTCAMERA
+        SDL_Log("Rendering texture at [(%f, %f), %fx%f], with rotation %f!", d.x, d.y, d.w, d.h, rotation);
+        #endif
         SDL_RenderTextureRotated(renderer, texture, NULL, &d, rotation, NULL, SDL_FLIP_NONE);
     }
 
