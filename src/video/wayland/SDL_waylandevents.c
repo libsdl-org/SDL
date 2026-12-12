@@ -3250,6 +3250,13 @@ static void UpdateRelativePointer(Wayland_Seat *seat)
             } else {
                 relative_focus = SDL_GetMouse()->warp_emulation_active;
             }
+
+            // The capture flag is cleared when relative mode is active.
+            if (relative_focus) {
+                seat->pointer.focus->sdlwindow->flags &= ~SDL_WINDOW_MOUSE_CAPTURE;
+            } else if (seat->pointer.buttons_pressed) {
+                seat->pointer.focus->sdlwindow->flags |= SDL_WINDOW_MOUSE_CAPTURE;
+            }
         }
 
         if (relative_focus) {
