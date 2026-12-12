@@ -8325,6 +8325,14 @@ static void VULKAN_BeginRenderPass(
 
     vulkanCommandBuffer->occlusionBuffer = occlusionBuffer;
 
+    if (vulkanCommandBuffer->occlusionBuffer != NULL) {
+        renderer->vkCmdResetQueryPool(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->occlusionQueryPool,
+            0,
+            MAX_OCCLUSION_QUERIES_PER_PASS);
+    }
+
     if (renderPassInfo->timestamp_info != NULL) {
         vulkanCommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
         vulkanCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
@@ -8598,12 +8606,6 @@ static void VULKAN_EndRenderPass(
         VULKAN_INTERNAL_TrackBuffer(
             vulkanCommandBuffer,
             occlusionBuffer);
-
-        renderer->vkCmdResetQueryPool(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->occlusionQueryPool,
-            0,
-            vulkanCommandBuffer->occlusionQueryCount);
 
         vulkanCommandBuffer->occlusionBuffer = NULL;
         vulkanCommandBuffer->occlusionQueryCount = 0;
@@ -10404,6 +10406,7 @@ static SDL_GPUCommandBuffer *VULKAN_AcquireCommandBuffer(
     commandBuffer->isDefrag = 0;
 
     commandBuffer->occlusionBuffer = NULL;
+    commandBuffer->occlusionQueryCount = 0;
     commandBuffer->timestampBuffer = NULL;
 
     /* Reset the command buffer here to avoid resets being called
