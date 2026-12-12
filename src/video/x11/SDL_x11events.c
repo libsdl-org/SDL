@@ -1593,6 +1593,20 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
                 X11_SetWindowKeyboardGrab(_this, data->window, false);
             }
 
+            /* When a capture is ending, a leave may arrive before the associated button release events,
+             * so ensure that all buttons are considered raised before relinquishing focus.
+             */
+            if (data->window->flags & SDL_WINDOW_MOUSE_CAPTURE) {
+                SDL_Mouse *mouse = SDL_GetMouse();
+                for (int s = 0; s < mouse->num_sources; ++s) {
+                    for (int button = 0; button < sizeof(Uint32) * 8 && mouse->sources[s].buttonstate; ++button) {
+                        if (mouse->sources[s].buttonstate & (1 << button)) {
+                            SDL_SendMouseButton(0, mouse->focus, mouse->sources[s].mouseID, button + 1, false);
+                        }
+                    }
+                }
+            }
+
             SDL_SetMouseFocus(NULL);
         }
     } break;
