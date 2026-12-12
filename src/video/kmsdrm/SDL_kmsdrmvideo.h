@@ -127,7 +127,6 @@ struct SDL_DisplayModeData
 struct SDL_DisplayData
 {
     KMSDRM_plane *display_plane;
-    KMSDRM_plane *cursor_plane;
     KMSDRM_crtc crtc;
     KMSDRM_connector connector;
 

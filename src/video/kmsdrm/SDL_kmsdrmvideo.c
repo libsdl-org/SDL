@@ -1588,9 +1588,6 @@ static void KMSDRM_GBMDeinit(SDL_VideoDevice *_this, SDL_DisplayData *dispdata)
     // Free display plane
     free_plane(&dispdata->display_plane);
 
-    // Free cursor plane (if still not freed)
-    free_plane(&dispdata->cursor_plane);
-
     /* Destroy GBM device. GBM surface is destroyed by DestroySurfaces(),
        already called when we get here. */
     if (viddata->gbm_dev) {
