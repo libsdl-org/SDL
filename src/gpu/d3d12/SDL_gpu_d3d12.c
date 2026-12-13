@@ -6035,7 +6035,6 @@ static void D3D12_UploadToTexture(
                     temporaryBuffer->mapPointer + (sliceIndex * alignedBytesPerSlice) + (rowIndex * alignedRowPitch),
                     transferBufferContainer->activeBuffer->mapPointer + source->offset + (sliceIndex * bytesPerSlice) + (rowIndex * rowPitch),
                     destination->w * blockSize);
-
             }
 
             sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
