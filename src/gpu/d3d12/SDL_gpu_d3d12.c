@@ -5934,6 +5934,7 @@ static void D3D12_UploadToTexture(
     Uint32 blockSize;
     Uint32 rowPitch;
     Uint32 blockHeight;
+    Uint32 bytesPerRow;
     Uint32 alignedRowPitch;
     Uint32 rowsPerSlice = source->rows_per_layer;
     Uint32 bytesPerSlice;
@@ -5976,6 +5977,7 @@ static void D3D12_UploadToTexture(
     blockSize = SDL_GPUTextureFormatTexelBlockSize(textureContainer->header.info.format);
     rowPitch = (pixelsPerRow + (blockWidth - 1)) / blockWidth * blockSize;
     blockHeight = (rowsPerSlice + (blockWidth - 1)) / blockWidth;
+    bytesPerRow = (destination->w + (blockWidth - 1)) / blockWidth * blockSize;
 
     bytesPerSlice = rowsPerSlice * rowPitch;
 
@@ -5984,8 +5986,7 @@ static void D3D12_UploadToTexture(
         needsRealignment = false;
         needsPlacementCopy = false;
     } else {
-        alignedRowPitch = (destination->w + (blockWidth - 1)) / blockWidth * blockSize;
-        alignedRowPitch = D3D12_INTERNAL_Align(alignedRowPitch, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+        alignedRowPitch = D3D12_INTERNAL_Align(bytesPerRow, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
         needsRealignment = rowsPerSlice != destination->h || rowPitch != alignedRowPitch;
         needsPlacementCopy = source->offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0;
     }
@@ -6023,7 +6024,7 @@ static void D3D12_UploadToTexture(
                 SDL_memcpy(
                     temporaryBuffer->mapPointer + (sliceIndex * alignedBytesPerSlice) + (rowIndex * alignedRowPitch),
                     transferBufferContainer->activeBuffer->mapPointer + source->offset + (sliceIndex * bytesPerSlice) + (rowIndex * rowPitch),
-                    rowPitch);
+                    bytesPerRow);
 
             }
 
