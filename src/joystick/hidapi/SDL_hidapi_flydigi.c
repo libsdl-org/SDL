@@ -459,7 +459,7 @@ static bool SDL_HIDAPI_Flydigi_CheckNewArchitectureRequest(SDL_HIDAPI_Device *de
         FLYDIGI_V2_MAGIC1,
         FLYDIGI_V2_MAGIC2,
         FLYDIGI_V2_CHECK_ARCHITECTURE_COMMAND,
-        0,
+        2,
         0
     };
 
@@ -552,7 +552,9 @@ static bool SDL_HIDAPI_Flydigi_SendStatusRequest(SDL_HIDAPI_Device *device)
         FLYDIGI_V2_CMD_REPORT_ID,
         FLYDIGI_V2_MAGIC1,
         FLYDIGI_V2_MAGIC2,
-        FLYDIGI_V2_GET_STATUS_COMMAND
+        FLYDIGI_V2_GET_STATUS_COMMAND,
+        2,
+        0
     };
 
     if (HIDAPI_DriverFlydigi_WritePacket(device, cmd, sizeof(cmd)) < 0) {
