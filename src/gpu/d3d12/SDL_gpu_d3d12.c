@@ -1179,11 +1179,11 @@ struct D3D12TextureDownload
 {
     D3D12Buffer *destinationBuffer;
     D3D12Buffer *temporaryBuffer;
-    Uint32 width;
-    Uint32 height;
+    Uint32 rows;
     Uint32 depth;
     Uint32 bufferOffset;
     Uint32 bytesPerRow;
+    Uint32 rowPitch;
     Uint32 bytesPerDepthSlice;
     Uint32 alignedBytesPerRow;
 };
@@ -5998,6 +5998,7 @@ static void D3D12_UploadToTexture(
     Uint32 blockSize;
     Uint32 rowPitch;
     Uint32 blockHeight;
+    Uint32 blockRows;
     Uint32 bytesPerRow;
     Uint32 alignedRowPitch;
     Uint32 rowsPerSlice = source->rows_per_layer;
@@ -6042,6 +6043,7 @@ static void D3D12_UploadToTexture(
     rowPitch = (pixelsPerRow + (blockWidth - 1)) / blockWidth * blockSize;
     blockHeight = (rowsPerSlice + (blockWidth - 1)) / blockWidth;
     bytesPerRow = (destination->w + (blockWidth - 1)) / blockWidth * blockSize;
+    blockRows = (destination->h + (blockWidth - 1)) / blockWidth;
 
     bytesPerSlice = blockHeight * rowPitch;
 
@@ -6055,7 +6057,7 @@ static void D3D12_UploadToTexture(
         needsPlacementCopy = source->offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0;
     }
 
-    alignedBytesPerSlice = alignedRowPitch * blockHeight;
+    alignedBytesPerSlice = alignedRowPitch * blockRows;
     if (!renderer->UnrestrictedBufferTextureCopyPitchSupported && destination->d > 1 && alignedBytesPerSlice % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0) {
         needsRealignment = true;
         alignedBytesPerSlice = D3D12_INTERNAL_Align(alignedBytesPerSlice, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
@@ -6084,7 +6086,7 @@ static void D3D12_UploadToTexture(
         sourceLocation.pResource = temporaryBuffer->handle;
 
         for (Uint32 sliceIndex = 0; sliceIndex < destination->d; sliceIndex += 1) {
-            for (Uint32 rowIndex = 0; rowIndex < blockHeight; rowIndex += 1) {
+            for (Uint32 rowIndex = 0; rowIndex < blockRows; rowIndex += 1) {
                 SDL_memcpy(
                     temporaryBuffer->mapPointer + (sliceIndex * alignedBytesPerSlice) + (rowIndex * alignedRowPitch),
                     transferBufferContainer->activeBuffer->mapPointer + source->offset + (sliceIndex * bytesPerSlice) + (rowIndex * rowPitch),
@@ -6119,7 +6121,7 @@ static void D3D12_UploadToTexture(
         temporaryBuffer = D3D12_INTERNAL_CreateBuffer(
             d3d12CommandBuffer->renderer,
             0,
-            alignedRowPitch * blockHeight * destination->d,
+            alignedRowPitch * blockRows * destination->d,
             D3D12_BUFFER_TYPE_UPLOAD,
             NULL);
 
@@ -6130,7 +6132,7 @@ static void D3D12_UploadToTexture(
         SDL_memcpy(
             temporaryBuffer->mapPointer,
             transferBufferContainer->activeBuffer->mapPointer + source->offset,
-            alignedRowPitch * blockHeight * destination->d);
+            alignedRowPitch * blockRows * destination->d);
 
         sourceLocation.pResource = temporaryBuffer->handle;
         sourceLocation.PlacedFootprint.Offset = 0;
@@ -6349,9 +6351,14 @@ static void D3D12_DownloadFromTexture(
     D3D12_TEXTURE_COPY_LOCATION sourceLocation;
     D3D12_TEXTURE_COPY_LOCATION destinationLocation;
     Uint32 pixelsPerRow = destination->pixels_per_row;
+    Uint32 blockWidth;
     Uint32 rowPitch;
+    Uint32 bytesPerRow;
     Uint32 alignedRowPitch;
     Uint32 rowsPerSlice = destination->rows_per_layer;
+    Uint32 blockRows;
+    Uint32 bytesPerSlice;
+    Uint32 slicesPerCopy;
     bool needsRealignment;
     bool needsPlacementCopy;
     D3D12TextureDownload *textureDownload = NULL;
@@ -6382,11 +6389,15 @@ static void D3D12_DownloadFromTexture(
         pixelsPerRow = source->w;
     }
 
-    rowPitch = BytesPerRow(pixelsPerRow, sourceContainer->header.info.format);
-
     if (rowsPerSlice == 0) {
         rowsPerSlice = source->h;
     }
+
+    blockWidth = Texture_GetBlockWidth(sourceContainer->header.info.format);
+    rowPitch = BytesPerRow(pixelsPerRow, sourceContainer->header.info.format);
+    bytesPerRow = BytesPerRow(source->w, sourceContainer->header.info.format);
+    blockRows = (source->h + (blockWidth - 1)) / blockWidth;
+    bytesPerSlice = (rowsPerSlice + (blockWidth - 1)) / blockWidth * rowPitch;
 
     if (renderer->UnrestrictedBufferTextureCopyPitchSupported) {
         alignedRowPitch = rowPitch;
@@ -6398,17 +6409,21 @@ static void D3D12_DownloadFromTexture(
         needsPlacementCopy = destination->offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0;
     }
 
+    // D3D12 footprints don't have a slice pitch, so copy each slice separately if there is padding between them
+    slicesPerCopy = source->d;
+    if (rowsPerSlice != source->h && !needsRealignment) {
+        slicesPerCopy = 1;
+    }
+
     sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     sourceLocation.SubresourceIndex = sourceSubresource->index;
     sourceLocation.pResource = sourceSubresource->parent->resource;
 
-    D3D12_BOX sourceBox = { source->x, source->y, source->z, source->x + source->w, source->y + rowsPerSlice, source->z + source->d };
-
     destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     destinationLocation.PlacedFootprint.Footprint.Format = SDLToD3D12_TextureFormat[sourceContainer->header.info.format];
     destinationLocation.PlacedFootprint.Footprint.Width = source->w;
-    destinationLocation.PlacedFootprint.Footprint.Height = rowsPerSlice;
-    destinationLocation.PlacedFootprint.Footprint.Depth = source->d;
+    destinationLocation.PlacedFootprint.Footprint.Height = source->h;
+    destinationLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
     destinationLocation.PlacedFootprint.Footprint.RowPitch = alignedRowPitch;
 
     if (needsRealignment || needsPlacementCopy) {
@@ -6422,7 +6437,7 @@ static void D3D12_DownloadFromTexture(
         textureDownload->temporaryBuffer = D3D12_INTERNAL_CreateBuffer(
             d3d12CommandBuffer->renderer,
             0,
-            alignedRowPitch * rowsPerSlice * source->d,
+            alignedRowPitch * blockRows * source->d,
             D3D12_BUFFER_TYPE_DOWNLOAD,
             NULL);
 
@@ -6433,21 +6448,19 @@ static void D3D12_DownloadFromTexture(
 
         textureDownload->destinationBuffer = destinationBuffer;
         textureDownload->bufferOffset = destination->offset;
-        textureDownload->width = source->w;
-        textureDownload->height = rowsPerSlice;
+        textureDownload->rows = blockRows;
         textureDownload->depth = source->d;
-        textureDownload->bytesPerRow = rowPitch;
-        textureDownload->bytesPerDepthSlice = rowPitch * rowsPerSlice;
+        textureDownload->bytesPerRow = bytesPerRow;
+        textureDownload->rowPitch = rowPitch;
+        textureDownload->bytesPerDepthSlice = bytesPerSlice;
         textureDownload->alignedBytesPerRow = alignedRowPitch;
 
         destinationLocation.pResource = textureDownload->temporaryBuffer->handle;
-        destinationLocation.PlacedFootprint.Offset = 0;
         if (d3d12CommandBuffer->renderer->debug_mode) {
             SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Texture pitch or offset not aligned properly! This is suboptimal on D3D12!");
         }
     } else {
         destinationLocation.pResource = destinationBuffer->handle;
-        destinationLocation.PlacedFootprint.Offset = destination->offset;
     }
 
     D3D12_INTERNAL_TextureSubresourceTransitionFromDefaultUsage(
@@ -6455,14 +6468,24 @@ static void D3D12_DownloadFromTexture(
         D3D12_RESOURCE_STATE_COPY_SOURCE,
         sourceSubresource);
 
-    ID3D12GraphicsCommandList_CopyTextureRegion(
-        d3d12CommandBuffer->graphicsCommandList,
-        &destinationLocation,
-        0,
-        0,
-        0,
-        &sourceLocation,
-        &sourceBox);
+    for (Uint32 sliceIndex = 0; sliceIndex < source->d; sliceIndex += slicesPerCopy) {
+        D3D12_BOX sourceBox = { source->x, source->y, source->z + sliceIndex, source->x + source->w, source->y + source->h, source->z + sliceIndex + slicesPerCopy };
+
+        if (textureDownload) {
+            destinationLocation.PlacedFootprint.Offset = 0;
+        } else {
+            destinationLocation.PlacedFootprint.Offset = destination->offset + (sliceIndex * bytesPerSlice);
+        }
+
+        ID3D12GraphicsCommandList_CopyTextureRegion(
+            d3d12CommandBuffer->graphicsCommandList,
+            &destinationLocation,
+            0,
+            0,
+            0,
+            &sourceLocation,
+            &sourceBox);
+    }
 
     D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
         d3d12CommandBuffer,
@@ -7846,10 +7869,10 @@ static bool D3D12_INTERNAL_CopyTextureDownload(
     CHECK_D3D12_ERROR_AND_RETURN("Failed to map destination buffer", false);
 
     for (Uint32 sliceIndex = 0; sliceIndex < download->depth; sliceIndex += 1) {
-        for (Uint32 rowIndex = 0; rowIndex < download->height; rowIndex += 1) {
+        for (Uint32 rowIndex = 0; rowIndex < download->rows; rowIndex += 1) {
             SDL_memcpy(
-                destPtr + download->bufferOffset + (sliceIndex * download->bytesPerDepthSlice) + (rowIndex * download->bytesPerRow),
-                sourcePtr + (sliceIndex * download->height) + (rowIndex * download->alignedBytesPerRow),
+                destPtr + download->bufferOffset + (sliceIndex * download->bytesPerDepthSlice) + (rowIndex * download->rowPitch),
+                sourcePtr + (sliceIndex * download->rows * download->alignedBytesPerRow) + (rowIndex * download->alignedBytesPerRow),
                 download->bytesPerRow);
         }
     }
