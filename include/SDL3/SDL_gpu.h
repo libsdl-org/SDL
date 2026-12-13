@@ -723,7 +723,14 @@ typedef enum SDL_GPUIndexElementSize
  * a format is supported before using it. However, there are a few guaranteed
  * formats.
  *
- * Format names are described in terms of components in order of increasing memory address, or for packed formats, starting from the least significant bit. For packed formats, this is the reverse of the normal SDL and Vulkan convention. For example, SDL_GPU_TEXTUREFORMAT_B4G4R4A4_UNORM stores blue in bits 0-3 and alpha in bits 12-15, which is SDL_PIXELFORMAT_ARGB4444 and VK_FORMAT_A4R4G4B4_UNORM_PACK16. SDL_GetPixelFormatFromGPUTextureFormat() and SDL_GetGPUTextureFormatFromPixelFormat() can be used to convert between the two.
+ * Format names are described in terms of components in order of increasing
+ * memory address, or for packed formats, starting from the least significant
+ * bit. For packed formats, this is the reverse of the normal SDL and Vulkan
+ * convention. For example, SDL_GPU_TEXTUREFORMAT_B4G4R4A4_UNORM stores blue
+ * in bits 0-3 and alpha in bits 12-15, which is SDL_PIXELFORMAT_ARGB4444 and
+ * VK_FORMAT_A4R4G4B4_UNORM_PACK16. SDL_GetPixelFormatFromGPUTextureFormat()
+ * and SDL_GetGPUTextureFormatFromPixelFormat() can be used to convert between
+ * the two.
  *
  * FIXME: Check universal support for 32-bit component formats
  *
