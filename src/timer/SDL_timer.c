@@ -458,6 +458,7 @@ void SDL_QuitTimers(void)
     while (data->timermap) {
         entry = data->timermap;
         data->timermap = entry->next;
+        emscripten_clear_timeout(entry->timeoutID);
         SDL_free(entry);
     }
 }
