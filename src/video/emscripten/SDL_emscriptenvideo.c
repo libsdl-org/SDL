@@ -610,11 +610,12 @@ static bool Emscripten_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, 
     emscripten_set_canvas_element_size(wdata->canvas_id, 1, 1);
     emscripten_get_element_css_size(wdata->canvas_id, &css_w, &css_h);
 
-    wdata->external_size = SDL_floor(css_w) != 1 || SDL_floor(css_h) != 1;
+    // At fractional device pixel ratios a 1x1 canvas can measure 0.998 CSS pixels.
+    wdata->external_size = SDL_lround(css_w) != 1 || SDL_lround(css_h) != 1;
     if (wdata->external_size) {
         fill_document = false;  // can't be resizable if something else is controlling it.
-        window->w = (int) css_w;
-        window->h = (int) css_h;
+        window->w = (int) SDL_lround(css_w);
+        window->h = (int) SDL_lround(css_h);
     }
 
     wdata->window = window;
