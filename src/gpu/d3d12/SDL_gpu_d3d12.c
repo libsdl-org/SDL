@@ -1242,6 +1242,12 @@ static Uint32 D3D12_INTERNAL_Align(Uint32 location, Uint32 alignment)
     return (location + (alignment - 1)) & ~(alignment - 1);
 }
 
+// Block compressed footprints and copy boxes must cover whole blocks, even for mip levels smaller than a block
+static Uint32 D3D12_INTERNAL_AlignToBlock(Uint32 size, SDL_GPUTextureFormat format)
+{
+    return D3D12_INTERNAL_Align(size, Texture_GetBlockWidth(format));
+}
+
 // Xbox Hack
 
 #if (defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
@@ -6002,6 +6008,8 @@ static void D3D12_UploadToTexture(
     Uint32 bytesPerRow;
     Uint32 alignedRowPitch;
     Uint32 rowsPerSlice = source->rows_per_layer;
+    Uint32 footprintWidth;
+    Uint32 footprintHeight;
     Uint32 bytesPerSlice;
     Uint32 alignedBytesPerSlice;
     bool needsRealignment;
@@ -6044,6 +6052,8 @@ static void D3D12_UploadToTexture(
     blockHeight = (rowsPerSlice + (blockWidth - 1)) / blockWidth;
     bytesPerRow = (destination->w + (blockWidth - 1)) / blockWidth * blockSize;
     blockRows = (destination->h + (blockWidth - 1)) / blockWidth;
+    footprintWidth = D3D12_INTERNAL_AlignToBlock(destination->w, textureContainer->header.info.format);
+    footprintHeight = D3D12_INTERNAL_AlignToBlock(destination->h, textureContainer->header.info.format);
 
     bytesPerSlice = blockHeight * rowPitch;
 
@@ -6094,8 +6104,8 @@ static void D3D12_UploadToTexture(
 
             }
 
-            sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
-            sourceLocation.PlacedFootprint.Footprint.Height = destination->h;
+            sourceLocation.PlacedFootprint.Footprint.Width = footprintWidth;
+            sourceLocation.PlacedFootprint.Footprint.Height = footprintHeight;
             sourceLocation.PlacedFootprint.Footprint.Depth = 1;
             sourceLocation.PlacedFootprint.Offset = (sliceIndex * alignedBytesPerSlice);
 
@@ -6136,8 +6146,8 @@ static void D3D12_UploadToTexture(
 
         sourceLocation.pResource = temporaryBuffer->handle;
         sourceLocation.PlacedFootprint.Offset = 0;
-        sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
-        sourceLocation.PlacedFootprint.Footprint.Height = destination->h;
+        sourceLocation.PlacedFootprint.Footprint.Width = footprintWidth;
+        sourceLocation.PlacedFootprint.Footprint.Height = footprintHeight;
         sourceLocation.PlacedFootprint.Footprint.Depth = destination->d;
 
         ID3D12GraphicsCommandList_CopyTextureRegion(
@@ -6165,8 +6175,8 @@ static void D3D12_UploadToTexture(
         }
 
         sourceLocation.pResource = transferBufferContainer->activeBuffer->handle;
-        sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
-        sourceLocation.PlacedFootprint.Footprint.Height = destination->h;
+        sourceLocation.PlacedFootprint.Footprint.Width = footprintWidth;
+        sourceLocation.PlacedFootprint.Footprint.Height = footprintHeight;
         sourceLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
 
         for (Uint32 sliceIndex = 0; sliceIndex < destination->d; sliceIndex += slicesPerCopy) {
@@ -6266,7 +6276,14 @@ static void D3D12_CopyTextureToTexture(
     destinationLocation.SubresourceIndex = destinationSubresource->index;
     destinationLocation.pResource = destinationSubresource->parent->resource;
 
-    D3D12_BOX sourceBox = { source->x, source->y, source->z, source->x + w, source->y + h, source->z + d };
+    D3D12_BOX sourceBox;
+    SDL_GPUTextureFormat format = sourceSubresource->parent->container->header.info.format;
+    sourceBox.left = source->x;
+    sourceBox.top = source->y;
+    sourceBox.front = source->z;
+    sourceBox.right = source->x + D3D12_INTERNAL_AlignToBlock(w, format);
+    sourceBox.bottom = source->y + D3D12_INTERNAL_AlignToBlock(h, format);
+    sourceBox.back = source->z + d;
 
     ID3D12GraphicsCommandList_CopyTextureRegion(
         d3d12CommandBuffer->graphicsCommandList,
@@ -6421,8 +6438,8 @@ static void D3D12_DownloadFromTexture(
 
     destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     destinationLocation.PlacedFootprint.Footprint.Format = SDLToD3D12_TextureFormat[sourceContainer->header.info.format];
-    destinationLocation.PlacedFootprint.Footprint.Width = source->w;
-    destinationLocation.PlacedFootprint.Footprint.Height = source->h;
+    destinationLocation.PlacedFootprint.Footprint.Width = D3D12_INTERNAL_AlignToBlock(source->w, sourceContainer->header.info.format);
+    destinationLocation.PlacedFootprint.Footprint.Height = D3D12_INTERNAL_AlignToBlock(source->h, sourceContainer->header.info.format);
     destinationLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
     destinationLocation.PlacedFootprint.Footprint.RowPitch = alignedRowPitch;
 
@@ -6469,7 +6486,7 @@ static void D3D12_DownloadFromTexture(
         sourceSubresource);
 
     for (Uint32 sliceIndex = 0; sliceIndex < source->d; sliceIndex += slicesPerCopy) {
-        D3D12_BOX sourceBox = { source->x, source->y, source->z + sliceIndex, source->x + source->w, source->y + source->h, source->z + sliceIndex + slicesPerCopy };
+        D3D12_BOX sourceBox = { source->x, source->y, source->z + sliceIndex, source->x + destinationLocation.PlacedFootprint.Footprint.Width, source->y + destinationLocation.PlacedFootprint.Footprint.Height, source->z + sliceIndex + slicesPerCopy };
 
         if (textureDownload) {
             destinationLocation.PlacedFootprint.Offset = 0;
