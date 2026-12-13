@@ -1073,7 +1073,7 @@ static SDL_GPUComputePipeline *METAL_CreateComputePipeline(
         MTLComputePipelineDescriptor *descriptor = [MTLComputePipelineDescriptor new];
         descriptor.computeFunction = libraryFunction.function;
 
-        if (renderer->debugMode && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING)) {
+        if (SDL_HasProperty(createinfo->props, SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING)) {
             const char *name = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING, NULL);
             descriptor.label = @(name);
         }
@@ -1224,7 +1224,7 @@ static SDL_GPUGraphicsPipeline *METAL_CreateGraphicsPipeline(
             pipelineDescriptor.vertexDescriptor = vertexDescriptor;
         }
 
-        if (renderer->debugMode && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING)) {
+        if (SDL_HasProperty(createinfo->props, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING)) {
             const char *name = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING, NULL);
             pipelineDescriptor.label = @(name);
         }
@@ -1264,16 +1264,14 @@ static void METAL_SetBufferName(
         MetalRenderer *renderer = (MetalRenderer *)driverData;
         MetalBufferContainer *container = (MetalBufferContainer *)buffer;
 
-        if (renderer->debugMode && text != NULL) {
-            if (container->debugName != NULL) {
-                SDL_free(container->debugName);
-            }
+        if (container->debugName != NULL) {
+            SDL_free(container->debugName);
+        }
 
-            container->debugName = SDL_strdup(text);
+        container->debugName = SDL_strdup(text);
 
-            for (Uint32 i = 0; i < container->bufferCount; i += 1) {
-                container->buffers[i]->handle.label = @(text);
-            }
+        for (Uint32 i = 0; i < container->bufferCount; i += 1) {
+            container->buffers[i]->handle.label = @(text);
         }
     }
 }
@@ -1287,16 +1285,14 @@ static void METAL_SetTextureName(
         MetalRenderer *renderer = (MetalRenderer *)driverData;
         MetalTextureContainer *container = (MetalTextureContainer *)texture;
 
-        if (renderer->debugMode && text != NULL) {
-            if (container->debugName != NULL) {
-                SDL_free(container->debugName);
-            }
+        if (container->debugName != NULL) {
+            SDL_free(container->debugName);
+        }
 
-            container->debugName = SDL_strdup(text);
+        container->debugName = SDL_strdup(text);
 
-            for (Uint32 i = 0; i < container->textureCount; i += 1) {
-                container->textures[i]->handle.label = @(text);
-            }
+        for (Uint32 i = 0; i < container->textureCount; i += 1) {
+            container->textures[i]->handle.label = @(text);
         }
     }
 }
@@ -1384,7 +1380,7 @@ static SDL_GPUSampler *METAL_CreateSampler(
         samplerDesc.maxAnisotropy = (NSUInteger)((createinfo->enable_anisotropy) ? createinfo->max_anisotropy : 1);
         samplerDesc.compareFunction = (createinfo->enable_compare) ? SDLToMetal_CompareOp[createinfo->compare_op] : MTLCompareFunctionAlways;
 
-        if (renderer->debugMode && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_SAMPLER_CREATE_NAME_STRING)) {
+        if (SDL_HasProperty(createinfo->props, SDL_PROP_GPU_SAMPLER_CREATE_NAME_STRING)) {
             const char *name = SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_SAMPLER_CREATE_NAME_STRING, NULL);
             samplerDesc.label = @(name);
         }
@@ -1434,7 +1430,8 @@ static SDL_GPUShader *METAL_CreateShader(
 // This function assumes that it's called from within an autorelease pool
 static MetalTexture *METAL_INTERNAL_CreateTexture(
     MetalRenderer *renderer,
-    const SDL_GPUTextureCreateInfo *createinfo)
+    const SDL_GPUTextureCreateInfo *createinfo,
+    const char *debugName)
 {
     MTLTextureDescriptor *textureDescriptor = [MTLTextureDescriptor new];
     id<MTLTexture> texture;
@@ -1490,8 +1487,8 @@ static MetalTexture *METAL_INTERNAL_CreateTexture(
     metalTexture->handle = texture;
     SDL_SetAtomicInt(&metalTexture->referenceCount, 0);
 
-    if (renderer->debugMode && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING)) {
-        metalTexture->handle.label = @(SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING, NULL));
+    if (debugName != NULL) {
+        metalTexture->handle.label = @(debugName);
     }
 
     return metalTexture;
@@ -1520,7 +1517,8 @@ static SDL_GPUTexture *METAL_CreateTexture(
 
         texture = METAL_INTERNAL_CreateTexture(
             renderer,
-            createinfo);
+            createinfo,
+            SDL_GetStringProperty(createinfo->props, SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING, NULL));
 
         if (texture == NULL) {
             SET_STRING_ERROR_AND_RETURN("Failed to create texture", NULL);
@@ -1578,7 +1576,8 @@ static MetalTexture *METAL_INTERNAL_PrepareTextureForWrite(
 
         container->textures[container->textureCount] = METAL_INTERNAL_CreateTexture(
             renderer,
-            &container->header.info);
+            &container->header.info,
+            container->debugName);
         container->textureCount += 1;
 
         container->activeTexture = container->textures[container->textureCount - 1];

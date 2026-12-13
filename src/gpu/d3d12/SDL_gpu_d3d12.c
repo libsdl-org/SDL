@@ -2151,7 +2151,7 @@ static void D3D12_INTERNAL_SetPipelineStateName(
     ID3D12PipelineState *pipelineState,
     const char *text
 ) {
-    if (renderer->debug_mode && text != NULL) {
+    if (text != NULL) {
         WCHAR *wchar_text = WIN_UTF8ToStringW(text);
         ID3D12PipelineState_SetName(
             pipelineState,
@@ -2165,7 +2165,7 @@ static void D3D12_INTERNAL_SetResourceName(
     ID3D12Resource *resource,
     const char *text
 ) {
-    if (renderer->debug_mode && text != NULL) {
+    if (text != NULL) {
         WCHAR *wchar_text = WIN_UTF8ToStringW(text);
         ID3D12Resource_SetName(
             resource,
@@ -2182,17 +2182,15 @@ static void D3D12_SetBufferName(
     D3D12Renderer *renderer = (D3D12Renderer *)driverData;
     D3D12BufferContainer *container = (D3D12BufferContainer *)buffer;
 
-    if (renderer->debug_mode && text != NULL) {
-        SDL_free(container->debugName);
+    SDL_free(container->debugName);
 
-        container->debugName = SDL_strdup(text);
+    container->debugName = SDL_strdup(text);
 
-        for (Uint32 i = 0; i < container->bufferCount; i += 1) {
-            D3D12_INTERNAL_SetResourceName(
-                renderer,
-                container->buffers[i]->handle,
-                text);
-        }
+    for (Uint32 i = 0; i < container->bufferCount; i += 1) {
+        D3D12_INTERNAL_SetResourceName(
+            renderer,
+            container->buffers[i]->handle,
+            text);
     }
 }
 
@@ -2204,17 +2202,15 @@ static void D3D12_SetTextureName(
     D3D12Renderer *renderer = (D3D12Renderer *)driverData;
     D3D12TextureContainer *container = (D3D12TextureContainer *)texture;
 
-    if (renderer->debug_mode && text != NULL) {
-        SDL_free(container->debugName);
+    SDL_free(container->debugName);
 
-        container->debugName = SDL_strdup(text);
+    container->debugName = SDL_strdup(text);
 
-        for (Uint32 i = 0; i < container->textureCount; i += 1) {
-            D3D12_INTERNAL_SetResourceName(
-                renderer,
-                container->textures[i]->resource,
-                text);
-        }
+    for (Uint32 i = 0; i < container->textureCount; i += 1) {
+        D3D12_INTERNAL_SetResourceName(
+            renderer,
+            container->textures[i]->resource,
+            text);
     }
 }
 
@@ -3041,7 +3037,7 @@ static SDL_GPUComputePipeline *D3D12_CreateComputePipeline(
     computePipeline->header.numUniformBuffers = createinfo->num_uniform_buffers;
     SDL_SetAtomicInt(&computePipeline->referenceCount, 0);
 
-    if (renderer->debug_mode && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING)) {
+    if (SDL_HasProperty(createinfo->props, SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING)) {
         D3D12_INTERNAL_SetPipelineStateName(
             renderer,
             computePipeline->pipelineState,
@@ -3284,7 +3280,7 @@ static SDL_GPUGraphicsPipeline *D3D12_CreateGraphicsPipeline(
 
     SDL_SetAtomicInt(&pipeline->referenceCount, 0);
 
-    if (renderer->debug_mode && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING)) {
+    if (SDL_HasProperty(createinfo->props, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING)) {
         D3D12_INTERNAL_SetPipelineStateName(
             renderer,
             pipeline->pipelineState,
@@ -4320,13 +4316,6 @@ static void D3D12_INTERNAL_CycleActiveBuffer(
     container->bufferCount += 1;
 
     container->activeBuffer = buffer;
-
-    if (renderer->debug_mode && container->debugName != NULL) {
-        D3D12_INTERNAL_SetResourceName(
-            renderer,
-            container->activeBuffer->handle,
-            container->debugName);
-    }
 }
 
 static D3D12Buffer *D3D12_INTERNAL_PrepareBufferForWrite(
