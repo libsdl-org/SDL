@@ -5979,7 +5979,7 @@ static void D3D12_UploadToTexture(
     blockHeight = (rowsPerSlice + (blockWidth - 1)) / blockWidth;
     bytesPerRow = (destination->w + (blockWidth - 1)) / blockWidth * blockSize;
 
-    bytesPerSlice = rowsPerSlice * rowPitch;
+    bytesPerSlice = blockHeight * rowPitch;
 
     if (renderer->UnrestrictedBufferTextureCopyPitchSupported) {
         alignedRowPitch = rowPitch;
@@ -6092,20 +6092,29 @@ static void D3D12_UploadToTexture(
             SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Texture upload offset not aligned to 512 bytes! This is suboptimal on D3D12!");
         }
     } else {
+        // D3D12 footprints don't have a slice pitch, so copy each slice separately if there is padding between them
+        Uint32 slicesPerCopy = destination->d;
+        if (rowsPerSlice != destination->h) {
+            slicesPerCopy = 1;
+        }
+
         sourceLocation.pResource = transferBufferContainer->activeBuffer->handle;
-        sourceLocation.PlacedFootprint.Offset = source->offset;
         sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
         sourceLocation.PlacedFootprint.Footprint.Height = destination->h;
-        sourceLocation.PlacedFootprint.Footprint.Depth = destination->d;
+        sourceLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
 
-        ID3D12GraphicsCommandList_CopyTextureRegion(
-            d3d12CommandBuffer->graphicsCommandList,
-            &destinationLocation,
-            destination->x,
-            destination->y,
-            destination->z,
-            &sourceLocation,
-            NULL);
+        for (Uint32 sliceIndex = 0; sliceIndex < destination->d; sliceIndex += slicesPerCopy) {
+            sourceLocation.PlacedFootprint.Offset = source->offset + (sliceIndex * bytesPerSlice);
+
+            ID3D12GraphicsCommandList_CopyTextureRegion(
+                d3d12CommandBuffer->graphicsCommandList,
+                &destinationLocation,
+                destination->x,
+                destination->y,
+                destination->z + sliceIndex,
+                &sourceLocation,
+                NULL);
+        }
     }
 
     D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
