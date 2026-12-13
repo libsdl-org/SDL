@@ -534,6 +534,32 @@ void SDL_GPU_BlitCommon(
     SDL_EndGPURenderPass(render_pass);
 }
 
+static bool SDL_GPU_CheckStorageTextures(
+    SDL_GPUTexture *const *storage_textures,
+    Uint32 num_bindings)
+{
+    for (Uint32 i = 0; i < num_bindings; i += 1) {
+        if (storage_textures[i] == NULL) {
+            SDL_assert_release(!"Storage texture cannot be NULL!");
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool SDL_GPU_CheckStorageBuffers(
+    SDL_GPUBuffer *const *storage_buffers,
+    Uint32 num_bindings)
+{
+    for (Uint32 i = 0; i < num_bindings; i += 1) {
+        if (storage_buffers[i] == NULL) {
+            SDL_assert_release(!"Storage buffer cannot be NULL!");
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool SDL_GPU_CheckSamplerBindings(
     const SDL_GPUTextureSamplerBinding *texture_sampler_bindings,
     Uint32 num_bindings)
@@ -2124,6 +2150,13 @@ void SDL_BindGPUVertexBuffers(
 
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
+
+        for (Uint32 i = 0; i < num_bindings; i += 1) {
+            if (bindings[i].buffer == NULL) {
+                SDL_assert_release(!"Vertex buffer cannot be NULL!");
+                return;
+            }
+        }
     }
 
     RENDERPASS_DEVICE->BindVertexBuffers(
@@ -2149,6 +2182,11 @@ void SDL_BindGPUIndexBuffer(
 
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
+
+        if (binding->buffer == NULL) {
+            SDL_assert_release(!"Index buffer cannot be NULL!");
+            return;
+        }
     }
 
     RENDERPASS_DEVICE->BindIndexBuffer(
@@ -2226,6 +2264,10 @@ void SDL_BindGPUVertexStorageTextures(
         CHECK_RENDERPASS
         CHECK_STORAGE_TEXTURES
 
+        if (!SDL_GPU_CheckStorageTextures(storage_textures, num_bindings)) {
+            return;
+        }
+
         for (Uint32 i = 0; i < num_bindings; i += 1) {
             ((RenderPass *)render_pass)->vertex_storage_texture_bound[first_slot + i] = true;
         }
@@ -2259,6 +2301,10 @@ void SDL_BindGPUVertexStorageBuffers(
 
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
+
+        if (!SDL_GPU_CheckStorageBuffers(storage_buffers, num_bindings)) {
+            return;
+        }
 
         for (Uint32 i = 0; i < num_bindings; i += 1) {
             ((RenderPass *)render_pass)->vertex_storage_buffer_bound[first_slot + i] = true;
@@ -2341,6 +2387,10 @@ void SDL_BindGPUFragmentStorageTextures(
         CHECK_RENDERPASS
         CHECK_STORAGE_TEXTURES
 
+        if (!SDL_GPU_CheckStorageTextures(storage_textures, num_bindings)) {
+            return;
+        }
+
         for (Uint32 i = 0; i < num_bindings; i += 1) {
             ((RenderPass *)render_pass)->fragment_storage_texture_bound[first_slot + i] = true;
         }
@@ -2374,6 +2424,10 @@ void SDL_BindGPUFragmentStorageBuffers(
 
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
+
+        if (!SDL_GPU_CheckStorageBuffers(storage_buffers, num_bindings)) {
+            return;
+        }
 
         for (Uint32 i = 0; i < num_bindings; i += 1) {
             ((RenderPass *)render_pass)->fragment_storage_buffer_bound[first_slot + i] = true;
@@ -2599,6 +2653,13 @@ SDL_GPUComputePass *SDL_BeginGPUComputePass(
             }
         }
 
+        for (Uint32 i = 0; i < num_storage_buffer_bindings; i += 1) {
+            if (storage_buffer_bindings[i].buffer == NULL) {
+                SDL_assert_release(!"Storage buffer binding buffer cannot be NULL!");
+                return NULL;
+            }
+        }
+
         // TODO: validate buffer usage?
     }
 
@@ -2712,6 +2773,10 @@ void SDL_BindGPUComputeStorageTextures(
     if (COMPUTEPASS_DEVICE->debug_mode) {
         CHECK_COMPUTEPASS
 
+        if (!SDL_GPU_CheckStorageTextures(storage_textures, num_bindings)) {
+            return;
+        }
+
         for (Uint32 i = 0; i < num_bindings; i += 1) {
             ((ComputePass *)compute_pass)->read_only_storage_texture_bound[first_slot + i] = true;
         }
@@ -2745,6 +2810,10 @@ void SDL_BindGPUComputeStorageBuffers(
 
     if (COMPUTEPASS_DEVICE->debug_mode) {
         CHECK_COMPUTEPASS
+
+        if (!SDL_GPU_CheckStorageBuffers(storage_buffers, num_bindings)) {
+            return;
+        }
 
         for (Uint32 i = 0; i < num_bindings; i += 1) {
             ((ComputePass *)compute_pass)->read_only_storage_buffer_bound[first_slot + i] = true;
