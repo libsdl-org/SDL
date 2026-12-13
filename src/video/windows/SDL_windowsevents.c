@@ -921,7 +921,7 @@ static bool HasDeviceID(Uint32 deviceID, const Uint32 *list, int count)
     return false;
 }
 
-static char *GetDeviceName(HANDLE hDevice, HDEVINFO devinfo, const char *instance, Uint16 vendor, Uint16 product, const char *default_name, bool hid_loaded)
+static char *GetDeviceName(HANDLE hDevice, const char *instance, Uint16 vendor, Uint16 product, const char *default_name, bool hid_loaded)
 {
     char *vendor_name = NULL;
     char *product_name = NULL;
@@ -956,26 +956,15 @@ static char *GetDeviceName(HANDLE hDevice, HDEVINFO devinfo, const char *instanc
         vendor_name = WIN_StringToUTF8W(vend);
     }
 
-    if (prod[0]) {
+    if (prod[0] && SDL_wcscmp(prod, L"USB") != 0) {
         product_name = WIN_StringToUTF8W(prod);
     } else {
-        SP_DEVINFO_DATA data;
-        SDL_zero(data);
-        data.cbSize = sizeof(data);
-        for (DWORD i = 0;; ++i) {
-            if (!SetupDiEnumDeviceInfo(devinfo, i, &data)) {
-                if (GetLastError() == ERROR_NO_MORE_ITEMS) {
-                    break;
-                } else {
-                    continue;
-                }
-            }
-
-            char DeviceInstanceId[64];
-            if (!SetupDiGetDeviceInstanceIdA(devinfo, &data, DeviceInstanceId, sizeof(DeviceInstanceId), NULL))
-                continue;
-
-            if (SDL_strcasecmp(instance, DeviceInstanceId) == 0) {
+        HDEVINFO devinfo = SetupDiCreateDeviceInfoList(NULL, NULL);
+        if (devinfo != INVALID_HANDLE_VALUE) {
+            SP_DEVINFO_DATA data;
+            SDL_zero(data);
+            data.cbSize = sizeof(data);
+            if (SetupDiOpenDeviceInfoA(devinfo, instance, NULL, 0, &data)) {
                 DWORD size = 0;
                 if (SetupDiGetDeviceRegistryPropertyW(devinfo, &data, SPDRP_DEVICEDESC, NULL, (PBYTE)prod, sizeof(prod), &size)) {
                     // Make sure the device description is null terminated
@@ -992,8 +981,8 @@ static char *GetDeviceName(HANDLE hDevice, HDEVINFO devinfo, const char *instanc
                         product_name = WIN_StringToUTF8W(prod);
                     }
                 }
-                break;
             }
+            SetupDiDestroyDeviceInfoList(devinfo);
         }
     }
 
@@ -1044,8 +1033,6 @@ static void WIN_CheckKeyboardAndMouseHotplug(bool hid_loaded)
         return; // oh well.
     }
 
-    HDEVINFO devinfo = SetupDiGetClassDevsA(NULL, NULL, NULL, (DIGCF_ALLCLASSES | DIGCF_PRESENT));
-
     old_keyboards = SDL_GetKeyboards(&old_keyboard_count);
     old_mice = SDL_GetMice(&old_mouse_count);
 
@@ -1094,7 +1081,7 @@ static void WIN_CheckKeyboardAndMouseHotplug(bool hid_loaded)
                 SDL_KeyboardID keyboardID = (Uint32)(uintptr_t)raw_devices[i].hDevice;
                 AddDeviceID(keyboardID, &new_keyboards, &new_keyboard_count);
                 if (!HasDeviceID(keyboardID, old_keyboards, old_keyboard_count)) {
-                    name = GetDeviceName(raw_devices[i].hDevice, devinfo, instance, (Uint16)vendor, (Uint16)product, "Keyboard", hid_loaded);
+                    name = GetDeviceName(raw_devices[i].hDevice, instance, (Uint16)vendor, (Uint16)product, "Keyboard", hid_loaded);
                     SDL_AddKeyboard(keyboardID, name);
                     SDL_free(name);
                 }
@@ -1105,7 +1092,7 @@ static void WIN_CheckKeyboardAndMouseHotplug(bool hid_loaded)
                 SDL_MouseID mouseID = (Uint32)(uintptr_t)raw_devices[i].hDevice;
                 AddDeviceID(mouseID, &new_mice, &new_mouse_count);
                 if (!HasDeviceID(mouseID, old_mice, old_mouse_count)) {
-                    name = GetDeviceName(raw_devices[i].hDevice, devinfo, instance, (Uint16)vendor, (Uint16)product, "Mouse", hid_loaded);
+                    name = GetDeviceName(raw_devices[i].hDevice, instance, (Uint16)vendor, (Uint16)product, "Mouse", hid_loaded);
                     SDL_AddMouse(mouseID, name);
                     SDL_free(name);
                 }
@@ -1132,8 +1119,6 @@ static void WIN_CheckKeyboardAndMouseHotplug(bool hid_loaded)
     SDL_free(new_keyboards);
     SDL_free(old_mice);
     SDL_free(new_mice);
-
-    SetupDiDestroyDeviceInfoList(devinfo);
 
     SDL_free(raw_devices);
 }
