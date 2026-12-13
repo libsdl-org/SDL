@@ -1261,7 +1261,6 @@ static void METAL_SetBufferName(
     const char *text)
 {
     @autoreleasepool {
-        MetalRenderer *renderer = (MetalRenderer *)driverData;
         MetalBufferContainer *container = (MetalBufferContainer *)buffer;
 
         if (container->debugName != NULL) {
@@ -1282,7 +1281,6 @@ static void METAL_SetTextureName(
     const char *text)
 {
     @autoreleasepool {
-        MetalRenderer *renderer = (MetalRenderer *)driverData;
         MetalTextureContainer *container = (MetalTextureContainer *)texture;
 
         if (container->debugName != NULL) {
