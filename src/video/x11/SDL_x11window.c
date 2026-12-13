@@ -2075,7 +2075,6 @@ bool X11_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool gra
          */
         if (data->xinput2_mouse_enabled && SDL_GetMouseState(NULL, NULL)) {
             data->pending_grab = true;
-            return true;
         }
 
         // Try to grab the mouse
@@ -2084,13 +2083,20 @@ bool X11_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool gra
             int attempts;
             int result = 0;
 
-            // Try for up to 5000ms (5s) to grab. If it still fails, stop trying.
+            /* Try for up to 5000ms (5s) to grab. If it still fails, stop trying.
+             * If XInput2 has an implicit capture from a button press, just try once.
+             * If it fails, the grab will be attempted again when a button is released.
+             */
             for (attempts = 0; attempts < 100; attempts++) {
                 result = X11_XGrabPointer(display, data->xwindow, False, mask, GrabModeAsync,
                                           GrabModeAsync, data->xwindow, None, CurrentTime);
                 if (result == GrabSuccess) {
                     data->mouse_grabbed = true;
+                    data->pending_grab = false;
                     break;
+                } else if (result == AlreadyGrabbed && data->pending_grab) {
+                    // Try again when a button is released.
+                    return true;
                 }
                 SDL_Delay(50);
             }
