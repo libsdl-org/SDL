@@ -534,6 +534,24 @@ void SDL_GPU_BlitCommon(
     SDL_EndGPURenderPass(render_pass);
 }
 
+static bool SDL_GPU_CheckSamplerBindings(
+    const SDL_GPUTextureSamplerBinding *texture_sampler_bindings,
+    Uint32 num_bindings)
+{
+    for (Uint32 i = 0; i < num_bindings; i += 1) {
+        TextureCommonHeader *texture_header = (TextureCommonHeader *)texture_sampler_bindings[i].texture;
+        if (texture_header == NULL) {
+            SDL_assert_release(!"Sampler binding texture cannot be NULL!");
+            return false;
+        }
+        if (texture_header->info.sample_count > SDL_GPU_SAMPLECOUNT_1) {
+            SDL_assert_release(!"Multisample textures cannot be bound as samplers!");
+            return false;
+        }
+    }
+    return true;
+}
+
 static bool SDL_GPU_CheckGraphicsBindings(SDL_GPURenderPass *render_pass)
 {
     RenderPass *rp = (RenderPass *)render_pass;
@@ -1986,7 +2004,6 @@ void SDL_BindGPUGraphicsPipeline(
         RENDERPASS_COMMAND_BUFFER,
         graphics_pipeline);
 
-
     if (RENDERPASS_DEVICE->debug_mode) {
         RENDERPASS_BOUND_PIPELINE = graphics_pipeline;
     }
@@ -2162,22 +2179,12 @@ void SDL_BindGPUVertexSamplers(
     if (RENDERPASS_DEVICE->debug_mode) {
         CHECK_RENDERPASS
 
-        if (!((CommandBufferCommonHeader *)RENDERPASS_COMMAND_BUFFER)->ignore_render_pass_texture_validation)
-        {
+        if (!((CommandBufferCommonHeader *)RENDERPASS_COMMAND_BUFFER)->ignore_render_pass_texture_validation) {
             CHECK_SAMPLER_TEXTURES
+        }
 
-            for (Uint32 i = 0; i < num_bindings; i += 1) {
-                TextureCommonHeader *texture_header = (TextureCommonHeader *)texture_sampler_bindings[i].texture;
-                if (texture_header == NULL) {
-                    SDL_assert_release(!"Sampler binding texture cannot be NULL!");
-                    return;
-                }
-                if (texture_header->info.sample_count > SDL_GPU_SAMPLECOUNT_1)
-                {
-                    SDL_assert_release(!"Multisample textures cannot be bound as samplers!");
-                    return;
-                }
-            }
+        if (!SDL_GPU_CheckSamplerBindings(texture_sampler_bindings, num_bindings)) {
+            return;
         }
 
         for (Uint32 i = 0; i < num_bindings; i += 1) {
@@ -2291,17 +2298,8 @@ void SDL_BindGPUFragmentSamplers(
             CHECK_SAMPLER_TEXTURES
         }
 
-        for (Uint32 i = 0; i < num_bindings; i += 1) {
-            TextureCommonHeader *texture_header = (TextureCommonHeader *)texture_sampler_bindings[i].texture;
-            if (texture_header == NULL) {
-                SDL_assert_release(!"Sampler binding texture cannot be NULL!");
-                return;
-            }
-            if (texture_header->info.sample_count > SDL_GPU_SAMPLECOUNT_1)
-            {
-                SDL_assert_release(!"Multisample textures cannot be bound as samplers!");
-                return;
-            }
+        if (!SDL_GPU_CheckSamplerBindings(texture_sampler_bindings, num_bindings)) {
+            return;
         }
 
         for (Uint32 i = 0; i < num_bindings; i += 1) {
@@ -2649,7 +2647,6 @@ void SDL_BindGPUComputePipeline(
         COMPUTEPASS_COMMAND_BUFFER,
         compute_pipeline);
 
-
     if (COMPUTEPASS_DEVICE->debug_mode) {
         COMPUTEPASS_BOUND_PIPELINE = compute_pipeline;
     }
@@ -2677,17 +2674,8 @@ void SDL_BindGPUComputeSamplers(
     if (COMPUTEPASS_DEVICE->debug_mode) {
         CHECK_COMPUTEPASS
 
-        for (Uint32 i = 0; i < num_bindings; i += 1) {
-            TextureCommonHeader *texture_header = (TextureCommonHeader *)texture_sampler_bindings[i].texture;
-            if (texture_header == NULL) {
-                SDL_assert_release(!"Sampler binding texture cannot be NULL!");
-                return;
-            }
-            if (texture_header->info.sample_count > SDL_GPU_SAMPLECOUNT_1)
-            {
-                SDL_assert_release(!"Multisample textures cannot be bound as samplers!");
-                return;
-            }
+        if (!SDL_GPU_CheckSamplerBindings(texture_sampler_bindings, num_bindings)) {
+            return;
         }
 
         for (Uint32 i = 0; i < num_bindings; i += 1) {
