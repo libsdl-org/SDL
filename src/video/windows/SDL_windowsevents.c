@@ -1007,7 +1007,7 @@ static char *GetDeviceName(HANDLE hDevice, HDEVINFO devinfo, const char *instanc
     return name;
 }
 
-void WIN_CheckKeyboardAndMouseHotplug(bool hid_loaded)
+static void WIN_CheckKeyboardAndMouseHotplug(bool hid_loaded)
 {
     SDL_VideoDevice *_this = SDL_GetVideoDevice();
     PRAWINPUTDEVICELIST raw_devices = NULL;
@@ -1136,6 +1136,109 @@ void WIN_CheckKeyboardAndMouseHotplug(bool hid_loaded)
     SetupDiDestroyDeviceInfoList(devinfo);
 
     SDL_free(raw_devices);
+}
+
+static const GUID SDL_GUID_DEVINTERFACE_KEYBOARD = { 0x884b96c3L, 0x56ef, 0x11d1, { 0xbc, 0x8c, 0x00, 0xa0, 0xc9, 0x14, 0x05, 0xdd } };
+static const GUID SDL_GUID_DEVINTERFACE_MOUSE = { 0x378de44cL, 0x56ef, 0x11d1, { 0xbc, 0x8c, 0x00, 0xa0, 0xc9, 0x14, 0x05, 0xdd } };
+
+static WIN_DeviceInterfaceNotification *s_KeyboardNotification;
+static WIN_DeviceInterfaceNotification *s_MouseNotification;
+static HANDLE s_HotplugEvent;
+static SDL_AtomicInt s_HotplugRunning;
+static SDL_Thread *s_HotplugThread;
+
+static int SDLCALL DeviceHotplugThread(void *unused)
+{
+    // The raw input device list can be updated after the device notification,
+    // so check for changes at these times after the last notification.
+    static const Uint32 update_step_times[] = {
+        50,
+        300,
+        2000
+    };
+    const int num_update_steps = (int)SDL_arraysize(update_step_times);
+    Uint64 change_time = 0;
+    int update_step = num_update_steps;
+
+    bool hid_loaded = WIN_LoadHIDDLL();
+
+    // Always run the initial device detection
+    WIN_CheckKeyboardAndMouseHotplug(hid_loaded);
+
+    for (;;) {
+        DWORD timeout;
+        if (update_step < num_update_steps) {
+            Uint64 update_time = change_time + update_step_times[update_step];
+            Uint64 now = SDL_GetTicks();
+            if (update_time > now) {
+                timeout = (DWORD)(update_time - now);
+            } else {
+                timeout = 0;
+            }
+        } else {
+            timeout = INFINITE;
+        }
+
+        if (WaitForSingleObject(s_HotplugEvent, timeout) == WAIT_OBJECT_0) {
+            if (!SDL_GetAtomicInt(&s_HotplugRunning)) {
+                break;
+            }
+            change_time = SDL_GetTicks();
+            update_step = 0;
+            continue;
+        }
+
+        WIN_CheckKeyboardAndMouseHotplug(hid_loaded);
+        ++update_step;
+    }
+
+    if (hid_loaded) {
+        WIN_UnloadHIDDLL();
+    }
+    return 0;
+}
+
+static void HotplugDeviceInterfaceChanged(void *userdata)
+{
+    SetEvent(s_HotplugEvent);
+}
+
+void WIN_InitKeyboardAndMouseHotplug(void)
+{
+    s_HotplugEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
+    if (!s_HotplugEvent) {
+        return;
+    }
+
+    // Register for notifications before starting the thread
+    s_KeyboardNotification = WIN_RegisterDeviceInterfaceNotification(&SDL_GUID_DEVINTERFACE_KEYBOARD, HotplugDeviceInterfaceChanged, NULL);
+    s_MouseNotification = WIN_RegisterDeviceInterfaceNotification(&SDL_GUID_DEVINTERFACE_MOUSE, HotplugDeviceInterfaceChanged, NULL);
+
+    SDL_SetAtomicInt(&s_HotplugRunning, true);
+    s_HotplugThread = SDL_CreateThread(DeviceHotplugThread, "DeviceHotplugThread", NULL);
+}
+
+void WIN_QuitKeyboardAndMouseHotplug(void)
+{
+    if (s_KeyboardNotification) {
+        WIN_UnregisterDeviceInterfaceNotification(s_KeyboardNotification);
+        s_KeyboardNotification = NULL;
+    }
+    if (s_MouseNotification) {
+        WIN_UnregisterDeviceInterfaceNotification(s_MouseNotification);
+        s_MouseNotification = NULL;
+    }
+
+    if (s_HotplugThread) {
+        SDL_SetAtomicInt(&s_HotplugRunning, false);
+        SetEvent(s_HotplugEvent);
+        SDL_WaitThread(s_HotplugThread, NULL);
+        s_HotplugThread = NULL;
+    }
+    if (s_HotplugEvent) {
+        CloseHandle(s_HotplugEvent);
+        s_HotplugEvent = NULL;
+    }
 }
 #endif // !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
 

@@ -208,10 +208,6 @@ extern HidP_GetValueCaps_t SDL_HidP_GetValueCaps;
 extern HidP_MaxDataListLength_t SDL_HidP_MaxDataListLength;
 extern HidP_GetData_t SDL_HidP_GetData;
 
-extern void WIN_InitDeviceNotification(void);
-extern Uint64 WIN_GetLastDeviceNotification(void);
-extern void WIN_QuitDeviceNotification(void);
-
 extern WCHAR *WIN_GetHIDDeviceInterfaces(ULONG *length);
 
 // Format a container ID as a Windows GUID string

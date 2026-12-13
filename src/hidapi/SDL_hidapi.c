@@ -213,7 +213,7 @@ static void HIDAPI_InitializeDiscovery(void)
      * The callback is called on a system thread, so this doesn't depend on which thread
      * initialized hidapi or pumps messages.
      */
-    SDL_HIDAPI_discovery.m_pNotification = WIN_RegisterDeviceInterfaceNotification(HIDAPI_DeviceInterfaceChanged, NULL);
+    SDL_HIDAPI_discovery.m_pNotification = WIN_RegisterDeviceInterfaceNotification(NULL, HIDAPI_DeviceInterfaceChanged, NULL);
     SDL_HIDAPI_discovery.m_bCanGetNotifications = (SDL_HIDAPI_discovery.m_pNotification != NULL);
 #endif // defined(SDL_PLATFORM_WIN32) || defined(SDL_PLATFORM_WINGDK)
 

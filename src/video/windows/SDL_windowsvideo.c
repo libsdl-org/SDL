@@ -661,7 +661,7 @@ static bool WIN_VideoInit(SDL_VideoDevice *_this)
 
     WIN_InitKeyboard(_this);
     WIN_InitMouse(_this);
-    WIN_InitDeviceNotification();
+    WIN_InitKeyboardAndMouseHotplug();
 #endif
 
     SDL_AddHintCallback(SDL_HINT_WINDOWS_RAW_KEYBOARD, UpdateWindowsRawKeyboard, _this);
@@ -683,7 +683,7 @@ static bool WIN_VideoInit(SDL_VideoDevice *_this)
 void WIN_VideoPreQuit(SDL_VideoDevice *_this)
 {
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
-    WIN_QuitDeviceNotification();  // stop hotplug thread before the rest of the video subsystem cleans up.
+    WIN_QuitKeyboardAndMouseHotplug();  // stop hotplug thread before the rest of the video subsystem cleans up.
 #endif
 }
 

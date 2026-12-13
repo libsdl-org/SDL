@@ -34,5 +34,7 @@ extern void WIN_PumpEvents(SDL_VideoDevice *_this);
 extern void WIN_PumpEventsForHWND(SDL_VideoDevice *_this, HWND hwnd);
 extern void WIN_SendWakeupEvent(SDL_VideoDevice *_this, SDL_Window *window);
 extern int WIN_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS);
+extern void WIN_InitKeyboardAndMouseHotplug(void);
+extern void WIN_QuitKeyboardAndMouseHotplug(void);
 
 #endif // SDL_windowsevents_h_

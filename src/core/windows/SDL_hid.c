@@ -216,13 +216,6 @@ static CM_Get_Device_Interface_PropertyWFunc SDL_CM_Get_Device_Interface_Propert
 static CM_Locate_DevNodeWFunc SDL_CM_Locate_DevNodeW;
 static CM_Get_DevNode_PropertyWFunc SDL_CM_Get_DevNode_PropertyW;
 
-static int s_DeviceNotificationsRequested;
-static HCMNOTIFICATION s_DeviceNotificationFuncHandle;
-static Uint64 s_LastDeviceNotification = 1;
-static HANDLE s_HotplugEvent = INVALID_HANDLE_VALUE;
-static SDL_AtomicInt s_HotplugRunning;
-static SDL_Thread *s_HotplugThread;
-
 static bool WIN_LoadCfgMgr32(void)
 {
     static HMODULE cfgmgr32;
@@ -249,73 +242,6 @@ static bool WIN_LoadCfgMgr32(void)
     }
 }
 
-#ifdef SDL_VIDEO_DRIVER_WINDOWS
-// Defined in SDL_windowsevents.c
-extern void WIN_CheckKeyboardAndMouseHotplug(bool hid_loaded);
-#endif
-
-static int SDLCALL DeviceHotplugThread(void *unused)
-{
-    bool hid_loaded = WIN_LoadHIDDLL();
-
-    // Always run the initial device detection
-    do {
-#ifdef SDL_VIDEO_DRIVER_WINDOWS
-        WIN_CheckKeyboardAndMouseHotplug(hid_loaded);
-#endif
-        WaitForSingleObject(s_HotplugEvent, INFINITE);
-    } while (SDL_GetAtomicInt(&s_HotplugRunning));
-
-    if (hid_loaded) {
-        WIN_UnloadHIDDLL();
-    }
-    return 0;
-}
-
-static DWORD CALLBACK SDL_DeviceNotificationFunc(HCMNOTIFICATION hNotify, PVOID context, CM_NOTIFY_ACTION action, PCM_NOTIFY_EVENT_DATA eventData, DWORD event_data_size)
-{
-    if (action == CM_NOTIFY_ACTION_DEVICEINTERFACEARRIVAL ||
-        action == CM_NOTIFY_ACTION_DEVICEINTERFACEREMOVAL) {
-        s_LastDeviceNotification = SDL_GetTicksNS();
-        SetEvent(s_HotplugEvent);
-    }
-    return ERROR_SUCCESS;
-}
-
-void WIN_InitDeviceNotification(void)
-{
-    ++s_DeviceNotificationsRequested;
-    if (s_DeviceNotificationsRequested > 1) {
-        return;
-    }
-
-    // Start the device hotplug thread
-    SDL_SetAtomicInt(&s_HotplugRunning, true);
-    s_HotplugEvent = CreateEvent(NULL, FALSE, FALSE, NULL);
-    s_HotplugThread = SDL_CreateThread(DeviceHotplugThread, "DeviceHotplugThread", NULL);
-
-    if (!WIN_LoadCfgMgr32() || !SDL_CM_Register_Notification) {
-        return;
-    }
-
-    CM_NOTIFY_FILTER notify_filter;
-
-    SDL_zero(notify_filter);
-    notify_filter.cbSize = sizeof(notify_filter);
-    notify_filter.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE;
-    notify_filter.u.DeviceInterface.ClassGuid = GUID_DEVINTERFACE_HID;
-    if (SDL_CM_Register_Notification(&notify_filter, NULL, SDL_DeviceNotificationFunc, &s_DeviceNotificationFuncHandle) == CR_SUCCESS) {
-        return;
-    }
-
-    // FIXME: Should we log errors?
-}
-
-Uint64 WIN_GetLastDeviceNotification(void)
-{
-    return s_LastDeviceNotification;
-}
-
 struct WIN_DeviceInterfaceNotification
 {
     HCMNOTIFICATION handle;
@@ -334,7 +260,7 @@ static DWORD CALLBACK WIN_DeviceInterfaceNotificationFunc(HCMNOTIFICATION hNotif
     return ERROR_SUCCESS;
 }
 
-WIN_DeviceInterfaceNotification *WIN_RegisterDeviceInterfaceNotification(WIN_DeviceInterfaceCallback callback, void *userdata)
+WIN_DeviceInterfaceNotification *WIN_RegisterDeviceInterfaceNotification(const GUID *interface_class, WIN_DeviceInterfaceCallback callback, void *userdata)
 {
     WIN_DeviceInterfaceNotification *notification;
     CM_NOTIFY_FILTER notify_filter;
@@ -352,8 +278,12 @@ WIN_DeviceInterfaceNotification *WIN_RegisterDeviceInterfaceNotification(WIN_Dev
 
     SDL_zero(notify_filter);
     notify_filter.cbSize = sizeof(notify_filter);
-    notify_filter.Flags = CM_NOTIFY_FILTER_FLAG_ALL_INTERFACE_CLASSES;
     notify_filter.FilterType = CM_NOTIFY_FILTER_TYPE_DEVICEINTERFACE;
+    if (interface_class) {
+        notify_filter.u.DeviceInterface.ClassGuid = *interface_class;
+    } else {
+        notify_filter.Flags = CM_NOTIFY_FILTER_FLAG_ALL_INTERFACE_CLASSES;
+    }
     if (SDL_CM_Register_Notification(&notify_filter, notification, WIN_DeviceInterfaceNotificationFunc, &notification->handle) != CR_SUCCESS) {
         SDL_free(notification);
         return NULL;
@@ -370,26 +300,6 @@ void WIN_UnregisterDeviceInterfaceNotification(WIN_DeviceInterfaceNotification *
     if (notification) {
         SDL_CM_Unregister_Notification(notification->handle);
         SDL_free(notification);
-    }
-}
-
-void WIN_QuitDeviceNotification(void)
-{
-    if (--s_DeviceNotificationsRequested > 0) {
-        return;
-    }
-    // Make sure we have balanced calls to init/quit
-    SDL_assert(s_DeviceNotificationsRequested == 0);
-
-    // Stop the device hotplug thread
-    SDL_SetAtomicInt(&s_HotplugRunning, false);
-    SetEvent(s_HotplugEvent);
-    SDL_WaitThread(s_HotplugThread, NULL);
-    s_HotplugThread = NULL;
-
-    if (s_DeviceNotificationFuncHandle) {
-        SDL_CM_Unregister_Notification(s_DeviceNotificationFuncHandle);
-        s_DeviceNotificationFuncHandle = NULL;
     }
 }
 
@@ -503,20 +413,7 @@ bool WIN_IsXInputHIDInterfacePath(const char *path)
 
 #else
 
-void WIN_InitDeviceNotification(void)
-{
-}
-
-Uint64 WIN_GetLastDeviceNotification( void )
-{
-    return 0;
-}
-
-void WIN_QuitDeviceNotification(void)
-{
-}
-
-WIN_DeviceInterfaceNotification *WIN_RegisterDeviceInterfaceNotification(WIN_DeviceInterfaceCallback callback, void *userdata)
+WIN_DeviceInterfaceNotification *WIN_RegisterDeviceInterfaceNotification(const GUID *interface_class, WIN_DeviceInterfaceCallback callback, void *userdata)
 {
     return NULL;
 }
