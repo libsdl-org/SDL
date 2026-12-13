@@ -2867,12 +2867,20 @@ static void tablet_tool_handle_down(void *data, struct zwp_tablet_tool_v2 *tool,
 {
     Wayland_PenTool *sdltool = (Wayland_PenTool *) data;
     sdltool->frame.tool_state = WAYLAND_TABLET_TOOL_STATE_DOWN;
+    if (sdltool->frame.axes[SDL_PEN_AXIS_DISTANCE] > 0.0f) {
+        sdltool->frame.axes[SDL_PEN_AXIS_DISTANCE] = 0.0f;
+        sdltool->frame.axes_set |= (1u << SDL_PEN_AXIS_DISTANCE);
+    }
 }
 
 static void tablet_tool_handle_up(void *data, struct zwp_tablet_tool_v2 *tool)
 {
     Wayland_PenTool *sdltool = (Wayland_PenTool *) data;
     sdltool->frame.tool_state = WAYLAND_TABLET_TOOL_STATE_UP;
+    if (sdltool->frame.axes[SDL_PEN_AXIS_PRESSURE] > 0.0f) {
+        sdltool->frame.axes[SDL_PEN_AXIS_PRESSURE] = 0.0f;
+        sdltool->frame.axes_set |= (1u << SDL_PEN_AXIS_PRESSURE);
+    }
 }
 
 static void tablet_tool_handle_motion(void *data, struct zwp_tablet_tool_v2 *tool, wl_fixed_t sx_w, wl_fixed_t sy_w)
@@ -2889,23 +2897,21 @@ static void tablet_tool_handle_motion(void *data, struct zwp_tablet_tool_v2 *too
 static void tablet_tool_handle_pressure(void *data, struct zwp_tablet_tool_v2 *tool, uint32_t pressure)
 {
     Wayland_PenTool *sdltool = (Wayland_PenTool *) data;
+    if (sdltool->frame.tool_state == WAYLAND_TABLET_TOOL_STATE_UP) {
+        return;
+    }
     sdltool->frame.axes[SDL_PEN_AXIS_PRESSURE] = ((float) pressure) / 65535.0f;
     sdltool->frame.axes_set |= (1u << SDL_PEN_AXIS_PRESSURE);
-    if (pressure) {
-        sdltool->frame.axes[SDL_PEN_AXIS_DISTANCE] = 0.0f;
-        sdltool->frame.axes_set |= (1u << SDL_PEN_AXIS_DISTANCE);
-    }
 }
 
 static void tablet_tool_handle_distance(void *data, struct zwp_tablet_tool_v2 *tool, uint32_t distance)
 {
     Wayland_PenTool *sdltool = (Wayland_PenTool *) data;
+    if (sdltool->frame.tool_state == WAYLAND_TABLET_TOOL_STATE_DOWN) {
+        return;
+    }
     sdltool->frame.axes[SDL_PEN_AXIS_DISTANCE] = ((float) distance) / 65535.0f;
     sdltool->frame.axes_set |= (1u << SDL_PEN_AXIS_DISTANCE);
-    if (distance) {
-        sdltool->frame.axes[SDL_PEN_AXIS_PRESSURE] = 0.0f;
-        sdltool->frame.axes_set |= (1u << SDL_PEN_AXIS_PRESSURE);
-    }
 }
 
 static void tablet_tool_handle_tilt(void *data, struct zwp_tablet_tool_v2 *tool, wl_fixed_t xtilt, wl_fixed_t ytilt)
