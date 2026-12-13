@@ -351,9 +351,9 @@ static EM_BOOL Emscripten_HandleWheel(int eventType, const EmscriptenWheelEvent 
         scale = SDL_pow(0.885, scale);
 
         // We send all events as web target doesn't accumulate scale value like desktop targets.
-        SDL_SendPinch(SDL_EVENT_PINCH_BEGIN, 0, window_data->window, 0);
-        SDL_SendPinch(SDL_EVENT_PINCH_UPDATE, 0, window_data->window, scale);
-        SDL_SendPinch(SDL_EVENT_PINCH_END, 0, window_data->window, 0);
+        SDL_SendPinch(SDL_EVENT_PINCH_BEGIN, 0, window_data->window, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f);
+        SDL_SendPinch(SDL_EVENT_PINCH_UPDATE, 0, window_data->window, (float)scale, -1.0f, -1.0f, -1.0f, -1.0f);
+        SDL_SendPinch(SDL_EVENT_PINCH_END, 0, window_data->window, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f);
         return true;
     }
 
