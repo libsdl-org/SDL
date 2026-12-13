@@ -231,13 +231,16 @@
  * portable between platforms and Storage implementations and simplify app
  * code.
  *
+ * All paths are relative to the root of the storage container. A leading '/' is optional and refers to the root of the container, so "/save.sav" and "save.sav" are the same file. An empty string or "/" refer to the root directory itself.
+ *
+ * Repeated path separators are permitted, so "saves//slot1.sav" is the same file as "saves/slot1.sav". Paths to directories may end with a path separator, but this is not required.
+ *
  * Paths with relative directories ("." and "..") are forbidden by the Storage
  * API.
  *
- * All valid UTF-8 strings (discounting the NULL terminator character and the
- * '/' path separator) are usable for filenames, however, an underlying
- * Storage implementation may not support particularly strange sequences and
- * refuse to create files with those names, etc.
+ * The path passed to directory enumeration callbacks is relative to the root of the storage container, does not start with a path separator, and always ends with a '/' path separator, e.g. "mydir/". The root of the storage container is passed as "".
+ *
+ * All valid UTF-8 strings (aside from the '\0' terminator character and the '/' path separator) are usable for filenames, however, an underlying Storage implementation may not support particularly strange sequences and refuse to create files with those names, etc.
  */
 
 #ifndef SDL_storage_h_
@@ -549,7 +552,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_CreateStorageDirectory(SDL_Storage *storage
  * were enumerated.
  *
  * If `path` is NULL, this is treated as a request to enumerate the root of
- * the storage container's tree. An empty string also works for this.
+ * the storage container's tree. An empty string or "/" also works for this.
  *
  * \param storage a storage container.
  * \param path the path of the directory to enumerate, or NULL for the root.
@@ -655,7 +658,7 @@ extern SDL_DECLSPEC Uint64 SDLCALL SDL_GetStorageSpaceRemaining(SDL_Storage *sto
  * number of items in the array, not counting the NULL terminator.
  *
  * If `path` is NULL, this is treated as a request to enumerate the root of
- * the storage container's tree. An empty string also works for this.
+ * the storage container's tree. An empty string or "/" also works for this.
  *
  * \param storage a storage container.
  * \param path the path of the directory to enumerate, or NULL for the root.

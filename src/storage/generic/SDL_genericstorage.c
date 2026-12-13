@@ -26,19 +26,8 @@
 
 static char *GENERIC_INTERNAL_CreateFullPath(const char *base, const char *relative)
 {
-    const char *rel = relative;
-
-#ifdef SDL_PLATFORM_ANDROID
-    if (rel) {
-        // Removes any leading slash
-        if (rel[0] == '/' || rel[0] == '\\') {
-            rel += 1;
-        }
-    }
-#endif
-
     char *result = NULL;
-    SDL_asprintf(&result, "%s%s", base ? base : "", rel ? rel : "");
+    SDL_asprintf(&result, "%s%s", base ? base : "", relative ? relative : "");
     return result;
 }
 
