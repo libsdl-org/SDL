@@ -1101,6 +1101,17 @@ static void HIDAPI_DriverFlydigi_HandleStatusUpdate(SDL_HIDAPI_Device *device, U
     SDL_HIDAPI_Flydigi_SendStatusRequest(device);
 }
 
+static bool VerifyChecksum(const Uint8 *data)
+{
+    Uint8 checksum = 0;
+
+    // Sum the command and payload, skipping the two magic bytes.
+    for (int i = 2; i < 31; ++i) {
+        checksum += data[i];
+    }
+    return (checksum == data[31]);
+}
+
 static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size, Uint64 now)
 {
     if (size > 0 && data[0] != 0x5A) {
@@ -1129,6 +1140,10 @@ static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_Driv
         HIDAPI_DriverFlydigi_HandleAcquireResponse(ctx->device, data, size);
         break;
     case FLYDIGI_V2_INPUT_REPORT:
+        // The shorter 31-byte reports don't include a checksum.
+        if (size >= 32 && !VerifyChecksum(data)) {
+            return;
+        }
         if (joystick) {
             HIDAPI_DriverFlydigi_HandleStatePacketV2(joystick, ctx, data, size);
         }
