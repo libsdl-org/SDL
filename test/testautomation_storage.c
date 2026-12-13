@@ -20,6 +20,8 @@ static void RemoveStorageTestFiles(void)
     SDL_RemoveStoragePath(storage, "saves/renamed.sav");
     SDL_RemoveStoragePath(storage, "saves/.hidden");
     SDL_RemoveStoragePath(storage, "saves/a..b");
+    SDL_RemoveStoragePath(storage, "saves/sub/deep.sav");
+    SDL_RemoveStoragePath(storage, "saves/sub");
     SDL_RemoveStoragePath(storage, "saves");
 }
 
@@ -270,6 +272,97 @@ static int SDLCALL storage_testEnumerate(void *arg)
     return TEST_COMPLETED;
 }
 
+typedef struct StorageRecurseData
+{
+    int files;
+    int directories;
+    bool failed;
+} StorageRecurseData;
+
+static SDL_EnumerationResult SDLCALL StorageRecurseCallback(void *userdata, const char *dirname, const char *fname)
+{
+    StorageRecurseData *data = (StorageRecurseData *)userdata;
+    SDL_PathInfo info;
+    char *fullpath = NULL;
+
+    if (SDL_asprintf(&fullpath, "%s%s", dirname, fname) < 0) {
+        data->failed = true;
+        return SDL_ENUM_FAILURE;
+    }
+
+    if (!SDL_GetStoragePathInfo(storage, fullpath, &info)) {
+        SDLTest_LogError("Couldn't get path info for \"%s\": %s", fullpath, SDL_GetError());
+        data->failed = true;
+    } else if (info.type == SDL_PATHTYPE_FILE) {
+        ++data->files;
+    } else if (info.type == SDL_PATHTYPE_DIRECTORY) {
+        ++data->directories;
+        if (!SDL_EnumerateStorageDirectory(storage, fullpath, StorageRecurseCallback, data)) {
+            SDLTest_LogError("Couldn't enumerate \"%s\": %s", fullpath, SDL_GetError());
+            data->failed = true;
+        }
+    }
+
+    SDL_free(fullpath);
+    return SDL_ENUM_CONTINUE;
+}
+
+static void CheckGlob(const char *pattern, SDL_GlobFlags flags, const char *expected)
+{
+    int count = 0;
+    char **files = SDL_GlobStorageDirectory(storage, NULL, pattern, flags, &count);
+    SDLTest_AssertCheck(files != NULL, "Verify SDL_GlobStorageDirectory(NULL, \"%s\", 0x%x) succeeded: %s", pattern, (unsigned int)flags, files ? "" : SDL_GetError());
+    if (!files) {
+        return;
+    }
+
+    if (expected) {
+        SDLTest_AssertCheck(count == 1, "Verify glob count for \"%s\", expected 1, got %d", pattern, count);
+        if (count == 1) {
+            SDLTest_AssertCheck(SDL_strcmp(files[0], expected) == 0, "Verify glob result for \"%s\", expected \"%s\", got \"%s\"", pattern, expected, files[0]);
+        }
+    } else {
+        SDLTest_AssertCheck(count == 0, "Verify glob count for \"%s\", expected 0, got %d", pattern, count);
+    }
+    SDL_free(files);
+}
+
+/**
+ * Recursive enumeration and globbing through subdirectories
+ */
+static int SDLCALL storage_testRecurse(void *arg)
+{
+    StorageRecurseData data;
+    bool result;
+
+    if (!storage) {
+        return TEST_ABORTED;
+    }
+
+    if (!WriteTestFile("save.sav")) {
+        return TEST_ABORTED;
+    }
+    result = SDL_CreateStorageDirectory(storage, "saves/sub");
+    SDLTest_AssertCheck(result, "Verify SDL_CreateStorageDirectory(\"saves/sub\") succeeded: %s", result ? "" : SDL_GetError());
+    if (!WriteTestFile("saves/slot1.sav") || !WriteTestFile("saves/sub/deep.sav")) {
+        return TEST_ABORTED;
+    }
+
+    SDL_zero(data);
+    result = SDL_EnumerateStorageDirectory(storage, NULL, StorageRecurseCallback, &data);
+    SDLTest_AssertCheck(result, "Verify recursive SDL_EnumerateStorageDirectory(NULL) succeeded: %s", result ? "" : SDL_GetError());
+    SDLTest_AssertCheck(!data.failed, "Verify every enumerated path could be queried");
+    SDLTest_AssertCheck(data.files == 3, "Verify file count, expected 3, got %d", data.files);
+    SDLTest_AssertCheck(data.directories == 2, "Verify directory count, expected 2, got %d", data.directories);
+
+    CheckGlob("s*/*.sav", 0, "saves/slot1.sav");
+    CheckGlob("s*/s?b/*.sav", 0, "saves/sub/deep.sav");
+    CheckGlob("SAVES/*.SAV", SDL_GLOB_CASEINSENSITIVE, "saves/slot1.sav");
+    CheckGlob("SAVES/*.SAV", 0, NULL);
+
+    return TEST_COMPLETED;
+}
+
 /* ================= Test References ================== */
 
 static const SDLTest_TestCaseReference storageTest1 = {
@@ -284,8 +377,12 @@ static const SDLTest_TestCaseReference storageTest3 = {
     storage_testEnumerate, "storage_testEnumerate", "Test storage directory enumeration", TEST_ENABLED
 };
 
+static const SDLTest_TestCaseReference storageTest4 = {
+    storage_testRecurse, "storage_testRecurse", "Test recursive storage enumeration and globbing", TEST_ENABLED
+};
+
 static const SDLTest_TestCaseReference *storageTests[] = {
-    &storageTest1, &storageTest2, &storageTest3, NULL
+    &storageTest1, &storageTest2, &storageTest3, &storageTest4, NULL
 };
 
 SDLTest_TestSuiteReference storageTestSuite = {
