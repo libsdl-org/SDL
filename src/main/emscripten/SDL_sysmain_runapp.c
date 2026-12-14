@@ -28,19 +28,24 @@
 
 EM_JS_DEPS(sdlrunapp, "$dynCall,$stringToNewUTF8");
 
-static bool FS_ready = false;
-
-EMSCRIPTEN_KEEPALIVE int OnFSReady(int argc, char *argv[], SDL_main_func mainFunction)
+EMSCRIPTEN_KEEPALIVE int CallSDLEmscriptenMainFunction(int argc, char *argv[], SDL_main_func mainFunction)
 {
-    // set a flag to stop blocking the thread on JSPI
-    FS_ready = true;
-    if (emscripten_has_asyncify() == 2) {
-        return 0;
-    }
-
-    // call into the SDL_main otherwise
     return SDL_CallMainFunction(argc, argv, mainFunction);
 }
+
+#ifdef SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING
+EM_ASYNC_JS(void, EmscriptenMountPersistentStorage, (const char *path), {
+    const persistent_path = UTF8ToString(path);
+    FS.mkdirTree(persistent_path);
+    FS.mount(IDBFS, { autoPersist: true }, persistent_path);
+    await new Promise(resolve => FS.syncfs(true, function(err) {
+        if (err) {
+            console.error(`WARNING: Failed to populate persistent store at '${persistent_path}' (${err.name}: ${err.message}). Save games likely lost?`);
+        }
+        resolve();
+    }));
+});
+#endif // SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING
 
 int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void * reserved)
 {
@@ -67,6 +72,15 @@ int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void * reserv
     }, SDL_setenv_unsafe);
 
     #ifdef SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING
+    // With JSPI, wasm can only suspend while it was called through a promising
+    // export like main(), so wait for the sync here instead of calling SDL_main()
+    // from the FS.syncfs() callback.
+    // emscripten_has_asyncify(): 0 = nothing, 1 = ASYNCIFY, 2 = JSPI
+    if (emscripten_has_asyncify() == 2) {
+        EmscriptenMountPersistentStorage(SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING);
+        return SDL_CallMainFunction(argc, argv, mainFunction);
+    }
+
     MAIN_THREAD_EM_ASM({
         const persistent_path = UTF8ToString($0);
         const argc = $1;
@@ -79,22 +93,9 @@ int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void * reserv
             if (err) {
                 console.error(`WARNING: Failed to populate persistent store at '${persistent_path}' (${err.name}: ${err.message}). Save games likely lost?`);
             }
-            _OnFSReady(argc, argv, mainFunction);
+            _CallSDLEmscriptenMainFunction(argc, argv, mainFunction);
         });
     }, SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING, argc, argv, mainFunction);
-
-    // you can't call blocking code on WASM from JS when compiled with -sJSPI.
-    // so, blocking has to happen here.
-    // 0 = nothing, 1 = ASYNCIFY, 2 = JSPI
-    if (emscripten_has_asyncify() == 2) {
-        // wait until FS is ready
-        while (!FS_ready) {
-            SDL_Delay(1);
-        }
-
-        // call the main function
-        SDL_CallMainFunction(argc, argv, mainFunction);
-    }
 
     // we need to stop running code until FS.syncfs() finishes, but we need the runtime to not clean up.
     // The actual SDL_main/SDL_AppInit() will be called when the sync is done and things will pick back up where they were.
