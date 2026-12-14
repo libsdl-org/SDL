@@ -847,7 +847,7 @@ static void SDLCALL SDL_AudioDeviceDisconnected_OnMainThread(void *userdata)
     ReleaseAudioDevice(device);
 
     if (first_disconnect) {
-        if (pending.next) {  // NULL if event is disabled or disaster struck.
+        if (pending.next) {  // NULL if event is disabled or disaster struck.  !!! FIXME: this isn't checking if the event is disabled atm.
             SDL_LockRWLockForWriting(current_audio.subsystem_rwlock);
             SDL_assert(current_audio.pending_events_tail != NULL);
             SDL_assert(current_audio.pending_events_tail->next == NULL);
