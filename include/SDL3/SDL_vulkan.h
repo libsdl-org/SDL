@@ -276,6 +276,39 @@ extern SDL_DECLSPEC bool SDLCALL SDL_Vulkan_GetPresentationSupport(VkInstance in
                                                                        VkPhysicalDevice physicalDevice,
                                                                        Uint32 queueFamilyIndex);
 
+/**
+ * Get the Vulkan format corresponding to an SDL pixel format.
+ *
+ * Vulkan doesn't have formats with unused color bits, so pixel formats like SDL_PIXELFORMAT_XRGB8888 return the corresponding format with an alpha channel.
+ *
+ * YUV formats map to the multi-planar Vulkan formats with the same layout.
+ *
+ * \param format a pixel format.
+ * \returns the corresponding VkFormat, or VK_FORMAT_UNDEFINED if there is no corresponding Vulkan format. The return value should be cast to VkFormat if needed.
+ *
+ * \threadsafety It is safe to call this function from any thread.
+ *
+ * \since This function is available since SDL 3.6.0.
+ *
+ * \sa SDL_Vulkan_GetPixelFormatFromVkFormat
+ */
+extern SDL_DECLSPEC Uint32 SDLCALL SDL_Vulkan_GetVkFormatFromPixelFormat(SDL_PixelFormat format);
+
+/**
+ * Get the SDL pixel format corresponding to a Vulkan format.
+ *
+ * \param format the VkFormat, cast to Uint32.
+ * \returns the corresponding pixel format, or SDL_PIXELFORMAT_UNKNOWN if
+ *          there is no corresponding pixel format.
+ *
+ * \threadsafety It is safe to call this function from any thread.
+ *
+ * \since This function is available since SDL 3.6.0.
+ *
+ * \sa SDL_Vulkan_GetVkFormatFromPixelFormat
+ */
+extern SDL_DECLSPEC SDL_PixelFormat SDLCALL SDL_Vulkan_GetPixelFormatFromVkFormat(Uint32 format);
+
 /* @} *//* Vulkan support functions */
 
 /* Ends C function definitions when using C++ */

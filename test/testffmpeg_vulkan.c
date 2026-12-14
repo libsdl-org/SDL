@@ -894,28 +894,8 @@ static SDL_Texture *CreateVulkanVideoTexturePixFmtVulkan(VulkanVideoContext *con
     AVHWFramesContext *frames = (AVHWFramesContext *)(frame->hw_frames_ctx->data);
     AVVulkanFramesContext *vk = (AVVulkanFramesContext *)(frames->hwctx);
     AVVkFrame *pVkFrame = (AVVkFrame *)frame->data[0];
-    Uint32 format;
+    SDL_PixelFormat format = SDL_Vulkan_GetPixelFormatFromVkFormat(vk->format[0]);
 
-    switch (vk->format[0]) {
-    case VK_FORMAT_G8B8G8R8_422_UNORM:
-        format = SDL_PIXELFORMAT_YUY2;
-        break;
-    case VK_FORMAT_B8G8R8G8_422_UNORM:
-        format = SDL_PIXELFORMAT_UYVY;
-        break;
-    case VK_FORMAT_G8_B8_R8_3PLANE_420_UNORM:
-        format = SDL_PIXELFORMAT_IYUV;
-        break;
-    case VK_FORMAT_G8_B8R8_2PLANE_420_UNORM:
-        format = SDL_PIXELFORMAT_NV12;
-        break;
-    case VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16:
-        format = SDL_PIXELFORMAT_P010;
-        break;
-    default:
-        format = SDL_PIXELFORMAT_UNKNOWN;
-        break;
-    }
     SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, format);
     SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_NUMBER, (Sint64)pVkFrame->img[0]);
     return SDL_CreateTextureWithProperties(renderer, props);
@@ -978,7 +958,6 @@ static SDL_Texture *CreateVulkanVideoTexturePixFmtDRMPrime(VulkanVideoContext *c
             case DRM_FORMAT_GR88:
             case DRM_FORMAT_RG88:
                 format = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
-                SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_NV12);
                 break;
             default:
                 break;
@@ -991,7 +970,6 @@ static SDL_Texture *CreateVulkanVideoTexturePixFmtDRMPrime(VulkanVideoContext *c
             case DRM_FORMAT_GR1616:
             case DRM_FORMAT_RG1616:
                 format = VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16;
-                SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_P010);
                 break;
             default:
                 break;
@@ -1000,23 +978,18 @@ static SDL_Texture *CreateVulkanVideoTexturePixFmtDRMPrime(VulkanVideoContext *c
         break;
     case DRM_FORMAT_NV12:
         format = VK_FORMAT_G8_B8R8_2PLANE_420_UNORM;
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_NV12);
         break;
     case DRM_FORMAT_P010:
         format = VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16;
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_P010);
         break;
     case DRM_FORMAT_YUYV:
         format = VK_FORMAT_G8B8G8R8_422_UNORM;
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_YUY2);
         break;
     case DRM_FORMAT_UYVY:
         format = VK_FORMAT_B8G8R8G8_422_UNORM;
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_UYVY);
         break;
     case DRM_FORMAT_ARGB8888:
         format = VK_FORMAT_B8G8R8A8_UNORM;
-        SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_PIXELFORMAT_BGRA32);
         break;
     default:
         break;
@@ -1025,6 +998,7 @@ static SDL_Texture *CreateVulkanVideoTexturePixFmtDRMPrime(VulkanVideoContext *c
         SDL_SetError("Unsupported DRM format %d", drm_desc->layers[0].format);
         return NULL;
     }
+    SDL_SetNumberProperty(props, SDL_PROP_TEXTURE_CREATE_FORMAT_NUMBER, SDL_Vulkan_GetPixelFormatFromVkFormat(format));
 
     int dma_buf_fds[AV_DRM_MAX_PLANES];
     for (int i = 0; i < drm_desc->nb_objects; i++) {

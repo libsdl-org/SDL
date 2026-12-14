@@ -1361,3 +1361,5 @@
 #define SDL_GetTrayVisible SDL_GetTrayVisible_REAL
 #define SDL_ShowTrayMenu SDL_ShowTrayMenu_REAL
 #define SDL_GetTrayIconRect SDL_GetTrayIconRect_REAL
+#define SDL_Vulkan_GetVkFormatFromPixelFormat SDL_Vulkan_GetVkFormatFromPixelFormat_REAL
+#define SDL_Vulkan_GetPixelFormatFromVkFormat SDL_Vulkan_GetPixelFormatFromVkFormat_REAL
