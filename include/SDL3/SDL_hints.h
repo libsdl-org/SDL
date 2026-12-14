@@ -2783,9 +2783,14 @@ extern "C" {
  *
  * The variable can be set to the following values:
  *
- * - "0": The application is brought to the foreground when launched.
+ * - "0": The application asks to be brought to the foreground when launched.
  *   (default)
  * - "1": The application may remain in the background when launched.
+ *
+ * On macOS 14 and later, activation is cooperative: if the user has switched
+ * to another application since launching this one, macOS may leave this
+ * application in the background. Applications launched from Finder, the Dock
+ * or `open` are brought to the foreground by the system.
  *
  * This hint needs to be set before SDL_Init().
  *
