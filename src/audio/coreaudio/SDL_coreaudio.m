@@ -408,6 +408,7 @@ static void InterruptionEnd(SDL_AudioDevice *device)
 static SDL_Mutex *session_lock = NULL;
 static bool session_active = false;
 static SDL_AudioDevice *session_devices = NULL;
+static dispatch_queue_t session_queue = nil;
 
 static void AddSessionDevice(SDL_AudioDevice *device)
 {
@@ -634,6 +635,53 @@ static void RecordingBufferReadyCallback(void *inUserData, AudioQueueRef inAQ, A
     }
 }
 
+#ifndef MACOSX_COREAUDIO
+// This runs on the device's audio thread, since activating the session can block
+// for a long time and Apple warns about doing that on the main thread.
+static bool SetupAudioSession(SDL_AudioDevice *device)
+{
+    @autoreleasepool {
+        AVAudioSession *session = [AVAudioSession sharedInstance];
+        NSError *err = nil;
+
+        SDL_LockMutex(session_lock);
+        AddSessionDevice(device);
+
+        if (!UpdateAudioSession(false)) {
+            SDL_UnlockMutex(session_lock);
+            return false;
+        }
+
+        if (!session_active) {
+            if (![session setActive:YES error:&err]) {
+                SDL_UnlockMutex(session_lock);
+                return SDL_SetError("Could not activate Audio Session: %s", err.description.UTF8String);
+            }
+            session_active = true;
+        }
+
+        // Stop CoreAudio from doing expensive audio rate conversion
+        [session setPreferredSampleRate:device->spec.freq error:nil];
+        device->spec.freq = (int)session.sampleRate;
+        #ifdef SDL_PLATFORM_TVOS
+        if (device->recording) {
+            [session setPreferredInputNumberOfChannels:device->spec.channels error:nil];
+            device->spec.channels = (int)session.preferredInputNumberOfChannels;
+        } else {
+            [session setPreferredOutputNumberOfChannels:device->spec.channels error:nil];
+            device->spec.channels = (int)session.preferredOutputNumberOfChannels;
+        }
+        #else
+        // Calling setPreferredOutputNumberOfChannels seems to break audio output on iOS
+        #endif // SDL_PLATFORM_TVOS
+
+        SDL_UnlockMutex(session_lock);
+    }
+
+    return true;
+}
+#endif
+
 static void COREAUDIO_CloseDevice(SDL_AudioDevice *device)
 {
     if (!device->hidden) {
@@ -669,18 +717,21 @@ static void COREAUDIO_CloseDevice(SDL_AudioDevice *device)
     }
 
     #ifndef MACOSX_COREAUDIO
-    @autoreleasepool {
-        SDL_LockMutex(session_lock);
-        if (!session_devices) {
-            if (session_active) {
-                [[AVAudioSession sharedInstance] setActive:NO error:nil];
-                session_active = false;
+    // Update the session asynchronously when closing the device
+    dispatch_async(session_queue, ^{
+        @autoreleasepool {
+            SDL_LockMutex(session_lock);
+            if (!session_devices) {
+                if (session_active) {
+                    [[AVAudioSession sharedInstance] setActive:NO error:nil];
+                    session_active = false;
+                }
+            } else if (!UpdateAudioSession(true)) {
+                SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "COREAUDIO: %s", SDL_GetError());
             }
-        } else if (!UpdateAudioSession(true)) {
-            SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "COREAUDIO: %s", SDL_GetError());
+            SDL_UnlockMutex(session_lock);
         }
-        SDL_UnlockMutex(session_lock);
-    }
+    });
     #endif
 
     if (device->hidden->ready_semaphore) {
@@ -755,9 +806,55 @@ static bool AssignDeviceToAudioQueue(SDL_AudioDevice *device)
 
 static bool PrepareAudioQueue(SDL_AudioDevice *device)
 {
-    const AudioStreamBasicDescription *strdesc = &device->hidden->strdesc;
     const bool recording = device->recording;
     OSStatus result;
+
+    // Setup a AudioStreamBasicDescription with the requested format
+    AudioStreamBasicDescription *strdesc = &device->hidden->strdesc;
+    strdesc->mFormatID = kAudioFormatLinearPCM;
+    strdesc->mFormatFlags = kLinearPCMFormatFlagIsPacked;
+    strdesc->mChannelsPerFrame = device->spec.channels;
+    strdesc->mSampleRate = device->spec.freq;
+    strdesc->mFramesPerPacket = 1;
+
+    const SDL_AudioFormat *closefmts = SDL_ClosestAudioFormats(device->spec.format);
+    SDL_AudioFormat test_format;
+    while ((test_format = *(closefmts++)) != 0) {
+        // CoreAudio handles most of SDL's formats natively.
+        switch (test_format) {
+        case SDL_AUDIO_U8:
+        case SDL_AUDIO_S8:
+        case SDL_AUDIO_S16LE:
+        case SDL_AUDIO_S16BE:
+        case SDL_AUDIO_S32LE:
+        case SDL_AUDIO_S32BE:
+        case SDL_AUDIO_F32LE:
+        case SDL_AUDIO_F32BE:
+            break;
+
+        default:
+            continue;
+        }
+        break;
+    }
+
+    if (!test_format) { // shouldn't happen, but just in case...
+        return SDL_SetError("%s: Unsupported audio format", "coreaudio");
+    }
+    device->spec.format = test_format;
+    strdesc->mBitsPerChannel = SDL_AUDIO_BITSIZE(test_format);
+    if (SDL_AUDIO_ISBIGENDIAN(test_format)) {
+        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsBigEndian;
+    }
+
+    if (SDL_AUDIO_ISFLOAT(test_format)) {
+        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsFloat;
+    } else if (SDL_AUDIO_ISSIGNED(test_format)) {
+        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsSignedInteger;
+    }
+
+    strdesc->mBytesPerFrame = strdesc->mChannelsPerFrame * strdesc->mBitsPerChannel / 8;
+    strdesc->mBytesPerPacket = strdesc->mBytesPerFrame * strdesc->mFramesPerPacket;
 
     SDL_assert(CFRunLoopGetCurrent() != NULL);
 
@@ -904,6 +1001,14 @@ static int AudioQueueThreadEntry(void *arg)
         SDL_PlaybackAudioThreadSetup(device);
     }
 
+    #ifndef MACOSX_COREAUDIO
+    if (!SetupAudioSession(device)) {
+        device->hidden->thread_error = SDL_strdup(SDL_GetError());
+        SDL_SignalSemaphore(device->hidden->ready_semaphore);
+        return 0;
+    }
+    #endif
+
     if (!PrepareAudioQueue(device)) {
         device->hidden->thread_error = SDL_strdup(SDL_GetError());
         SDL_SignalSemaphore(device->hidden->ready_semaphore);
@@ -941,40 +1046,6 @@ static bool COREAUDIO_OpenDevice(SDL_AudioDevice *device)
     #ifndef MACOSX_COREAUDIO
     @autoreleasepool {
         AVAudioSession *session = [AVAudioSession sharedInstance];
-        NSError *err = nil;
-
-        SDL_LockMutex(session_lock);
-        AddSessionDevice(device);
-
-        if (!UpdateAudioSession(false)) {
-            SDL_UnlockMutex(session_lock);
-            return false;
-        }
-
-        if (!session_active) {
-            if (![session setActive:YES error:&err]) {
-                SDL_UnlockMutex(session_lock);
-                return SDL_SetError("Could not activate Audio Session: %s", err.description.UTF8String);
-            }
-            session_active = true;
-        }
-
-        // Stop CoreAudio from doing expensive audio rate conversion
-        [session setPreferredSampleRate:device->spec.freq error:nil];
-        device->spec.freq = (int)session.sampleRate;
-        #ifdef SDL_PLATFORM_TVOS
-        if (device->recording) {
-            [session setPreferredInputNumberOfChannels:device->spec.channels error:nil];
-            device->spec.channels = (int)session.preferredInputNumberOfChannels;
-        } else {
-            [session setPreferredOutputNumberOfChannels:device->spec.channels error:nil];
-            device->spec.channels = (int)session.preferredOutputNumberOfChannels;
-        }
-        #else
-        // Calling setPreferredOutputNumberOfChannels seems to break audio output on iOS
-        #endif // SDL_PLATFORM_TVOS
-
-        SDL_UnlockMutex(session_lock);
 
         // Register before the queue starts, so we don't miss an interruption.
         NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
@@ -1003,53 +1074,6 @@ static bool COREAUDIO_OpenDevice(SDL_AudioDevice *device)
         device->hidden->interruption_listener = CFBridgingRetain(listener);
     }
     #endif
-
-    // Setup a AudioStreamBasicDescription with the requested format
-    AudioStreamBasicDescription *strdesc = &device->hidden->strdesc;
-    strdesc->mFormatID = kAudioFormatLinearPCM;
-    strdesc->mFormatFlags = kLinearPCMFormatFlagIsPacked;
-    strdesc->mChannelsPerFrame = device->spec.channels;
-    strdesc->mSampleRate = device->spec.freq;
-    strdesc->mFramesPerPacket = 1;
-
-    const SDL_AudioFormat *closefmts = SDL_ClosestAudioFormats(device->spec.format);
-    SDL_AudioFormat test_format;
-    while ((test_format = *(closefmts++)) != 0) {
-        // CoreAudio handles most of SDL's formats natively.
-        switch (test_format) {
-        case SDL_AUDIO_U8:
-        case SDL_AUDIO_S8:
-        case SDL_AUDIO_S16LE:
-        case SDL_AUDIO_S16BE:
-        case SDL_AUDIO_S32LE:
-        case SDL_AUDIO_S32BE:
-        case SDL_AUDIO_F32LE:
-        case SDL_AUDIO_F32BE:
-            break;
-
-        default:
-            continue;
-        }
-        break;
-    }
-
-    if (!test_format) { // shouldn't happen, but just in case...
-        return SDL_SetError("%s: Unsupported audio format", "coreaudio");
-    }
-    device->spec.format = test_format;
-    strdesc->mBitsPerChannel = SDL_AUDIO_BITSIZE(test_format);
-    if (SDL_AUDIO_ISBIGENDIAN(test_format)) {
-        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsBigEndian;
-    }
-
-    if (SDL_AUDIO_ISFLOAT(test_format)) {
-        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsFloat;
-    } else if (SDL_AUDIO_ISSIGNED(test_format)) {
-        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsSignedInteger;
-    }
-
-    strdesc->mBytesPerFrame = strdesc->mChannelsPerFrame * strdesc->mBitsPerChannel / 8;
-    strdesc->mBytesPerPacket = strdesc->mBytesPerFrame * strdesc->mFramesPerPacket;
 
 #ifdef MACOSX_COREAUDIO
     if (!PrepareDevice(device)) {
@@ -1095,6 +1119,10 @@ static void COREAUDIO_DeinitializeStart(void)
 static void COREAUDIO_Deinitialize(void)
 {
 #ifndef MACOSX_COREAUDIO
+    if (session_queue) {
+        dispatch_sync(session_queue, ^{});  // wait for any pending session changes.
+        session_queue = nil;
+    }
     if (session_lock) {
         SDL_DestroyMutex(session_lock);
         session_lock = NULL;
@@ -1108,6 +1136,12 @@ static bool COREAUDIO_Init(SDL_AudioDriverImpl *impl)
     session_lock = SDL_CreateMutex();
     if (!session_lock) {
         return false;
+    }
+    session_queue = dispatch_queue_create("SDL audio session", DISPATCH_QUEUE_SERIAL);
+    if (!session_queue) {
+        SDL_DestroyMutex(session_lock);
+        session_lock = NULL;
+        return SDL_SetError("Couldn't create audio session queue");
     }
 #endif
 
