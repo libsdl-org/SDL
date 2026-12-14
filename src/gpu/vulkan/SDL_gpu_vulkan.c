@@ -11791,6 +11791,15 @@ static bool VULKAN_INTERNAL_TryAddDeviceFeatures_Vulkan_11(VkPhysicalDeviceFeatu
         hasAdded = true;
     } break;
 
+    case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES:
+    {
+        VkPhysicalDeviceVulkan11Features *newFeatures = (VkPhysicalDeviceVulkan11Features *)src;
+        VULKAN_INTERNAL_AddDeviceFeatures(&dst11->storageBuffer16BitAccess,
+                                          &dst11->shaderDrawParameters,
+                                          &newFeatures->storageBuffer16BitAccess);
+        hasAdded = true;
+    } break;
+
     default:
         break;
     }
@@ -11806,19 +11815,10 @@ static bool VULKAN_INTERNAL_TryAddDeviceFeatures_Vulkan_12_Or_Later(VkPhysicalDe
                                                                     VkBaseOutStructure *src)
 {
     int minorVersion = VK_API_VERSION_MINOR(apiVersion);
-    SDL_assert(apiVersion >= 2);
+    SDL_assert(minorVersion >= 2);
     bool hasAdded = VULKAN_INTERNAL_TryAddDeviceFeatures_Vulkan_11(dst10, dst11, src);
     if (!hasAdded) {
         switch (src->sType) {
-        case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES:
-        {
-            VkPhysicalDeviceVulkan11Features *newFeatures = (VkPhysicalDeviceVulkan11Features *)src;
-            VULKAN_INTERNAL_AddDeviceFeatures(&dst11->storageBuffer16BitAccess,
-                                              &dst11->shaderDrawParameters,
-                                              &newFeatures->storageBuffer16BitAccess);
-            hasAdded = true;
-        } break;
-
         case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES:
         {
             VkPhysicalDeviceVulkan12Features *newFeatures = (VkPhysicalDeviceVulkan12Features *)src;
