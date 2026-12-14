@@ -1187,10 +1187,9 @@ static bool PIPEWIRE_OpenDevice(SDL_AudioDevice *device)
     const struct spa_pod *params = NULL;
     struct SDL_PrivateAudioData *priv;
     struct pw_properties *props;
-    const char *app_name, *icon_name, *app_id, *stream_name, *stream_role, *error;
+    const char *app_name, *icon_name, *app_id, *stream_name, *stream_role;
     Uint32 node_id = !device->handle ? PW_ID_ANY : PW_HANDLE_TO_ID(device->handle);
     const bool recording = device->recording;
-    bool wait_for_ready_timeouted = false;
     int res;
 
     // Clamp the period size to sane values
@@ -1328,26 +1327,36 @@ static bool PIPEWIRE_OpenDevice(SDL_AudioDevice *device)
         return SDL_SetError("Pipewire: Failed to connect stream");
     }
 
-    res = PIPEWIRE_pw_thread_loop_start(priv->loop);
-    if (res != 0) {
+    // the rest happens in PIPEWIRE_PostOpenDevice(), so priv->loop can operate without us holding the device lock.
+
+    return true;
+}
+
+// runs after OpenDevice _without the device lock held_.
+static bool PIPEWIRE_PostOpenDevice(SDL_AudioDevice *device)
+{
+    struct SDL_PrivateAudioData *priv = device->hidden;
+
+    if (PIPEWIRE_pw_thread_loop_start(priv->loop) != 0) {
         return SDL_SetError("Pipewire: Failed to start stream loop");
     }
 
     // Wait until timeout (no device), or all pre-open init flags are set, or the stream has failed
+    bool wait_for_ready_timedout = false;
     PIPEWIRE_pw_thread_loop_lock(priv->loop);
-    while (!wait_for_ready_timeouted &&
-           priv->stream_init_status != PW_READY_FLAG_ALL_PREOPEN_BITS &&
-           PIPEWIRE_pw_stream_get_state(priv->stream, NULL) != PW_STREAM_STATE_ERROR) {
-        wait_for_ready_timeouted = PIPEWIRE_pw_thread_loop_timed_wait(priv->loop, 2) == ETIMEDOUT;
+    while ( (priv->stream_init_status != PW_READY_FLAG_ALL_PREOPEN_BITS) && (PIPEWIRE_pw_stream_get_state(priv->stream, NULL) != PW_STREAM_STATE_ERROR) ) {
+        if (PIPEWIRE_pw_thread_loop_timed_wait(priv->loop, 2) == ETIMEDOUT) {
+            wait_for_ready_timedout = true;
+            break;
+        }
     }
     priv->stream_init_status |= PW_READY_FLAG_OPEN_COMPLETE;
     PIPEWIRE_pw_thread_loop_unlock(priv->loop);
 
-    if(wait_for_ready_timeouted) {
+    const char *error = NULL;
+    if (wait_for_ready_timedout) {
         return SDL_SetError("Pipewire: timeout waiting for audio device to be ready");
-    }
-
-    if (PIPEWIRE_pw_stream_get_state(priv->stream, &error) == PW_STREAM_STATE_ERROR) {
+    } else if (PIPEWIRE_pw_stream_get_state(priv->stream, &error) == PW_STREAM_STATE_ERROR) {
         return SDL_SetError("Pipewire: Stream error: %s", error);
     }
 
@@ -1420,6 +1429,7 @@ static bool PipewireInitialize(SDL_AudioDriverImpl *impl)
 
     impl->DetectDevices = PIPEWIRE_DetectDevices;
     impl->OpenDevice = PIPEWIRE_OpenDevice;
+    impl->PostOpenDevice = PIPEWIRE_PostOpenDevice;
     impl->DeinitializeStart = PIPEWIRE_DeinitializeStart;
     impl->Deinitialize = PIPEWIRE_Deinitialize;
     impl->PlayDevice = PIPEWIRE_PlayDevice;
