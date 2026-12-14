@@ -2201,6 +2201,9 @@ static void METAL_INTERNAL_AllocateCommandBuffers(
                 descriptor.storageMode = MTLStorageModePrivate;
                 descriptor.sampleCount = 2;
 
+                // FIXME: The counter heap is global and seems to have a limit of 32 counter buffers.
+                // In the future we should pool these and only assign them when timestamps are actually used by a command buffer
+                // so that we can minimize the number of counter buffers we create.
                 id<MTLCounterSampleBuffer> timestampCounterSampleBuffer;
                 NSError *error = nil;
                 timestampCounterSampleBuffer = [renderer->device newCounterSampleBufferWithDescriptor:descriptor
