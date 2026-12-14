@@ -62,6 +62,7 @@ struct SDL_PrivateAudioData
 #else
     bool interrupted;
     CFTypeRef interruption_listener;
+    SDL_AudioDevice *next;
 #endif
 };
 

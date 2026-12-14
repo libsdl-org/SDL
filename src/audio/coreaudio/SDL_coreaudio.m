@@ -407,11 +407,53 @@ static void InterruptionEnd(SDL_AudioDevice *device)
 
 static SDL_Mutex *session_lock = NULL;
 static bool session_active = false;
-static int open_playback_device_count = 0;
-static int open_recording_device_count = 0;
+static SDL_AudioDevice *session_devices = NULL;
+
+static void AddSessionDevice(SDL_AudioDevice *device)
+{
+    device->hidden->next = session_devices;
+    session_devices = device;
+}
+
+static void RemoveSessionDevice(SDL_AudioDevice *device)
+{
+    SDL_AudioDevice *prev = NULL;
+    for (SDL_AudioDevice *session = session_devices; session; session = session->hidden->next) {
+        if (session == device) {
+            if (prev) {
+                prev->hidden->next = device->hidden->next;
+            } else {
+                session_devices = device->hidden->next;
+            }
+            device->hidden->next = NULL;
+            break;
+        }
+        prev = session;
+    }
+}
+
+static void PauseAudioDevices(void)
+{
+    for (SDL_AudioDevice *device = session_devices; device; device = device->hidden->next) {
+        if (device->hidden->audioQueue && !device->hidden->interrupted) {
+            AudioQueuePause(device->hidden->audioQueue);
+        }
+    }
+}
+
+static void ResumeAudioDevices(void)
+{
+    for (SDL_AudioDevice *device = session_devices; device; device = device->hidden->next) {
+        if (device->hidden->audioQueue && !device->hidden->interrupted) {
+            AudioQueueStart(device->hidden->audioQueue, NULL);
+        }
+    }
+}
 
 // Sets the category/options for the currently open devices, while session_lock is held.
-static bool UpdateAudioSession(void)
+// If restart_session is true and the session is active, the running devices are paused and
+// the session is deactivated around the change.
+static bool UpdateAudioSession(bool restart_session)
 {
     AVAudioSession *session = [AVAudioSession sharedInstance];
 
@@ -419,6 +461,16 @@ static bool UpdateAudioSession(void)
     NSString *mode = AVAudioSessionModeDefault;
     NSUInteger options = AVAudioSessionCategoryOptionMixWithOthers;
     const char *hint;
+
+    int playback = 0;
+    int recording = 0;
+    for (SDL_AudioDevice *device = session_devices; device; device = device->hidden->next) {
+        if (device->recording) {
+            ++recording;
+        } else {
+            ++playback;
+        }
+    }
 
     hint = SDL_GetHint(SDL_HINT_AUDIO_CATEGORY);
     if (hint) {
@@ -436,9 +488,9 @@ static bool UpdateAudioSession(void)
                    SDL_strcasecmp(hint, "playandrecord") == 0) {
             category = AVAudioSessionCategoryPlayAndRecord;
         }
-    } else if (open_playback_device_count && open_recording_device_count) {
+    } else if (playback && recording) {
         category = AVAudioSessionCategoryPlayAndRecord;
-    } else if (open_recording_device_count) {
+    } else if (recording) {
         category = AVAudioSessionCategoryRecord;
     }
 
@@ -466,10 +518,35 @@ static bool UpdateAudioSession(void)
     }
 
     if (![session.category isEqualToString:category] || session.categoryOptions != options) {
+        // Moving out of PlayAndRecord while the session is active fails with
+        // AVAudioSessionErrorCodeInsufficientPriority, which would leave Bluetooth
+        // headsets on the hands-free profile, so restart the session around the change.
+        const bool restart = (restart_session && session_active);
+        if (restart) {
+            PauseAudioDevices();
+            [session setActive:NO error:nil];
+            session_active = false;
+        }
+
+        bool result = true;
         NSError *err = nil;
         if (![session setCategory:category mode:mode options:options error:&err]) {
             NSString *desc = err.description;
-            return SDL_SetError("Could not set Audio Session category: %s", desc.UTF8String);
+            result = SDL_SetError("Could not set Audio Session category: %s", desc.UTF8String);
+        }
+
+        if (restart) {
+            if ([session setActive:YES error:&err]) {
+                session_active = true;
+            } else if (result) {
+                NSString *desc = err.description;
+                result = SDL_SetError("Could not activate Audio Session: %s", desc.UTF8String);
+            }
+            ResumeAudioDevices();
+        }
+
+        if (!result) {
+            return false;
         }
     }
 
@@ -572,6 +649,10 @@ static void COREAUDIO_CloseDevice(SDL_AudioDevice *device)
             listener.device = NULL;
         }
     }
+
+    SDL_LockMutex(session_lock);
+    RemoveSessionDevice(device);
+    SDL_UnlockMutex(session_lock);
     #endif
 
     // dispose of the audio queue before waiting on the thread, or it might stall for a long time!
@@ -579,6 +660,7 @@ static void COREAUDIO_CloseDevice(SDL_AudioDevice *device)
         AudioQueueFlush(device->hidden->audioQueue);
         AudioQueueStop(device->hidden->audioQueue, 0);
         AudioQueueDispose(device->hidden->audioQueue, 0);
+        device->hidden->audioQueue = NULL;
     }
 
     if (device->hidden->thread) {
@@ -589,17 +671,13 @@ static void COREAUDIO_CloseDevice(SDL_AudioDevice *device)
     #ifndef MACOSX_COREAUDIO
     @autoreleasepool {
         SDL_LockMutex(session_lock);
-        if (device->recording) {
-            --open_recording_device_count;
-        } else {
-            --open_playback_device_count;
-        }
-        SDL_assert(open_playback_device_count >= 0);
-        SDL_assert(open_recording_device_count >= 0);
-
-        if (!open_playback_device_count && !open_recording_device_count && session_active) {
-            [[AVAudioSession sharedInstance] setActive:NO error:nil];
-            session_active = false;
+        if (!session_devices) {
+            if (session_active) {
+                [[AVAudioSession sharedInstance] setActive:NO error:nil];
+                session_active = false;
+            }
+        } else if (!UpdateAudioSession(true)) {
+            SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "COREAUDIO: %s", SDL_GetError());
         }
         SDL_UnlockMutex(session_lock);
     }
@@ -866,13 +944,9 @@ static bool COREAUDIO_OpenDevice(SDL_AudioDevice *device)
         NSError *err = nil;
 
         SDL_LockMutex(session_lock);
-        if (device->recording) {
-            ++open_recording_device_count;
-        } else {
-            ++open_playback_device_count;
-        }
+        AddSessionDevice(device);
 
-        if (!UpdateAudioSession()) {
+        if (!UpdateAudioSession(false)) {
             SDL_UnlockMutex(session_lock);
             return false;
         }
