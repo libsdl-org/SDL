@@ -8247,6 +8247,9 @@ static void VULKAN_BeginRenderPass(
         VULKAN_INTERNAL_TrackTexture(
             vulkanCommandBuffer,
             subresource->parent);
+        VULKAN_INTERNAL_TrackTextureMemory(
+            vulkanCommandBuffer,
+            subresource->parent);
     }
     vulkanCommandBuffer->readWriteVertexStorageTextureSubresourceCount = numReadWriteVertexStorageTextureBindings;
 
@@ -8263,6 +8266,9 @@ static void VULKAN_BeginRenderPass(
         vulkanCommandBuffer->readWriteVertexStorageBufferBindings[i] = buffer->buffer;
 
         VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            buffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
             vulkanCommandBuffer,
             buffer);
     }
@@ -8285,6 +8291,9 @@ static void VULKAN_BeginRenderPass(
         VULKAN_INTERNAL_TrackTexture(
             vulkanCommandBuffer,
             subresource->parent);
+        VULKAN_INTERNAL_TrackTextureMemory(
+            vulkanCommandBuffer,
+            subresource->parent);
     }
     vulkanCommandBuffer->readWriteFragmentStorageTextureSubresourceCount = numReadWriteFragmentStorageTextureBindings;
 
@@ -8301,6 +8310,9 @@ static void VULKAN_BeginRenderPass(
         vulkanCommandBuffer->readWriteFragmentStorageBufferBindings[i] = buffer->buffer;
 
         VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            buffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
             vulkanCommandBuffer,
             buffer);
     }
@@ -8589,6 +8601,9 @@ static void VULKAN_EndRenderPass(
         VULKAN_INTERNAL_TrackBuffer(
             vulkanCommandBuffer,
             occlusionBuffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
+            vulkanCommandBuffer,
+            occlusionBuffer);
 
         vulkanCommandBuffer->occlusionBuffer = NULL;
         vulkanCommandBuffer->occlusionQueryCount = 0;
@@ -8631,6 +8646,9 @@ static void VULKAN_EndRenderPass(
             timestampBuffer);
 
         VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            timestampBuffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
             vulkanCommandBuffer,
             timestampBuffer);
 
@@ -9294,6 +9312,9 @@ static void VULKAN_EndComputePass(
         VULKAN_INTERNAL_TrackBuffer(
             vulkanCommandBuffer,
             timestampBuffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
+            vulkanCommandBuffer,
+            timestampBuffer);
 
         renderer->vkCmdResetQueryPool(
             vulkanCommandBuffer->commandBuffer,
@@ -9898,6 +9919,9 @@ static void VULKAN_EndCopyPass(
             timestampBuffer);
 
         VULKAN_INTERNAL_TrackBuffer(
+            vulkanCommandBuffer,
+            timestampBuffer);
+        VULKAN_INTERNAL_TrackBufferMemory(
             vulkanCommandBuffer,
             timestampBuffer);
 
