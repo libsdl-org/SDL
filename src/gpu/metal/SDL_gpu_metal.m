@@ -717,7 +717,7 @@ struct MetalRenderer
     double gpuStartTimestamp;
 
     float timestampPeriod;
-    id<MTLSharedEvent> resolveTimestampHackSharedEvent; // hack because Apple broke timestamp resolve synchronization.
+    id<MTLSharedEvent> resolveTimestampHackSharedEvent API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)); // hack because Apple broke timestamp resolve synchronization.
 };
 
 // Helper Functions
@@ -1829,7 +1829,7 @@ static void METAL_UnmapTransferBuffer(
 // The signal value does not matter, the event alone prevents reordering.
 // Documented here: https://dawn.googlesource.com/dawn/+/f5fcc294c56511b3052afe928f0d37d1bdc9caeb
 // We can remove this if Apple ever gets their shit together. -cosmonaut
-static void METAL_INTERNAL_ResolveTimestampSynchronizationHack(MetalCommandBuffer *commandBuffer)
+static void METAL_INTERNAL_ResolveTimestampSynchronizationHack(MetalCommandBuffer *commandBuffer) API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0))
 {
     [commandBuffer->handle encodeSignalEvent:commandBuffer->renderer->resolveTimestampHackSharedEvent value:1];
     [commandBuffer->handle encodeWaitForEvent:commandBuffer->renderer->resolveTimestampHackSharedEvent value:1];
