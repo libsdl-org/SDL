@@ -762,6 +762,11 @@ static void METAL_DestroyDevice(SDL_GPUDevice *device)
     // Release command buffer infrastructure
     for (Uint32 i = 0; i < renderer->availableCommandBufferCount; i += 1) {
         MetalCommandBuffer *commandBuffer = renderer->availableCommandBuffers[i];
+
+        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+            commandBuffer->timestampCounterSampleBuffer = nil;
+        }
+
         SDL_free(commandBuffer->usedBuffers);
         SDL_free(commandBuffer->usedTextures);
         SDL_free(commandBuffer->usedUniformBuffers);
