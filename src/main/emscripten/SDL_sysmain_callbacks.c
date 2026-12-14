@@ -96,7 +96,8 @@ static void EmscriptenInternalMainloop(void)
     }
 }
 
-static SDL_AppResult EmscriptenAppMainCallbacks(SDL_AppResult rc) {
+static SDL_AppResult EmscriptenAppMainCallbacks(SDL_AppResult rc)
+{
     if (!SDL_AddEventWatch(EmscriptenMainCallbackEventWatcher, NULL)) {
         rc = SDL_APP_FAILURE;
     } else {
@@ -140,7 +141,8 @@ EM_ASYNC_JS(void, EmscriptenAwaitTimeout, (int ms), {
     await new Promise(resolve => setTimeout(resolve, ms));
 });
 
-static SDL_AppResult EmscriptenGenericAppMainCallbacks(SDL_AppResult rc) {
+static SDL_AppResult EmscriptenJSPIAppMainCallbacks(SDL_AppResult rc)
+{
     SDL_AddHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, MainCallbackRateHintChanged, NULL);
     Uint64 next_iteration = callback_rate_increment ? (SDL_GetTicksNS() + callback_rate_increment * 1000) : 0;
     while ((rc = EmscriptenGenericIterateMainCallbacks()) == SDL_APP_CONTINUE) {
@@ -170,7 +172,7 @@ int SDL_EnterAppMainCallbacks(int argc, char *argv[], SDL_AppInit_func appinit, 
         // you have to run a generic blocking loop on JSPI
         // 0 = nothing, 1 = ASYNCIFY, 2 = JSPI
         if (emscripten_has_asyncify() == 2) {
-            rc = EmscriptenGenericAppMainCallbacks(rc);
+            rc = EmscriptenJSPIAppMainCallbacks(rc);
         } else {
             rc = EmscriptenAppMainCallbacks(rc);
         }
