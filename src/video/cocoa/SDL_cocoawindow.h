@@ -200,6 +200,7 @@ extern bool Cocoa_SetWindowModal(SDL_VideoDevice *_this, SDL_Window *window, boo
 extern bool Cocoa_SetWindowParent(SDL_VideoDevice *_this, SDL_Window *window, SDL_Window *parent);
 extern bool Cocoa_SyncWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data);
+extern SDL_Window *Cocoa_GetWindowAtPoint(NSPoint point);
 
 extern void Cocoa_MenuVisibilityCallback(void *userdata, const char *name, const char *oldValue, const char *newValue);
 
