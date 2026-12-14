@@ -859,6 +859,18 @@ void Cocoa_HandleMouseEvent(SDL_VideoDevice *_this, NSEvent *event)
         return; // can happen when returning from fullscreen Space on shutdown
     }
 
+    if (data->seenWarp && mouse->relative_mode) {
+        CGEventRef cgevent = [event CGEvent];
+        if (cgevent) {
+            const CGPoint where = CGEventGetLocation(cgevent);
+            if ([event timestamp] < data->lastWarpTime + 0.25 &&
+                (SDL_fabs(where.x - data->lastWarpX) > 1.0 || SDL_fabs(where.y - data->lastWarpY) > 1.0)) {
+                // This is mouse motion that was queued before our warp, ignore it
+                return;
+            }
+        }
+    }
+
     seenWarp = data->seenWarp;
     data->seenWarp = NO;
 
@@ -962,6 +974,7 @@ void Cocoa_HandleMouseWarp(CGFloat x, CGFloat y)
     SDL_MouseData *data = (SDL_MouseData *)SDL_GetMouse()->internal;
     data->lastWarpX = x;
     data->lastWarpY = y;
+    data->lastWarpTime = [[NSProcessInfo processInfo] systemUptime];
     data->seenWarp = true;
 
     DLog("(%g, %g)", x, y);

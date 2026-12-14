@@ -55,6 +55,8 @@ typedef struct
     // What location our last cursor warp was to.
     CGFloat lastWarpX;
     CGFloat lastWarpY;
+    // When our last cursor warp happened, in event timestamp seconds.
+    double lastWarpTime;
     // What location we last saw the cursor move to.
     CGFloat lastMoveX;
     CGFloat lastMoveY;
