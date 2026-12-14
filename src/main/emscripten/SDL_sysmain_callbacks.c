@@ -144,7 +144,7 @@ EM_ASYNC_JS(void, EmscriptenAwaitTimeout, (int ms), {
 static SDL_AppResult EmscriptenJSPIAppMainCallbacks(SDL_AppResult rc)
 {
     SDL_AddHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, MainCallbackRateHintChanged, NULL);
-    Uint64 next_iteration = callback_rate_increment ? (SDL_GetTicksNS() + callback_rate_increment * 1000) : 0;
+    Uint64 next_iteration = callback_rate_increment ? (SDL_GetTicksNS() + SDL_MS_TO_NS(callback_rate_increment)) : 0;
     while ((rc = EmscriptenGenericIterateMainCallbacks()) == SDL_APP_CONTINUE) {
         if (callback_rate_increment == 0) {
             next_iteration = 0;
