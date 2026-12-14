@@ -10078,6 +10078,7 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
 
     if (result != VK_SUCCESS) {
         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create occlusion query pool when allocating command buffer!");
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s %s", "vkCreateQueryPool", VkErrorMessages(result));
         return false;
     }
 
@@ -10092,6 +10093,7 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
 
     if (result != VK_SUCCESS) {
         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp query pool when allocating command buffer!");
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s %s", "vkCreateQueryPool", VkErrorMessages(result));
         return false;
     }
 
