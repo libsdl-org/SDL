@@ -431,15 +431,11 @@ static JNINativeMethod SDLAudioManager_tab[] = {
 JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(nativeSetupJNI)(
     JNIEnv *env, jclass jcls);
 
-JNIEXPORT jboolean JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativePadDown)(
+JNIEXPORT jboolean JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeButton)(
     JNIEnv *env, jclass jcls,
-    jint device_id, jint keycode, jint scancode);
+    jint device_id, jint keycode, jint scancode, jboolean down);
 
-JNIEXPORT jboolean JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativePadUp)(
-    JNIEnv *env, jclass jcls,
-    jint device_id, jint keycode, jint scancode);
-
-JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeJoy)(
+JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeAxis)(
     JNIEnv *env, jclass jcls,
     jint device_id, jint axis, jfloat value);
 
@@ -447,7 +443,7 @@ JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeHat)(
     JNIEnv *env, jclass jcls,
     jint device_id, jint hat_id, jint x, jint y);
 
-JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeJoySensor)(
+JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeSensor)(
     JNIEnv *env, jclass jcls,
     jint device_id, jint sensor_type, jlong sensor_timestamp, jfloat x, jfloat y, jfloat z);
 
@@ -480,11 +476,10 @@ JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(nativeRemoveHaptic)(
 #ifdef SDL_ANDROID_NEED_CONTROLLER_MANAGER
 static JNINativeMethod SDLControllerManager_tab[] = {
     { "nativeSetupJNI", "()V", SDL_JAVA_CONTROLLER_INTERFACE(nativeSetupJNI) },
-    { "onNativePadDown", "(III)Z", SDL_JAVA_CONTROLLER_INTERFACE(onNativePadDown) },
-    { "onNativePadUp", "(III)Z", SDL_JAVA_CONTROLLER_INTERFACE(onNativePadUp) },
-    { "onNativeJoy", "(IIF)V", SDL_JAVA_CONTROLLER_INTERFACE(onNativeJoy) },
+    { "onNativeButton", "(IIIZ)Z", SDL_JAVA_CONTROLLER_INTERFACE(onNativeButton) },
+    { "onNativeAxis", "(IIF)V", SDL_JAVA_CONTROLLER_INTERFACE(onNativeAxis) },
     { "onNativeHat", "(IIII)V", SDL_JAVA_CONTROLLER_INTERFACE(onNativeHat) },
-    { "onNativeJoySensor", "(IIJFFF)V", SDL_JAVA_CONTROLLER_INTERFACE(onNativeJoySensor) },
+    { "onNativeSensor", "(IIJFFF)V", SDL_JAVA_CONTROLLER_INTERFACE(onNativeSensor) },
     { "onNativePowerInfo", "(III)V", SDL_JAVA_CONTROLLER_INTERFACE(onNativePowerInfo) },
     { "nativeAddJoystick", "(ILjava/lang/String;Ljava/lang/String;IIIIIIZZZZZ)V", SDL_JAVA_CONTROLLER_INTERFACE(nativeAddJoystick) },
     { "nativeRemoveJoystick", "(I)V", SDL_JAVA_CONTROLLER_INTERFACE(nativeRemoveJoystick) },
@@ -1051,37 +1046,25 @@ static void RemoveLifecycleEvent(int index)
 }
 
 #ifdef SDL_ANDROID_NEED_CONTROLLER_MANAGER
-// Paddown
-JNIEXPORT jboolean JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativePadDown)(
+// Button
+JNIEXPORT jboolean JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeButton)(
     JNIEnv *env, jclass jcls,
-    jint device_id, jint keycode, jint scancode)
+    jint device_id, jint keycode, jint scancode, jboolean down)
 {
 #ifdef SDL_JOYSTICK_ANDROID
-    return Android_OnPadDown(device_id, keycode, scancode);
+    return Android_OnJoyButton(device_id, keycode, scancode, down);
 #else
     return false;
 #endif // SDL_JOYSTICK_ANDROID
 }
 
-// Padup
-JNIEXPORT jboolean JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativePadUp)(
-    JNIEnv *env, jclass jcls,
-    jint device_id, jint keycode, jint scancode)
-{
-#ifdef SDL_JOYSTICK_ANDROID
-    return Android_OnPadUp(device_id, keycode, scancode);
-#else
-    return false;
-#endif // SDL_JOYSTICK_ANDROID
-}
-
-// Joy
-JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeJoy)(
+// Axis
+JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeAxis)(
     JNIEnv *env, jclass jcls,
     jint device_id, jint axis, jfloat value)
 {
 #ifdef SDL_JOYSTICK_ANDROID
-    Android_OnJoy(device_id, axis, value);
+    Android_OnJoyAxis(device_id, axis, value);
 #endif // SDL_JOYSTICK_ANDROID
 }
 
@@ -1091,11 +1074,11 @@ JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeHat)(
     jint device_id, jint hat_id, jint x, jint y)
 {
 #ifdef SDL_JOYSTICK_ANDROID
-    Android_OnHat(device_id, hat_id, x, y);
+    Android_OnJoyHat(device_id, hat_id, x, y);
 #endif // SDL_JOYSTICK_ANDROID
 }
 
-JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeJoySensor)(
+JNIEXPORT void JNICALL SDL_JAVA_CONTROLLER_INTERFACE(onNativeSensor)(
     JNIEnv *env, jclass jcls,
     jint device_id, jint sensor_type, jlong sensor_timestamp, jfloat x, jfloat y, jfloat z)
 {
