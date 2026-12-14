@@ -246,7 +246,9 @@ _m_prefetch(void *__P)
 #include <intrin.h>
 
 #elif defined(__MINGW64_VERSION_MAJOR)
+#if defined(__i386__) || defined(__x86_64__) || defined(__arm__) || defined(__aarch64__)
 #include <intrin.h>
+#endif
 #if defined(__ARM_NEON) && !defined(SDL_DISABLE_NEON)
 #  define SDL_NEON_INTRINSICS 1
 #  include <arm_neon.h>

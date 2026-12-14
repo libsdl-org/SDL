@@ -20,7 +20,8 @@
 */
 #include "SDL_internal.h"
 
-#if defined(_MSC_VER) && (_MSC_VER >= 1900)
+#if defined(_MSC_VER) && (_MSC_VER >= 1900) && \
+    (defined(_M_IX86) || defined(_M_X64) || defined(_M_ARM) || defined(_M_ARM64) || defined(_M_ARM64EC))
 #include <intrin.h>
 #define HAVE_MSC_ATOMICS 1
 #endif

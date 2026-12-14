@@ -130,7 +130,7 @@ extern "C" {
     /* Don't include intrin.h here because it contains C++ code */
     extern void __cdecl __debugbreak(void);
     #define SDL_TriggerBreakpoint() __debugbreak()
-#elif defined(__MINGW32__)
+#elif defined(__MINGW32__) && (defined(__i386__) || defined(__x86_64__) || defined(__arm__) || defined(__aarch64__))
     #include <_mingw.h>
     #ifdef __MINGW64_VERSION_MAJOR
     #include <intrin.h>
