@@ -896,6 +896,7 @@ bool SDL_CameraThreadIterate(SDL_Camera *device)
         SDL_CameraDisconnected(device);  // doh.
     } else if (acquired) {  // we have a new frame, scale/convert if necessary and queue it for the app!
         SDL_assert(slist != NULL);
+        bool result = true;
         if (!device->needs_scaling && !device->needs_conversion) {  // no conversion needed? Just move the pointer/pitch into the output surface.
             #if DEBUG_CAMERA
             SDL_Log("CAMERA: Frame is going through without conversion!");
@@ -911,35 +912,49 @@ bool SDL_CameraThreadIterate(SDL_Camera *device)
             SDL_Surface *srcsurf = acquired;
             if (device->needs_scaling == -1) {  // downscaling? Do it first.  -1: downscale, 0: no scaling, 1: upscale
                 SDL_Surface *dstsurf = device->needs_conversion ? device->conversion_surface : output_surface;
-                SDL_StretchSurface(srcsurf, NULL, dstsurf, NULL, SDL_SCALEMODE_NEAREST);  // !!! FIXME: linear scale? letterboxing?
+                result = SDL_StretchSurface(srcsurf, NULL, dstsurf, NULL, SDL_SCALEMODE_NEAREST);  // !!! FIXME: linear scale? letterboxing?
                 srcsurf = dstsurf;
             }
-            if (device->needs_conversion) {
+            if (result && device->needs_conversion) {
                 SDL_Surface *dstsurf = (device->needs_scaling == 1) ? device->conversion_surface : output_surface;
-                SDL_ConvertPixelsAndColorspace(srcsurf->w, srcsurf->h,
+                result = SDL_ConvertPixelsAndColorspace(srcsurf->w, srcsurf->h,
                                                srcsurf->format, device->actual_spec.colorspace, 0, srcsurf->pixels, srcsurf->pitch,
                                                dstsurf->format, device->spec.colorspace, 0, dstsurf->pixels, dstsurf->pitch);
                 srcsurf = dstsurf;
             }
-            if (device->needs_scaling == 1) {  // upscaling? Do it last.  -1: downscale, 0: no scaling, 1: upscale
-                SDL_StretchSurface(srcsurf, NULL, output_surface, NULL, SDL_SCALEMODE_NEAREST);  // !!! FIXME: linear scale? letterboxing?
+            if (result && device->needs_scaling == 1) {  // upscaling? Do it last.  -1: downscale, 0: no scaling, 1: upscale
+                result = SDL_StretchSurface(srcsurf, NULL, output_surface, NULL, SDL_SCALEMODE_NEAREST);  // !!! FIXME: linear scale? letterboxing?
             }
 
             // we made a copy, so we can give the driver back its resources.
             device->ReleaseFrame(device, acquired);
+
+            #if DEBUG_CAMERA
+            if (!result) {
+                SDL_Log("CAMERA: Dropping frame that couldn't be converted: %s", SDL_GetError());
+            }
+            #endif
         }
 
         // we either released these already after we copied the data, or the pointer was migrated to output_surface.
         acquired->pixels = NULL;
         acquired->pitch = 0;
 
-        SDL_SetFloatProperty(SDL_GetSurfaceProperties(output_surface), SDL_PROP_SURFACE_ROTATION_FLOAT, rotation);
+        if (result) {
+            SDL_SetFloatProperty(SDL_GetSurfaceProperties(output_surface), SDL_PROP_SURFACE_ROTATION_FLOAT, rotation);
 
-        // make the filled output surface available to the app.
-        SDL_LockMutex(device->lock);
-        slist->next = device->filled_output_surfaces.next;
-        device->filled_output_surfaces.next = slist;
-        SDL_UnlockMutex(device->lock);
+            // make the filled output surface available to the app.
+            SDL_LockMutex(device->lock);
+            slist->next = device->filled_output_surfaces.next;
+            device->filled_output_surfaces.next = slist;
+            SDL_UnlockMutex(device->lock);
+        } else {
+            // the frame was dropped, put the output surface back on the empty list.
+            SDL_LockMutex(device->lock);
+            slist->next = device->empty_output_surfaces.next;
+            device->empty_output_surfaces.next = slist;
+            SDL_UnlockMutex(device->lock);
+        }
     }
 
     return true;  // always go on if not shutting down, even if device failed.
