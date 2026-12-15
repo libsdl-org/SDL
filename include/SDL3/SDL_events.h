@@ -534,9 +534,10 @@ typedef struct SDL_MouseButtonEvent
 /**
  * Mouse wheel event structure (event.wheel.*)
  *
- * An SDL_EVENT_MOUSE_WHEEL event with 0.0 for the x and y values indicates a stop or
- * "lift-off" event (e.g. a scroll ending due to fingers being lifted from a trackpad),
- * which can be treated as a signal to begin kinetic scrolling.
+ * An SDL_EVENT_MOUSE_WHEEL event with 0.0 for the x and y values indicates a
+ * stop or "lift-off" event (e.g. a scroll ending due to fingers being lifted
+ * from a trackpad), which can be treated as a signal to begin kinetic
+ * scrolling.
  *
  * \since This struct is available since SDL 3.2.0.
  */
@@ -903,8 +904,8 @@ typedef struct SDL_PinchFingerEvent
 /**
  * Hold event structure (event.hold.*)
  *
- * Indicates fingers being held motionless on a device, such as a trackpad.
- * In particular, this gesture is used to cancel kinetic scrolling.
+ * Indicates fingers being held motionless on a device, such as a trackpad. In
+ * particular, this gesture is used to cancel kinetic scrolling.
  *
  * \since 3.6.0
  */
