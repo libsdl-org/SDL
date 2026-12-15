@@ -916,9 +916,9 @@ bool SDL_CameraThreadIterate(SDL_Camera *device)
             }
             if (device->needs_conversion) {
                 SDL_Surface *dstsurf = (device->needs_scaling == 1) ? device->conversion_surface : output_surface;
-                SDL_ConvertPixels(srcsurf->w, srcsurf->h,
-                                  srcsurf->format, srcsurf->pixels, srcsurf->pitch,
-                                  dstsurf->format, dstsurf->pixels, dstsurf->pitch);
+                SDL_ConvertPixelsAndColorspace(srcsurf->w, srcsurf->h,
+                                               srcsurf->format, device->actual_spec.colorspace, 0, srcsurf->pixels, srcsurf->pitch,
+                                               dstsurf->format, device->spec.colorspace, 0, dstsurf->pixels, dstsurf->pitch);
                 srcsurf = dstsurf;
             }
             if (device->needs_scaling == 1) {  // upscaling? Do it last.  -1: downscale, 0: no scaling, 1: upscale
@@ -983,6 +983,49 @@ static int SDLCALL CameraThread(void *devicep)
     return 0;
 }
 
+static bool IsRawYUVFormat(SDL_PixelFormat format)
+{
+    return (SDL_ISPIXELFORMAT_FOURCC(format) && format != SDL_PIXELFORMAT_MJPG);
+}
+
+static bool IsCompatibleColorspace(SDL_Colorspace colorspace, SDL_PixelFormat format)
+{
+    if (SDL_ISPIXELFORMAT_FOURCC(format)) {
+        if (SDL_COLORSPACETYPE(colorspace) == SDL_COLOR_TYPE_YCBCR) {
+            return true;
+        }
+    } else {
+        if (SDL_COLORSPACETYPE(colorspace) == SDL_COLOR_TYPE_RGB) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static SDL_Colorspace GetOutputColorspace(const SDL_CameraSpec *devspec, const SDL_CameraSpec *appspec)
+{
+    if (appspec->format == SDL_PIXELFORMAT_MJPG) {
+        // MJPG support doesn't handle colorspace conversion
+        return devspec->colorspace;
+    }
+
+    // SDL can't change the colorspace when converting between YUV formats
+    if (IsRawYUVFormat(appspec->format)) {
+        if (IsRawYUVFormat(devspec->format) ||
+            devspec->format == SDL_PIXELFORMAT_MJPG) {
+            return devspec->colorspace;
+        }
+    }
+
+    if (IsCompatibleColorspace(appspec->colorspace, appspec->format)) {
+        return appspec->colorspace;
+    } else if (appspec->format == devspec->format) {
+        return devspec->colorspace;
+    } else {
+        return SDL_GetDefaultColorspaceForFormat(appspec->format);
+    }
+}
+
 bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
 {
     SDL_CameraSpec *appspec = &device->spec;           // the app wants this format.
@@ -1002,12 +1045,25 @@ bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
         appspec->format = devspec->format;
     }
 
+    // We can't encode or scale MJPG, it can only be passed through
+    if (appspec->format == SDL_PIXELFORMAT_MJPG) {
+        if (devspec->format == SDL_PIXELFORMAT_MJPG) {
+            appspec->width = devspec->width;
+            appspec->height = devspec->height;
+        } else {
+            appspec->format = devspec->format;
+        }
+    }
+
     // We don't convert framerate, so let the app know what it's getting
     appspec->framerate_numerator = devspec->framerate_numerator;
     appspec->framerate_denominator = devspec->framerate_denominator;
 
     if ((devspec->width == appspec->width) && (devspec->height == appspec->height)) {
         device->needs_scaling = 0;
+    } else if (devspec->format == SDL_PIXELFORMAT_MJPG) {
+        // MJPG has to be decoded before it can be scaled
+        device->needs_scaling = 1;
     } else {
         const Uint64 srcarea = ((Uint64) devspec->width) * ((Uint64) devspec->height);
         const Uint64 dstarea = ((Uint64) appspec->width) * ((Uint64) appspec->height);
@@ -1018,7 +1074,13 @@ bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
         }
     }
 
-    device->needs_conversion = (devspec->format != appspec->format);
+    appspec->colorspace = GetOutputColorspace(devspec, appspec);
+
+    if (devspec->format != appspec->format || devspec->colorspace != appspec->colorspace) {
+        device->needs_conversion = true;
+    } else {
+        device->needs_conversion = false;
+    }
 
     device->acquire_surface = SDL_CreateSurfaceFrom(devspec->width, devspec->height, devspec->format, NULL, 0);
     if (!device->acquire_surface) {
@@ -1035,7 +1097,11 @@ bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
         if (!device->conversion_surface) {
             goto failed;
         }
-        SDL_SetSurfaceColorspace(device->conversion_surface, devspec->colorspace);
+        if (downscaling_first) {
+            SDL_SetSurfaceColorspace(device->conversion_surface, devspec->colorspace);
+        } else {
+            SDL_SetSurfaceColorspace(device->conversion_surface, appspec->colorspace);
+        }
     }
 
     // output surfaces are in the app-requested format. If no conversion is necessary, we'll just use the pointers
@@ -1057,7 +1123,7 @@ bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
         if (!surf) {
             goto failed;
         }
-        SDL_SetSurfaceColorspace(surf, devspec->colorspace);
+        SDL_SetSurfaceColorspace(surf, appspec->colorspace);
 
         device->output_surfaces[i].surface = surf;
     }

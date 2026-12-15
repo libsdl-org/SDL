@@ -100,6 +100,7 @@ EMSCRIPTEN_KEEPALIVE int SDLEmscriptenCameraPermissionOutcome(SDL_Camera *device
 {
     if (approved) {
         device->actual_spec.format = SDL_PIXELFORMAT_RGBA32;
+        device->actual_spec.colorspace = SDL_COLORSPACE_SRGB;
         device->actual_spec.width = w;
         device->actual_spec.height = h;
         device->actual_spec.framerate_numerator = fps;

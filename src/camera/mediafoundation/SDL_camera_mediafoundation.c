@@ -104,7 +104,7 @@ static const struct
     { &SDL_MFVideoFormat_YVYU, SDL_PIXELFORMAT_YVYU, SDL_COLORSPACE_BT709_LIMITED },
     { &SDL_MFVideoFormat_NV12, SDL_PIXELFORMAT_NV12, SDL_COLORSPACE_BT709_LIMITED },
     { &SDL_MFVideoFormat_NV21, SDL_PIXELFORMAT_NV21, SDL_COLORSPACE_BT709_LIMITED },
-    { &SDL_MFVideoFormat_MJPG, SDL_PIXELFORMAT_MJPG, SDL_COLORSPACE_SRGB }
+    { &SDL_MFVideoFormat_MJPG, SDL_PIXELFORMAT_MJPG, SDL_COLORSPACE_JPEG }
 };
 
 static SDL_Colorspace GetMediaTypeColorspace(IMFMediaType *mediatype, SDL_Colorspace default_colorspace)
@@ -293,7 +293,11 @@ static void MediaTypeToSDLFmt(IMFMediaType *mediatype, SDL_PixelFormat *format, 
         for (size_t i = 0; i < SDL_arraysize(fmtmappings); i++) {
             if (WIN_IsEqualGUID(&type, fmtmappings[i].guid)) {
                 *format = fmtmappings[i].format;
-                *colorspace = GetMediaTypeColorspace(mediatype, fmtmappings[i].colorspace);
+                if (*format == SDL_PIXELFORMAT_MJPG) {
+                    *colorspace = fmtmappings[i].colorspace;  // decoded JPEG is always JFIF
+                } else {
+                    *colorspace = GetMediaTypeColorspace(mediatype, fmtmappings[i].colorspace);
+                }
                 return;
             }
         }

@@ -183,7 +183,7 @@ static void ConvertOpenHarmonyFormatToSDL(Camera_Format fmt, SDL_PixelFormat *fo
     switch (fmt) {
         #define CASE(x, y, z)  case x: *format = y; *colorspace = z; return
         CASE(CAMERA_FORMAT_YUV_420_SP, SDL_PIXELFORMAT_NV21, SDL_COLORSPACE_BT709_LIMITED);
-        CASE(CAMERA_FORMAT_JPEG, SDL_PIXELFORMAT_MJPG, SDL_COLORSPACE_SRGB);
+        CASE(CAMERA_FORMAT_JPEG, SDL_PIXELFORMAT_MJPG, SDL_COLORSPACE_JPEG);
         CASE(CAMERA_FORMAT_RGBA_8888, SDL_PIXELFORMAT_RGBA8888, SDL_COLORSPACE_SRGB);
         #undef CASE
         default: break;
