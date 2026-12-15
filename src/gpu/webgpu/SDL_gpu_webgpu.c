@@ -1477,8 +1477,8 @@ static Uint32 WEBGPU_INTERNAL_GenFNV1aHash(Uint32 initialHash, const void *data,
 {
     Uint32 hash = initialHash;
 
-    const unsigned char *slice = data;
-    const unsigned char *endOfData = data + size;
+    const unsigned char *slice = (const unsigned char *)data;
+    const unsigned char *endOfData = slice + size;
 
     while (slice < endOfData) {
         hash ^= (Uint32)*slice++;
@@ -4476,7 +4476,7 @@ static void WEBGPU_UploadToBuffer(SDL_GPUCommandBuffer *copyPass, const SDL_GPUT
 
     // Spaghetti code here. Opaque pointers are terrifying.
     if (((WebGPUBufferContainer *)source->transfer_buffer)->shouldPseudomap) {
-        WEBGPU_INTERNAL_UploadToBufferFromCPU(copyPass, destination, ((WebGPUBufferContainer *)source->transfer_buffer)->pseudoMappedRange + source->offset, false);
+        WEBGPU_INTERNAL_UploadToBufferFromCPU(copyPass, destination, (Uint8 *)((WebGPUBufferContainer *)source->transfer_buffer)->pseudoMappedRange + source->offset, false);
     } else {
         WEBGPU_INTERNAL_CopyBufferToBuffer(((WebGPUCommandBuffer *)copyPass)->encoder, (WebGPUBufferContainer *)source->transfer_buffer, source->offset,
                                            (WebGPUBufferContainer *)destination->buffer, destination->offset, ALIGN_VALUE(destination->size, 4));
@@ -4509,7 +4509,7 @@ static void WEBGPU_INTERNAL_CopyBufferToTexture(SDL_GPUCommandBuffer *copyPass, 
         }
 
         wgpuQueueWriteBuffer(cmdBuf->queue, sourceBuffer->activeBuffer->buffer, source->offset,
-                             sourceBuffer->pseudoMappedRange + source->offset, SDL_max((Uint64)bytesPerRowNotAligned * ((destination->h + blockHeight - 1) / blockHeight), 4));
+                             (Uint8 *)sourceBuffer->pseudoMappedRange + source->offset, SDL_max((Uint64)bytesPerRowNotAligned * ((destination->h + blockHeight - 1) / blockHeight), 4));
     }
 
     sourceInfo = (WGPUTexelCopyBufferInfo){
