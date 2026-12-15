@@ -93,6 +93,9 @@ char *SDL_GetCameraThreadName(SDL_Camera *device, char *buf, size_t buflen)
 bool SDL_AddCameraFormat(CameraFormatAddData *data, SDL_PixelFormat format, SDL_Colorspace colorspace, int w, int h, int framerate_numerator, int framerate_denominator)
 {
     SDL_assert(data != NULL);
+    if (w <= 0 || h <= 0 || framerate_numerator < 0 || framerate_denominator <= 0) {
+        return false;
+    }
     if (data->allocated_specs <= data->num_specs) {
         const int newalloc = data->allocated_specs ? (data->allocated_specs * 2) : 16;
         void *ptr = SDL_realloc(data->specs, sizeof (SDL_CameraSpec) * newalloc);
