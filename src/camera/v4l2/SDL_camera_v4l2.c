@@ -452,6 +452,85 @@ static Uint32 format_sdl_to_v4l2(SDL_PixelFormat fmt)
     }
 }
 
+static SDL_Colorspace colorspace_v4l2_to_sdl(SDL_PixelFormat format, const struct v4l2_pix_format *pix, SDL_Colorspace default_colorspace)
+{
+    if (!SDL_ISPIXELFORMAT_FOURCC(format) || format == SDL_PIXELFORMAT_MJPG) {
+        return default_colorspace;  // the colorspace only describes raw YUV data
+    }
+    if (pix->colorspace == V4L2_COLORSPACE_DEFAULT) {
+        return default_colorspace;  // the driver didn't tell us.
+    }
+    if (pix->priv != V4L2_PIX_FMT_PRIV_MAGIC) {
+        return default_colorspace;  // the encoding and quantization fields aren't valid.
+    }
+
+    Uint32 ycbcr_enc = pix->ycbcr_enc;
+    if (ycbcr_enc == V4L2_YCBCR_ENC_DEFAULT) {
+        ycbcr_enc = V4L2_MAP_YCBCR_ENC_DEFAULT(pix->colorspace);
+    }
+
+    Uint32 quantization = pix->quantization;
+    if (quantization == V4L2_QUANTIZATION_DEFAULT) {
+        quantization = V4L2_MAP_QUANTIZATION_DEFAULT(false, pix->colorspace, ycbcr_enc);
+    }
+    const bool full_range = (quantization == V4L2_QUANTIZATION_FULL_RANGE);
+
+    Uint32 xfer_func = pix->xfer_func;
+    if (xfer_func == V4L2_XFER_FUNC_DEFAULT) {
+        xfer_func = V4L2_MAP_XFER_FUNC_DEFAULT(pix->colorspace);
+    }
+
+    switch (ycbcr_enc) {
+    case V4L2_YCBCR_ENC_601:
+    case V4L2_YCBCR_ENC_XV601:
+        if (full_range) {
+            return SDL_COLORSPACE_BT601_FULL;
+        } else {
+            return SDL_COLORSPACE_BT601_LIMITED;
+        }
+    case V4L2_YCBCR_ENC_709:
+    case V4L2_YCBCR_ENC_XV709:
+        if (full_range) {
+            return SDL_COLORSPACE_BT709_FULL;
+        } else {
+            return SDL_COLORSPACE_BT709_LIMITED;
+        }
+    case V4L2_YCBCR_ENC_BT2020:
+    case V4L2_YCBCR_ENC_BT2020_CONST_LUM:
+        if (xfer_func != V4L2_XFER_FUNC_SMPTE2084) {
+            break;  // SDL's BT2020 colorspaces are HDR10, with the PQ transfer function.
+        }
+        if (full_range) {
+            return SDL_COLORSPACE_BT2020_FULL;
+        } else {
+            return SDL_COLORSPACE_BT2020_LIMITED;
+        }
+    default:
+        break;
+    }
+    return default_colorspace;
+}
+
+static SDL_Colorspace GetFormatColorspace(int fd, Uint32 v4l2fmt, SDL_PixelFormat format, SDL_Colorspace default_colorspace)
+{
+    struct v4l2_format fmt;
+    SDL_zero(fmt);
+    fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    fmt.fmt.pix.pixelformat = v4l2fmt;
+    if (xioctl(fd, VIDIOC_TRY_FMT, &fmt) == 0) {
+        const SDL_Colorspace colorspace = colorspace_v4l2_to_sdl(format, &fmt.fmt.pix, default_colorspace);
+        #if DEBUG_CAMERA
+        SDL_Log("CAMERA:     * Has colorspace 0x%.8x (V4L2 colorspace %" SDL_PRIu32 ", ycbcr_enc %" SDL_PRIu32 ", quantization %" SDL_PRIu32 ", xfer_func %" SDL_PRIu32 ")",
+            colorspace, fmt.fmt.pix.colorspace, fmt.fmt.pix.ycbcr_enc, fmt.fmt.pix.quantization, fmt.fmt.pix.xfer_func);
+        #endif
+        return colorspace;
+    }
+    #if DEBUG_CAMERA
+    SDL_Log("CAMERA:     * Has colorspace 0x%.8x (VIDIOC_TRY_FMT failed)", default_colorspace);
+    #endif
+    return default_colorspace;
+}
+
 static void V4L2_CloseDevice(SDL_Camera *device)
 {
     if (!device) {
@@ -870,6 +949,8 @@ static void MaybeAddDevice(const char *path)
         if (sdlfmt == SDL_PIXELFORMAT_UNKNOWN) {
             continue;  // unsupported by SDL atm.
         }
+
+        colorspace = GetFormatColorspace(fd, fmtdesc.pixelformat, sdlfmt, colorspace);
 
         struct v4l2_frmsizeenum frmsizeenum;
         SDL_zero(frmsizeenum);
