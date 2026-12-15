@@ -490,6 +490,83 @@ static EM_BOOL Emscripten_HandleKeyPress(int eventType, const EmscriptenKeyboard
     return EM_FALSE;
 }
 
+static void Emscripten_UnlockOrientation(void)
+{
+    const bool had_screen_orientation_unlock = MAIN_THREAD_EM_ASM_INT({
+        if (!screen?.orientation?.unlock) {
+            return 0;  // not supported on this browser.
+        }
+        screen.orientation.unlock();
+        return 1;  // we don't care if it worked, we care if the API existed.
+    }) != 0;
+
+    if (!had_screen_orientation_unlock) {
+        emscripten_unlock_orientation();  // probably will work with older APIs Emscripten currently supports.
+    }
+}
+
+static void Emscripten_LockOrientation(void)
+{
+    const char *consthint = SDL_GetHint(SDL_HINT_ORIENTATIONS);
+    if (!consthint) {
+        return;  // nothing to do.
+    }
+
+    char *hint = SDL_strdup(consthint);  // need to be non-const for SDL_strtok_r to modify.
+    if (!hint) {
+        return;   // oh well.
+    }
+
+    int allowed_orientations = 0;
+    char *saveptr = NULL;
+    for (char *tok = SDL_strtok_r(hint, " ", &saveptr); tok != NULL; tok = SDL_strtok_r(NULL, " ", &saveptr)) {
+        if (SDL_strcmp(tok, "LandscapeLeft") == 0) {
+            allowed_orientations |= EMSCRIPTEN_ORIENTATION_LANDSCAPE_PRIMARY;
+        } else if (SDL_strcmp(tok, "LandscapeRight") == 0) {
+            allowed_orientations |= EMSCRIPTEN_ORIENTATION_LANDSCAPE_SECONDARY;
+        } else if (SDL_strcmp(tok, "Portrait") == 0) {
+            allowed_orientations |= EMSCRIPTEN_ORIENTATION_PORTRAIT_PRIMARY;
+        } else if (SDL_strcmp(tok, "PortraitUpsideDown") == 0) {
+            allowed_orientations |= EMSCRIPTEN_ORIENTATION_PORTRAIT_SECONDARY;
+        }
+    }
+
+    SDL_free(hint);
+
+    if (allowed_orientations) {
+        // !!! FIXME: Emscripten doesn't offer screen.orientation.lock yet:
+        // !!! FIXME: https://github.com/emscripten-core/emscripten/issues/18693
+        //#define EMSCRIPTEN_ORIENTATION_PORTRAIT_PRIMARY    1
+        //#define EMSCRIPTEN_ORIENTATION_PORTRAIT_SECONDARY  2
+        //#define EMSCRIPTEN_ORIENTATION_LANDSCAPE_PRIMARY   4
+        //#define EMSCRIPTEN_ORIENTATION_LANDSCAPE_SECONDARY 8
+        const bool had_screen_orientation_lock = MAIN_THREAD_EM_ASM_INT({
+            if (!screen?.orientation?.lock) {
+                return 0;  // not supported on this browser.
+            }
+
+            const allowed_orientations = $0;
+            let orientation = 'any';
+            switch (allowed_orientations) {
+                case 1: orientation = 'portrait-primary'; break;
+                case 2: orientation = 'portrait-secondary'; break;
+                case 3: orientation = 'portrait'; break;
+                case 4: orientation = 'landscape-primary'; break;
+                case 8: orientation = 'landscape-secondary'; break;
+                case 12: orientation = 'landscape'; break;
+                default: break;
+            }
+
+            screen.orientation.lock(orientation);
+            return 1;  // we don't care if it worked, we care if the API existed.
+        }, allowed_orientations) != 0;
+
+        if (!had_screen_orientation_lock) {
+            emscripten_lock_orientation(allowed_orientations);  // probably will work with older APIs Emscripten currently supports.
+        }
+    }
+}
+
 static EM_BOOL Emscripten_HandleFullscreenChange(int eventType, const EmscriptenFullscreenChangeEvent *fullscreenChangeEvent, void *userData)
 {
     SDL_WindowData *window_data = userData;
@@ -506,12 +583,22 @@ static EM_BOOL Emscripten_HandleFullscreenChange(int eventType, const Emscripten
     SDL_UpdateFullscreenMode(window_data->window, fullscreenChangeEvent->isFullscreen, false);
 
     // if there was a fullscreen change request while we were still animating over to the new state, fire it now that we're officially idle again.
+    bool settled = true;
     if (window_data->queued_fullscreen_request != -1) {  // -1==nothing pending.
         const bool want_fullscreen = (window_data->queued_fullscreen_request != 0);
         window_data->queued_fullscreen_request = -1;
         if (want_fullscreen != fullscreenChangeEvent->isFullscreen) {  // if we aren't already there...
             SDL_SetWindowFullscreen(window_data->window, want_fullscreen);
+            settled = false;
         }
+    }
+
+    if (settled) {   // not changing fullscreen mode again right now? Set up orientation locks.
+        Emscripten_UnlockOrientation();
+        if (fullscreenChangeEvent->isFullscreen) {
+            Emscripten_LockOrientation();
+        }
+
     }
 
     return 0;
