@@ -1240,16 +1240,23 @@ static void ChooseBestCameraSpec(SDL_Camera *device, const SDL_CameraSpec *spec,
         closest->format = best_format;
         closest->colorspace = best_colorspace;
 
-        // We have a resolution and a format, find the closest framerate...
-        const float wantfps = spec->framerate_denominator ? ((float)spec->framerate_numerator / spec->framerate_denominator) : 0.0f;
+        // We have a resolution and a format, find the closest framerate, or the fastest if none was requested
+        const bool wantfastest = (spec->framerate_numerator <= 0 || spec->framerate_denominator <= 0);
+        float wantfps;
+        if (wantfastest) {
+            wantfps = 0.0f;
+        } else {
+            wantfps = ((float)spec->framerate_numerator / spec->framerate_denominator);
+        }
         float closestfps = 9999999.0f;
         for (int i = 0; i < num_specs; i++) {
             const SDL_CameraSpec *thisspec = &device->all_specs[i];
             if ((thisspec->format == closest->format) && (thisspec->width == closest->width) && (thisspec->height == closest->height)) {
-                if ((thisspec->framerate_numerator == spec->framerate_numerator) && (thisspec->framerate_denominator == spec->framerate_denominator)) {
+                if (wantfastest ||
+                    ((thisspec->framerate_numerator == spec->framerate_numerator) && (thisspec->framerate_denominator == spec->framerate_denominator))) {
                     closest->framerate_numerator = thisspec->framerate_numerator;
                     closest->framerate_denominator = thisspec->framerate_denominator;
-                    break;  // exact match, stop looking.
+                    break;
                 }
 
                 const float thisfps = thisspec->framerate_denominator ? ((float)thisspec->framerate_numerator / thisspec->framerate_denominator) : 0.0f;
