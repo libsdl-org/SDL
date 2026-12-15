@@ -1179,6 +1179,17 @@ static void ChooseBestCameraSpec(SDL_Camera *device, const SDL_CameraSpec *spec,
         int wantw = spec->width;
         int wanth = spec->height;
 
+        // We can't convert to MJPG, so if that's what the app wants, skip other formats if MJPG is available
+        const SDL_CameraSpec *first_mjpg = NULL;
+        if (spec->format == SDL_PIXELFORMAT_MJPG) {
+            for (int i = 0; i < num_specs; i++) {
+                if (device->all_specs[i].format == SDL_PIXELFORMAT_MJPG) {
+                    first_mjpg = &device->all_specs[i];
+                    break;
+                }
+            }
+        }
+
         if (wantw > 0 && wanth > 0) {
             // Find the sizes with the closest aspect ratio and then find the best fit of those.
             const float wantaspect = ((float)wantw) / ((float)wanth);
@@ -1189,6 +1200,9 @@ static void ChooseBestCameraSpec(SDL_Camera *device, const SDL_CameraSpec *spec,
 
             for (int i = 0; i < num_specs; i++) {
                 const SDL_CameraSpec *thisspec = &device->all_specs[i];
+                if (first_mjpg && thisspec->format != SDL_PIXELFORMAT_MJPG) {
+                    continue;
+                }
                 const int thisw = thisspec->width;
                 const int thish = thisspec->height;
                 const float thisaspect = ((float)thisw) / ((float)thish);
@@ -1209,6 +1223,8 @@ static void ChooseBestCameraSpec(SDL_Camera *device, const SDL_CameraSpec *spec,
                     closest->height = thish;
                 }
             }
+        } else if (first_mjpg) {
+            SDL_copyp(closest, first_mjpg);
         } else {
             SDL_copyp(closest, &device->all_specs[0]);
         }
