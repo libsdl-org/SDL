@@ -111,7 +111,7 @@ static void freeBuffers(SceCameraInfo *info)
     }
 }
 
-static bool VITACAMERA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool VITACAMERA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     // we can't open more than one camera, so error-out early
     if (imbUid != -1) {

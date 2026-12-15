@@ -716,7 +716,7 @@ done:
 }
 
 
-static bool MEDIAFOUNDATION_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool MEDIAFOUNDATION_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     const char *utf8symlink = (const char *) device->handle;
     IMFAttributes *attrs = NULL;

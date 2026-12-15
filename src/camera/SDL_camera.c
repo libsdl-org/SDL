@@ -1002,10 +1002,9 @@ bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
         appspec->format = devspec->format;
     }
 
-    if (appspec->framerate_denominator == 0) {
-        appspec->framerate_numerator = devspec->framerate_numerator;
-        appspec->framerate_denominator = devspec->framerate_denominator;
-    }
+    // We don't convert framerate, so let the app know what it's getting
+    appspec->framerate_numerator = devspec->framerate_numerator;
+    appspec->framerate_denominator = devspec->framerate_denominator;
 
     if ((devspec->width == appspec->width) && (devspec->height == appspec->height)) {
         device->needs_scaling = 0;

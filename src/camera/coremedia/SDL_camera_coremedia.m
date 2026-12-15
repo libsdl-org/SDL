@@ -295,7 +295,7 @@ static void COREMEDIA_CloseDevice(SDL_Camera *device)
     }
 }
 
-static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool COREMEDIA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     AVCaptureDevice *avdevice = (__bridge AVCaptureDevice *) device->handle;
 
@@ -438,6 +438,12 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
         avdevice.activeVideoMaxFrameDuration = frameDuration;
     } @catch (NSException *exception) {
         // Some devices don't support setting frame duration, that's okay
+    }
+
+    const CMTime actualDuration = avdevice.activeVideoMinFrameDuration;
+    if (actualDuration.value > 0 && actualDuration.timescale > 0) {
+        spec->framerate_numerator = actualDuration.timescale;
+        spec->framerate_denominator = (int)actualDuration.value;
     }
 
     [session commitConfiguration];

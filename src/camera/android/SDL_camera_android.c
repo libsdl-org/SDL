@@ -574,7 +574,7 @@ static void SDLCALL CameraPermissionCallback(void *userdata, const char *permiss
 }
 
 
-static bool ANDROIDCAMERA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool ANDROIDCAMERA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
 #if 0  // !!! FIXME: for now, we'll just let this fail if it is going to fail, without checking for this
     /* Cannot open a second camera, while the first one is opened.

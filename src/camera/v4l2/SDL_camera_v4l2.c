@@ -582,7 +582,7 @@ static void V4L2_CloseDevice(SDL_Camera *device)
     }
 }
 
-static bool V4L2_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool V4L2_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     const V4L2DeviceHandle *handle = (const V4L2DeviceHandle *) device->handle;
     struct stat st;
@@ -650,20 +650,25 @@ static bool V4L2_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
         return SDL_SetError("Error VIDIOC_S_FMT");
     }
 
-    if (spec->framerate_numerator && spec->framerate_denominator) {
-        struct v4l2_streamparm setfps;
-        SDL_zero(setfps);
-        setfps.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-        if (xioctl(fd, VIDIOC_G_PARM, &setfps) == 0) {
-            if ( (setfps.parm.capture.timeperframe.denominator != spec->framerate_numerator) ||
-                 (setfps.parm.capture.timeperframe.numerator != spec->framerate_denominator) ) {
-                setfps.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-                setfps.parm.capture.timeperframe.numerator = spec->framerate_denominator;
-                setfps.parm.capture.timeperframe.denominator = spec->framerate_numerator;
-                if (xioctl(fd, VIDIOC_S_PARM, &setfps) == -1) {
-                    return SDL_SetError("Error VIDIOC_S_PARM");
-                }
+    struct v4l2_streamparm setfps;
+    SDL_zero(setfps);
+    setfps.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    if (xioctl(fd, VIDIOC_G_PARM, &setfps) == 0) {
+        struct v4l2_fract *timeperframe = &setfps.parm.capture.timeperframe;
+        if (spec->framerate_numerator && spec->framerate_denominator &&
+            ((timeperframe->denominator != spec->framerate_numerator) ||
+             (timeperframe->numerator != spec->framerate_denominator))) {
+            timeperframe->numerator = spec->framerate_denominator;
+            timeperframe->denominator = spec->framerate_numerator;
+            if (xioctl(fd, VIDIOC_S_PARM, &setfps) == -1) {
+                return SDL_SetError("Error VIDIOC_S_PARM");
             }
+        }
+
+        // The driver writes back the frame rate it actually selected
+        if (timeperframe->numerator > 0 && timeperframe->denominator > 0) {
+            spec->framerate_numerator = (int)timeperframe->denominator;
+            spec->framerate_denominator = (int)timeperframe->numerator;
         }
     }
 
@@ -673,6 +678,13 @@ static bool V4L2_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
         return SDL_SetError("Error VIDIOC_G_FMT");
     }
     device->hidden->driver_pitch = fmt.fmt.pix.bytesperline;
+
+    // The driver may have adjusted the size, and now we know the actual colorspace
+    if (fmt.fmt.pix.width > 0 && fmt.fmt.pix.height > 0) {
+        spec->width = (int)fmt.fmt.pix.width;
+        spec->height = (int)fmt.fmt.pix.height;
+    }
+    spec->colorspace = colorspace_v4l2_to_sdl(spec->format, &fmt.fmt.pix, spec->colorspace);
 
     io_method io = IO_METHOD_INVALID;
     if ((io == IO_METHOD_INVALID) && (cap.device_caps & V4L2_CAP_STREAMING)) {
@@ -713,7 +725,7 @@ static bool V4L2_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
     }
 
     size_t size, pitch;
-    if (!SDL_CalculateSurfaceSize(device->spec.format, device->spec.width, device->spec.height, &size, &pitch, false)) {
+    if (!SDL_CalculateSurfaceSize(spec->format, spec->width, spec->height, &size, &pitch, false)) {
         return false;
     }
 

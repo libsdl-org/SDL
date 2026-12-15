@@ -535,7 +535,7 @@ static void SDLCALL CameraPermissionCallback(void *userdata, const char *permiss
 }
 
 
-static bool OPENHARMONYCAMERA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool OPENHARMONYCAMERA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
 #if 0
     // !!! FIXME: Android requires all concurrent cameras to be opened before assigning them all to a session.

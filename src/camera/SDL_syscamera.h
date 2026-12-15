@@ -175,7 +175,7 @@ struct SDL_Camera
 typedef struct SDL_CameraDriverImpl
 {
     void (*DetectDevices)(void);
-    bool (*OpenDevice)(SDL_Camera *device, const SDL_CameraSpec *spec);
+    bool (*OpenDevice)(SDL_Camera *device, SDL_CameraSpec *spec);
     void (*CloseDevice)(SDL_Camera *device);
     bool (*WaitDevice)(SDL_Camera *device);
     SDL_CameraFrameResult (*AcquireFrame)(SDL_Camera *device, SDL_Surface *frame, Uint64 *timestampNS, float *rotation); // set frame->pixels, frame->pitch, *timestampNS, and *rotation!
