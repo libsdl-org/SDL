@@ -44,7 +44,7 @@ Wayland_WGPU_CreateSurface(SDL_VideoDevice *_this, SDL_Window *window, WGPUInsta
     // Dawn doesn't support dynamically loading, so we're just always using wgpuInstanceCreateSurface.
     *_surface = wgpuInstanceCreateSurface(instance, &desc);
 
-    if(!_surface){
+    if(!*_surface){
         SDL_SetError("Failed to create WebGPU surface!");
         return false;
     }

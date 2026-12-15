@@ -36,7 +36,7 @@ bool X11_WGPU_CreateSurface(SDL_VideoDevice *_this, SDL_Window *window, WGPUInst
 
     *surface = wgpuInstanceCreateSurface(instance, &desc);
     
-    if(!surface){
+    if(!*surface){
         SDL_SetError("Failed to create WebGPU surface!");
         return false;
     }
