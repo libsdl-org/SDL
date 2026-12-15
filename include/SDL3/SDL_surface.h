@@ -291,7 +291,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetSurfaceColorspace(SDL_Surface *surface, 
  *
  * The colorspace defaults to SDL_COLORSPACE_SRGB_LINEAR for floating point
  * formats, SDL_COLORSPACE_HDR10 for 10-bit formats, SDL_COLORSPACE_SRGB for
- * other RGB surfaces and SDL_COLORSPACE_BT709_FULL for YUV textures.
+ * other RGB surfaces, and SDL_COLORSPACE_BT601_LIMITED for YUV surfaces.
  *
  * \param surface the SDL_Surface structure to query.
  * \returns the colorspace used by the surface, or SDL_COLORSPACE_UNKNOWN if
