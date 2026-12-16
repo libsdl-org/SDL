@@ -8950,8 +8950,13 @@ static float D3D12_GetTimestampFrequency(SDL_GPURenderer *driverData)
         return 0;
     }
 
+    // Not sure if this ever happens, but we'll handle it just in case.
+    if (ticksPerSecond == 0) {
+        return 0;
+    }
+
     // Convert to nanoseconds per tick
-    return 1000000000 / ticksPerSecond;
+    return 1000000000.0f / ticksPerSecond;
 }
 
 // Feature Queries
