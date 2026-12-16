@@ -8567,7 +8567,7 @@ static void VULKAN_EndRenderPass(
             vulkanCommandBuffer->commandBuffer,
             VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
             vulkanCommandBuffer->timestampQueryPool,
-            1); // FIXME: this needs to be the multiview value, see https://docs.vulkan.org/refpages/latest/refpages/source/vkCmdWriteTimestamp.html#_description
+            1);
     }
 
     renderer->vkCmdEndRenderPass(
@@ -8592,7 +8592,7 @@ static void VULKAN_EndRenderPass(
                 occlusionBuffer->buffer,
                 vulkanCommandBuffer->occlusionQueryOffsets[i],
                 8,
-                VK_QUERY_RESULT_64_BIT);
+                VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
         }
 
         VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
@@ -8630,7 +8630,7 @@ static void VULKAN_EndRenderPass(
             timestampBuffer->buffer,
             vulkanCommandBuffer->passStartTimestampOffset,
             8,
-            VK_QUERY_RESULT_64_BIT);
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
 
         renderer->vkCmdCopyQueryPoolResults(
             vulkanCommandBuffer->commandBuffer,
@@ -8640,7 +8640,7 @@ static void VULKAN_EndRenderPass(
             timestampBuffer->buffer,
             vulkanCommandBuffer->passEndTimestampOffset,
             8,
-            VK_QUERY_RESULT_64_BIT);
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
 
         VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
             renderer,
@@ -9300,7 +9300,7 @@ static void VULKAN_EndComputePass(
             timestampBuffer->buffer,
             vulkanCommandBuffer->passStartTimestampOffset,
             8,
-            VK_QUERY_RESULT_64_BIT);
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
 
         renderer->vkCmdCopyQueryPoolResults(
             vulkanCommandBuffer->commandBuffer,
@@ -9310,7 +9310,7 @@ static void VULKAN_EndComputePass(
             timestampBuffer->buffer,
             vulkanCommandBuffer->passEndTimestampOffset,
             8,
-            VK_QUERY_RESULT_64_BIT);
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
 
         VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
             renderer,
@@ -9909,7 +9909,7 @@ static void VULKAN_EndCopyPass(
             timestampBuffer->buffer,
             vulkanCommandBuffer->passStartTimestampOffset,
             8,
-            VK_QUERY_RESULT_64_BIT);
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
 
         renderer->vkCmdCopyQueryPoolResults(
             vulkanCommandBuffer->commandBuffer,
@@ -9919,7 +9919,7 @@ static void VULKAN_EndCopyPass(
             timestampBuffer->buffer,
             vulkanCommandBuffer->passEndTimestampOffset,
             8,
-            VK_QUERY_RESULT_64_BIT);
+            VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT);
 
         VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
             renderer,
