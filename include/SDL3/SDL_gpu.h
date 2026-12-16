@@ -2519,7 +2519,7 @@ extern SDL_DECLSPEC SDL_GPUDevice * SDLCALL SDL_CreateGPUDevice(
  *   Defaults to true.
  * - `SDL_PROP_GPU_DEVICE_CREATE_FEATURE_VERTEX_STAGE_STORAGE_WRITE_BOOLEAN`: Enable
  *   Vulkan device feature vertexPipelineStoresAndAtomics. If disabled, read-write vertex
- *   storage bindings and textures must not be used in SDL_GPUBeginRenderPass2.
+ *   storage bindings and textures must not be used in SDL_BeginGPURenderPass2.
  *   Disabling optional features allows the application to run on some older Android
  *   devices. Defaults to true.
  *
@@ -4238,8 +4238,12 @@ extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass(
  * - Supports storage buffer and storage texture writes
  * - Allows depth layer higher than 255
  * - Supports occlusion queries
+ * - Supports timestamp queries
  *
  * If you don't need these features, SDL_BeginGPURenderPass will continue to work just fine.
+ *
+ * Note that atomic writes to textures in fragment shaders are not supported on Apple devices.
+ * Use these at your own risk.
  *
  * \param command_buffer a command buffer.
  * \param render_pass_info a struct describing the state of the render pass.
