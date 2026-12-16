@@ -84,6 +84,7 @@
 #define USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS_2_4G       0x301c
 #define USB_PRODUCT_8BITDO_ULTIMATE2C_WIRED               0x301d    // mode switch to D
 #define USB_PRODUCT_8BITDO_ULTIMATE3                      0x202f    // mode switch to BT
+#define USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS                0x2067    // mode switch to BT
 #define USB_PRODUCT_AMAZON_LUNA_CONTROLLER                0x0419
 #define USB_PRODUCT_ASTRO_C40_XBOX360                     0x0024
 #define USB_PRODUCT_BACKBONE_ONE_IOS                      0x0103
