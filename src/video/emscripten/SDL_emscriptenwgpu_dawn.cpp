@@ -11,11 +11,6 @@
 
 bool Emscripten_WGPU_CreateSurface(SDL_VideoDevice *_this, SDL_Window *window, WGPUInstance instance, WGPUSurface *surface)
 {
-    if (!surface) {
-        SDL_SetError("Surface pointer is NULL!");
-        return false;
-    }
-
     SDL_PropertiesID windowProperties = SDL_GetWindowProperties(window);
 
     const char *canvas = SDL_GetStringProperty(windowProperties, SDL_PROP_WINDOW_EMSCRIPTEN_CANVAS_ID_STRING, 0);
@@ -31,12 +26,10 @@ bool Emscripten_WGPU_CreateSurface(SDL_VideoDevice *_this, SDL_Window *window, W
     desc.nextInChain = &source.chain;
 
     *surface = wgpuInstanceCreateSurface(instance, &desc);
-
     if (!*surface) {
         SDL_SetError("Failed to create WebGPU surface!");
         return false;
     }
-
     return true;
 }
 

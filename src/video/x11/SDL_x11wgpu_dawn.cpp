@@ -13,11 +13,6 @@
 
 bool X11_WGPU_CreateSurface(SDL_VideoDevice *_this, SDL_Window *window, WGPUInstance instance, WGPUSurface *surface)
 {
-    if (!surface) {
-        SDL_SetError("Surface pointer is NULL!");
-        return false;
-    }
-
     SDL_PropertiesID windowProperties = SDL_GetWindowProperties(window);
 
     struct Display *x11_display = (Display *)SDL_GetPointerProperty(windowProperties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, 0);
@@ -35,12 +30,10 @@ bool X11_WGPU_CreateSurface(SDL_VideoDevice *_this, SDL_Window *window, WGPUInst
     desc.nextInChain = &source.chain;
 
     *surface = wgpuInstanceCreateSurface(instance, &desc);
-    
-    if(!*surface){
+    if (!*surface) {
         SDL_SetError("Failed to create WebGPU surface!");
         return false;
     }
-
     return true;
 }
 

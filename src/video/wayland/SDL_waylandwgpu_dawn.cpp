@@ -19,11 +19,6 @@
 bool
 Wayland_WGPU_CreateSurface(SDL_VideoDevice *_this, SDL_Window *window, WGPUInstance instance, WGPUSurface *_surface)
 {
-    if(!_surface){
-        SDL_SetError("Surface pointer is NULL!");
-        return false;
-    }
-
     SDL_PropertiesID windowProperties = SDL_GetWindowProperties(window);
     struct wl_display *display = (wl_display *)SDL_GetPointerProperty(windowProperties, SDL_PROP_WINDOW_WAYLAND_DISPLAY_POINTER, 0);
     struct wl_surface *surface = (wl_surface *)SDL_GetPointerProperty(windowProperties, SDL_PROP_WINDOW_WAYLAND_SURFACE_POINTER, 0);
@@ -43,12 +38,10 @@ Wayland_WGPU_CreateSurface(SDL_VideoDevice *_this, SDL_Window *window, WGPUInsta
 
     // Dawn doesn't support dynamically loading, so we're just always using wgpuInstanceCreateSurface.
     *_surface = wgpuInstanceCreateSurface(instance, &desc);
-
-    if(!*_surface){
+    if (!*_surface) {
         SDL_SetError("Failed to create WebGPU surface!");
         return false;
     }
-
     return true;
 }
 

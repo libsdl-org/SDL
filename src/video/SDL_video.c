@@ -6663,11 +6663,22 @@ void *SDL_Metal_GetLayer(SDL_MetalView view)
 
 bool SDL_WGPU_CreateSurface(SDL_Window *window, WGPUInstance instance, WGPUSurface *surface)
 {
-    if (_this && _this->WGPU_CreateSurface) {
-        return _this->WGPU_CreateSurface(_this, window, instance, surface);
-    } else {
-        return SDL_SetError("WebGPU is not supported.");
+    CHECK_WINDOW_MAGIC(window, false);
+
+    if (!_this->WGPU_CreateSurface) {
+        SDL_Unsupported();
+        return false;
     }
+
+    CHECK_PARAM(!instance) {
+        return SDL_InvalidParamError("instance");
+    }
+
+    CHECK_PARAM(!surface) {
+        return SDL_InvalidParamError("surface");
+    }
+
+    return _this->WGPU_CreateSurface(_this, window, instance, surface);
 }
 
 void SDL_WGPU_DestroySurface(WGPUSurface surface)
