@@ -2689,12 +2689,9 @@ static int SDL_PrivateAddGamepadMapping(const char *mappingString, SDL_GamepadMa
     SDL_GetJoystickGUIDInfo(guid, &vendor, &product, NULL, NULL);
     if (SDL_IsJoystickGameCube(vendor, product) &&
         SDL_strstr(mappingString, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS") == NULL) {
-        SDL_GamepadType mapping_type = SDL_GAMEPAD_TYPE_UNKNOWN;
-        if (!SDL_GetGamepadTypeFromMappingString(mappingString, &mapping_type)) {
-            SDL_asprintf(&appended, "%shint:SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS:=1,", mappingString);
-            if (appended) {
-                mappingString = appended;
-            }
+        SDL_asprintf(&appended, "%shint:SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS:=1,", mappingString);
+        if (appended) {
+            mappingString = appended;
         }
     }
 
