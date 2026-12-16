@@ -103,17 +103,19 @@ typedef struct SDL_Gamepad SDL_Gamepad;
  * Standard gamepad types.
  *
  * This type does not necessarily map to first-party controllers from
- * Microsoft/Sony/Nintendo/etc.; in many cases, third-party controllers can report
- * as these, either because they were designed for a specific console, or they
- * simply most closely match that console's controllers (does it have A/B/X/Y
- * buttons or X/O/Square/Triangle? Does it have a touchpad? etc).
+ * Microsoft/Sony/Nintendo/etc.; in many cases, third-party controllers can
+ * report as these, either because they were designed for a specific console,
+ * or they simply most closely match that console's controllers (does it have
+ * A/B/X/Y buttons or X/O/Square/Triangle? Does it have a touchpad? etc).
  *
- * Each gamepad type has a minimum set of features that they're supposed to offer, but
- * application developers should note that the gamepad type could be misreported; SDL
- * relies on various heuristics for gamepad type detection when it's not specified, and
- * not all physical gamepads can be reliably distinguished.
+ * Each gamepad type has a minimum set of features that they're supposed to
+ * offer, but application developers should note that the gamepad type could
+ * be misreported; SDL relies on various heuristics for gamepad type detection
+ * when it's not specified, and not all physical gamepads can be reliably
+ * distinguished.
  *
- * Face buttons are listed in the description comments in South/East/West/North order where applicable.
+ * Face buttons are listed in the description comments in
+ * South/East/West/North order where applicable.
  */
 typedef enum SDL_GamepadType
 {
@@ -162,13 +164,14 @@ typedef enum SDL_GamepadType
  * secondary, etc. buttons.
  *
  * The activate action is often the south button and the cancel action is
- * often the east button, but in some regions and on some gamepads this is reversed,
- * so your game should allow remapping actions based on user preferences, and you should
- * check the gamepad type and region for the default mapping.
+ * often the east button, but in some regions and on some gamepads this is
+ * reversed, so your game should allow remapping actions based on user
+ * preferences, and you should check the gamepad type and region for the
+ * default mapping.
  *
- * On some controllers, what would conventionally be considered buttons are instead
- * considered axes by SDL, such as the R and C buttons on the genesis controller,
- * or the ZL and ZR buttons on the Switch Pro controller.
+ * On some controllers, what would conventionally be considered buttons are
+ * instead considered axes by SDL, such as the R and C buttons on the genesis
+ * controller, or the ZL and ZR buttons on the Switch Pro controller.
  *
  * You can query the labels for the face buttons using
  * SDL_GetGamepadButtonLabel()
@@ -1404,7 +1407,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_GetGamepadButton(SDL_Gamepad *gamepad, SDL_
  *
  * \param type the type of gamepad to check.
  * \param button a button index (one of the SDL_GamepadButton values).
- * \returns the SDL_GamepadButtonLabel enum corresponding to the button label, or SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN.
+ * \returns the SDL_GamepadButtonLabel enum corresponding to the button label,
+ *          or SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN.
  *
  * \threadsafety It is safe to call this function from any thread.
  *
@@ -1419,7 +1423,8 @@ extern SDL_DECLSPEC SDL_GamepadButtonLabel SDLCALL SDL_GetGamepadButtonLabelForT
  *
  * \param gamepad a gamepad.
  * \param button a button index (one of the SDL_GamepadButton values).
- * \returns the SDL_GamepadButtonLabel enum corresponding to the button label, or SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN.
+ * \returns the SDL_GamepadButtonLabel enum corresponding to the button label,
+ *          or SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN.
  *
  * \threadsafety It is safe to call this function from any thread.
  *
