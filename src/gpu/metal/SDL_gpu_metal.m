@@ -718,6 +718,7 @@ struct MetalRenderer
 
     float timestampPeriod;
     id<MTLSharedEvent> resolveTimestampHackSharedEvent API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)); // hack because Apple broke timestamp resolve synchronization.
+    bool timestampSupportWarned;
 };
 
 // Helper Functions
@@ -2581,8 +2582,8 @@ static void METAL_BeginRenderPass(
         }
 
         // Set up timestamp buffer
-        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
-            if (renderPassInfo->timestamp_info != NULL) {
+        if (renderPassInfo->timestamp_info != NULL) {
+            if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
                 if (metalCommandBuffer->timestampCounterSampleBuffer != nil) {
                     MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
                         metalCommandBuffer->renderer,
@@ -2601,11 +2602,17 @@ static void METAL_BeginRenderPass(
                     passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
                     passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = 1;
                 } else {
-                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp counter sample buffer not available!");
+                    if (!renderer->timestampSupportWarned) {
+                        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp counter sample buffer not available!");
+                        renderer->timestampSupportWarned = true;
+                    }
+                }
+            } else {
+                if (!renderer->timestampSupportWarned) {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Timestamps are not supported on older Apple devices!");
+                    renderer->timestampSupportWarned = true;
                 }
             }
-        } else {
-            SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Timestamps are not supported on older Apple devices!");
         }
 
         metalCommandBuffer->renderEncoder = [metalCommandBuffer->handle renderCommandEncoderWithDescriptor:passDescriptor];
