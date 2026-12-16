@@ -5254,9 +5254,11 @@ static void VULKAN_INTERNAL_BindGraphicsDescriptorSets(
         (MAX_TEXTURE_SAMPLERS_PER_STAGE +
         MAX_STORAGE_TEXTURES_PER_STAGE +
         MAX_STORAGE_BUFFERS_PER_STAGE +
+        MAX_STORAGE_WRITE_TEXTURES +
+        MAX_STORAGE_WRITE_BUFFERS +
         MAX_UNIFORM_BUFFERS_PER_STAGE) * 2];
-    VkDescriptorBufferInfo bufferInfos[MAX_STORAGE_BUFFERS_PER_STAGE * 2];
-    VkDescriptorImageInfo imageInfos[(MAX_TEXTURE_SAMPLERS_PER_STAGE + MAX_STORAGE_TEXTURES_PER_STAGE) * 2];
+    VkDescriptorBufferInfo bufferInfos[(MAX_STORAGE_BUFFERS_PER_STAGE + MAX_STORAGE_WRITE_BUFFERS) * 2];
+    VkDescriptorImageInfo imageInfos[(MAX_TEXTURE_SAMPLERS_PER_STAGE + MAX_STORAGE_TEXTURES_PER_STAGE + MAX_STORAGE_WRITE_TEXTURES) * 2];
     Uint32 dynamicOffsets[MAX_UNIFORM_BUFFERS_PER_STAGE * 2];
     Uint32 writeCount = 0;
     Uint32 bufferInfoCount = 0;
@@ -8821,6 +8823,12 @@ static void VULKAN_BeginComputePass(
         vulkanCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
         vulkanCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
 
+        renderer->vkCmdResetQueryPool(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            2);
+
         // Timestamp begin
         // This is written when all previous commands have been reached
         renderer->vkCmdWriteTimestamp(
@@ -9317,12 +9325,6 @@ static void VULKAN_EndComputePass(
             vulkanCommandBuffer,
             timestampBuffer);
 
-        renderer->vkCmdResetQueryPool(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->timestampQueryPool,
-            0,
-            2);
-
         vulkanCommandBuffer->timestampBuffer = NULL;
     }
 
@@ -9429,6 +9431,12 @@ static void VULKAN_BeginCopyPass(
         vulkanCommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
         vulkanCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
         vulkanCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
+
+        renderer->vkCmdResetQueryPool(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->timestampQueryPool,
+            0,
+            2);
 
         // Timestamp begin
         // This is written when all previous commands have been reached
@@ -9925,12 +9933,6 @@ static void VULKAN_EndCopyPass(
         VULKAN_INTERNAL_TrackBufferMemory(
             vulkanCommandBuffer,
             timestampBuffer);
-
-        renderer->vkCmdResetQueryPool(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->timestampQueryPool,
-            0,
-            2);
 
         vulkanCommandBuffer->timestampBuffer = NULL;
     }
@@ -12955,7 +12957,9 @@ static Uint8 VULKAN_INTERNAL_IsDeviceSuitable(
         (!deviceFeatures.drawIndirectFirstInstance && features->desiredVulkan10DeviceFeatures.drawIndirectFirstInstance) ||
         (!deviceFeatures.sampleRateShading && features->desiredVulkan10DeviceFeatures.sampleRateShading) ||
         (!deviceFeatures.samplerAnisotropy && features->desiredVulkan10DeviceFeatures.samplerAnisotropy) ||
-        (!deviceFeatures.occlusionQueryPrecise && features->desiredVulkan10DeviceFeatures.occlusionQueryPrecise)) {
+        (!deviceFeatures.occlusionQueryPrecise && features->desiredVulkan10DeviceFeatures.occlusionQueryPrecise) ||
+        (!deviceFeatures.fragmentStoresAndAtomics && features->desiredVulkan10DeviceFeatures.fragmentStoresAndAtomics) ||
+        (!deviceFeatures.vertexPipelineStoresAndAtomics && features->desiredVulkan10DeviceFeatures.vertexPipelineStoresAndAtomics)) {
         return 0;
     }
 
@@ -13459,12 +13463,14 @@ static bool VULKAN_INTERNAL_PrepareVulkan(
     features->desiredVulkan10DeviceFeatures.depthClamp = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_DEPTH_CLAMPING_BOOLEAN, true) ? VK_TRUE : VK_FALSE;
     features->desiredVulkan10DeviceFeatures.shaderClipDistance = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_CLIP_DISTANCE_BOOLEAN, true) ? VK_TRUE : VK_FALSE;
     features->desiredVulkan10DeviceFeatures.drawIndirectFirstInstance = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_INDIRECT_DRAW_FIRST_INSTANCE_BOOLEAN, true) ? VK_TRUE : VK_FALSE;
+    features->desiredVulkan10DeviceFeatures.vertexPipelineStoresAndAtomics = SDL_GetBooleanProperty(props, SDL_PROP_GPU_DEVICE_CREATE_FEATURE_VERTEX_STAGE_STORAGE_WRITE_BOOLEAN, true) ? VK_TRUE : VK_FALSE;
 
     // These features have near universal support so they are always enabled
     features->desiredVulkan10DeviceFeatures.independentBlend = VK_TRUE;
     features->desiredVulkan10DeviceFeatures.sampleRateShading = VK_TRUE;
     features->desiredVulkan10DeviceFeatures.imageCubeArray = VK_TRUE;
     features->desiredVulkan10DeviceFeatures.occlusionQueryPrecise = VK_TRUE;
+    features->desiredVulkan10DeviceFeatures.fragmentStoresAndAtomics = VK_TRUE;
 
     // Handle opt-in device features
     VULKAN_INTERNAL_AddOptInVulkanOptions(props, renderer, features);

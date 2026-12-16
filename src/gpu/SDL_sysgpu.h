@@ -1141,6 +1141,7 @@ struct SDL_GPUDevice
     bool default_enable_depth_clip;
     bool validate_feature_depth_clamp_disabled;
     bool validate_feature_anisotropy_disabled;
+    bool validate_feature_vertex_storage_write_disabled;
 };
 
 #define ASSIGN_DRIVER_FUNC(func, name) \

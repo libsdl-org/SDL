@@ -2700,7 +2700,6 @@ static void METAL_BindGraphicsPipeline(
                 setDepthStencilState:pipeline->depth_stencil_state];
         }
 
-        // TODO: Apply read-write bindings
         if (pipeline->header.num_vertex_readwrite_storage_textures > 0) {
             [metalCommandBuffer->renderEncoder setFragmentTextures:metalCommandBuffer->vertexReadWriteStorageTextures
                                                   withRange:NSMakeRange(
