@@ -530,11 +530,11 @@ static SDL_MouseButtonFlags SDL_GetMouseButtonState(SDL_Mouse *mouse, SDL_MouseI
             if (include_touch || mouse->sources[i].mouseID != SDL_TOUCH_MOUSEID) {
                 buttonstate |= mouse->sources[i].buttonstate;
             }
-        } else {
-            if (mouseID == mouse->sources[i].mouseID) {
-                buttonstate |= mouse->sources[i].buttonstate;
-                break;
-            }
+        } else if (mouseID == mouse->sources[i].mouseID) {
+            buttonstate |= mouse->sources[i].buttonstate;
+        } else if (mouse->sources[i].mouseID == SDL_GLOBAL_MOUSE_ID) {
+            // Include global buttons pressed before relative mode was enabled
+            buttonstate |= mouse->sources[i].buttonstate;
         }
     }
     return buttonstate;
