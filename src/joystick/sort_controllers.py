@@ -81,6 +81,10 @@ def save_controller(line):
             print("Controller '%s' not unique, skipping" % name)
             return
 
+    pos = find_element("face", bindings)
+    if pos >= 0:
+        bindings.insert(0, bindings.pop(pos))
+
     pos = find_element("type", bindings)
     if pos >= 0:
         bindings.insert(0, bindings.pop(pos))
