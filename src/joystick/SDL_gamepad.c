@@ -1989,32 +1989,39 @@ static bool SDL_PrivateParseGamepadConfigString(SDL_Gamepad *gamepad, const char
     return true;
 }
 
-static void SDL_UpdateGamepadType(SDL_Gamepad *gamepad)
+static SDL_GamepadType SDL_GetGamepadTypeForMapping(const char *mapping, SDL_JoystickID instance_id)
 {
+    SDL_GamepadType type = SDL_GAMEPAD_TYPE_UNKNOWN;
     bool has_type_field;
 
     SDL_AssertJoysticksLocked();
 
-    gamepad->type = SDL_GAMEPAD_TYPE_UNKNOWN;
-
-    has_type_field = SDL_GetGamepadTypeFromMappingString(gamepad->mapping->mapping, &gamepad->type);
-    if (gamepad->type == SDL_GAMEPAD_TYPE_UNKNOWN) {
-        gamepad->type = SDL_GetRealGamepadTypeForID(gamepad->joystick->instance_id);
+    has_type_field = SDL_GetGamepadTypeFromMappingString(mapping, &type);
+    if (type == SDL_GAMEPAD_TYPE_UNKNOWN) {
+        type = SDL_GetRealGamepadTypeForID(instance_id);
     }
 
     // legacy 'hint:' overrides (manually-specified 'type:' takes priority)
     if (!has_type_field) {
-        if (SDL_strstr(gamepad->mapping->mapping, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS")) {
-            gamepad->type = SDL_GAMEPAD_TYPE_GAMECUBE;
-        } else if (SDL_strstr(gamepad->mapping->mapping, "SDL_GAMECONTROLLER_USE_BUTTON_LABELS")) {
+        if (SDL_strstr(mapping, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS")) {
+            type = SDL_GAMEPAD_TYPE_GAMECUBE;
+        } else if (SDL_strstr(mapping, "SDL_GAMECONTROLLER_USE_BUTTON_LABELS")) {
             /* Change only controllers which are not already b/a-swapped to standard_bayx.
              * Controllers which are already b/a/y/x to begin with can stay as they are. */
-            if (SDL_GetGamepadButtonLabelForType(gamepad->type, SDL_GAMEPAD_BUTTON_SOUTH) != SDL_GAMEPAD_BUTTON_LABEL_B ||
-                SDL_GetGamepadButtonLabelForType(gamepad->type, SDL_GAMEPAD_BUTTON_EAST) != SDL_GAMEPAD_BUTTON_LABEL_A) {
-                gamepad->type = SDL_GAMEPAD_TYPE_STANDARD_BAYX;
+            if (SDL_GetGamepadButtonLabelForType(type, SDL_GAMEPAD_BUTTON_SOUTH) != SDL_GAMEPAD_BUTTON_LABEL_B ||
+                SDL_GetGamepadButtonLabelForType(type, SDL_GAMEPAD_BUTTON_EAST) != SDL_GAMEPAD_BUTTON_LABEL_A) {
+                type = SDL_GAMEPAD_TYPE_STANDARD_BAYX;
             }
         }
     }
+    return type;
+}
+
+static void SDL_UpdateGamepadType(SDL_Gamepad *gamepad)
+{
+    SDL_AssertJoysticksLocked();
+
+    gamepad->type = SDL_GetGamepadTypeForMapping(gamepad->mapping->mapping, gamepad->joystick->instance_id);
 }
 
 static void SDL_FixupHIDAPIMapping(SDL_Gamepad *gamepad)
@@ -3233,21 +3240,20 @@ Uint16 SDL_GetGamepadProductVersionForID(SDL_JoystickID instance_id)
 
 SDL_GamepadType SDL_GetGamepadTypeForID(SDL_JoystickID instance_id)
 {
-    SDL_GamepadType type = SDL_GAMEPAD_TYPE_UNKNOWN;
+    SDL_GamepadType type;
 
     SDL_LockJoysticks();
     {
         GamepadMapping_t *mapping = SDL_PrivateGetGamepadMapping(instance_id, true);
         if (mapping) {
-            SDL_GetGamepadTypeFromMappingString(mapping->mapping, &type);
+            type = SDL_GetGamepadTypeForMapping(mapping->mapping, instance_id);
+        } else {
+            type = SDL_GetRealGamepadTypeForID(instance_id);
         }
     }
     SDL_UnlockJoysticks();
 
-    if (type != SDL_GAMEPAD_TYPE_UNKNOWN) {
-        return type;
-    }
-    return SDL_GetRealGamepadTypeForID(instance_id);
+    return type;
 }
 
 SDL_GamepadType SDL_GetRealGamepadTypeForID(SDL_JoystickID instance_id)
