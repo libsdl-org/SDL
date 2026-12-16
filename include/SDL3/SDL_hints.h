@@ -2929,6 +2929,14 @@ extern "C" {
  * to render an initial image to a window before the user has otherwise
  * interacted with the app.
  *
+ * In SDL 3.6.0, the "waitevent" option has been extended: you can specify
+ * "waitevent:X" where X is the maximum time to wait in milliseconds (whereas
+ * "waitevent" is an infinite wait for events). If the timeout expires,
+ * SDL_AppIterate will be called once before going back to waiting. This
+ * allows apps to have a fast response when something happens, the ability
+ * to still perform occasional upkeep when nothing happens, and not use CPU
+ * time while otherwise waiting for input.
+ *
  * On some platforms, or if you are using SDL_main instead of SDL_AppIterate,
  * this hint is ignored. When the hint can be used, it is allowed to be
  * changed at any time.
