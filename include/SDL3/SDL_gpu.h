@@ -2339,6 +2339,8 @@ typedef struct SDL_GPUStorageTextureReadWriteBinding
 /**
  * A structure specifying parameters related to timestamp queries.
  *
+ * Note that you must be prepared to handle the case where the timestamp queries return 0.
+ *
  * \since This struct is available since SDL 3.6.0.
  *
  * \sa SDL_GPURenderPassInfo
