@@ -8691,7 +8691,7 @@ static void VULKAN_EndRenderPass(
         VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
             vulkanCommandBuffer->renderer,
             vulkanCommandBuffer,
-            VULKAN_TEXTURE_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE,
+            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
             vulkanCommandBuffer->readWriteVertexStorageTextureSubresources[i]);
     }
     vulkanCommandBuffer->readWriteComputeStorageTextureSubresourceCount = 0;
@@ -8700,7 +8700,7 @@ static void VULKAN_EndRenderPass(
         VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
             vulkanCommandBuffer->renderer,
             vulkanCommandBuffer,
-            VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE,
+            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
             vulkanCommandBuffer->readWriteVertexStorageBuffers[i]);
     }
     vulkanCommandBuffer->readWriteVertexStorageBufferCount = 0;
@@ -8709,7 +8709,7 @@ static void VULKAN_EndRenderPass(
         VULKAN_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
             vulkanCommandBuffer->renderer,
             vulkanCommandBuffer,
-            VULKAN_TEXTURE_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE,
+            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
             vulkanCommandBuffer->readWriteFragmentStorageTextureSubresources[i]);
     }
     vulkanCommandBuffer->readWriteFragmentStorageTextureSubresourceCount = 0;
@@ -8718,7 +8718,7 @@ static void VULKAN_EndRenderPass(
         VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
             vulkanCommandBuffer->renderer,
             vulkanCommandBuffer,
-            VULKAN_BUFFER_USAGE_MODE_COMPUTE_STORAGE_READ_WRITE,
+            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
             vulkanCommandBuffer->readWriteFragmentStorageBuffers[i]);
     }
     vulkanCommandBuffer->readWriteFragmentStorageBufferCount = 0;
