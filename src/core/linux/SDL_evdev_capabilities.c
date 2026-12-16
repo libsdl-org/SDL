@@ -25,6 +25,10 @@
 
 #ifdef HAVE_LINUX_INPUT_H
 
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/ioctl.h>
+
 // missing defines in older Linux kernel headers
 #ifndef BTN_TRIGGER_HAPPY
 #define BTN_TRIGGER_HAPPY 0x2c0
@@ -36,12 +40,11 @@
 #define KEY_ALS_TOGGLE 0x230
 #endif
 
-extern int
-SDL_EVDEV_GuessDeviceClass(const unsigned long bitmask_props[NBITS(INPUT_PROP_MAX)],
-                           const unsigned long bitmask_ev[NBITS(EV_MAX)],
-                           const unsigned long bitmask_abs[NBITS(ABS_MAX)],
-                           const unsigned long bitmask_key[NBITS(KEY_MAX)],
-                           const unsigned long bitmask_rel[NBITS(REL_MAX)])
+int SDL_EVDEV_GuessDeviceClass(const unsigned long bitmask_props[NBITS(INPUT_PROP_MAX)],
+                               const unsigned long bitmask_ev[NBITS(EV_MAX)],
+                               const unsigned long bitmask_abs[NBITS(ABS_MAX)],
+                               const unsigned long bitmask_key[NBITS(KEY_MAX)],
+                               const unsigned long bitmask_rel[NBITS(REL_MAX)])
 {
     struct range
     {
@@ -162,6 +165,40 @@ SDL_EVDEV_GuessDeviceClass(const unsigned long bitmask_props[NBITS(INPUT_PROP_MA
         devclass |= SDL_UDEV_DEVICE_KEYBOARD; // ID_INPUT_KEYBOARD
     }
 
+    return devclass;
+}
+
+int SDL_EVDEV_GuessDeviceClassFromFD(int fd)
+{
+    unsigned long propbit[NBITS(INPUT_PROP_MAX)] = { 0 };
+    unsigned long evbit[NBITS(EV_MAX)] = { 0 };
+    unsigned long keybit[NBITS(KEY_MAX)] = { 0 };
+    unsigned long absbit[NBITS(ABS_MAX)] = { 0 };
+    unsigned long relbit[NBITS(REL_MAX)] = { 0 };
+
+    if ((ioctl(fd, EVIOCGBIT(0, sizeof(evbit)), evbit) < 0) ||
+        (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybit)), keybit) < 0) ||
+        (ioctl(fd, EVIOCGBIT(EV_REL, sizeof(relbit)), relbit) < 0) ||
+        (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(absbit)), absbit) < 0)) {
+        return 0;
+    }
+
+    // This is a newer feature, so it's allowed to fail - if so, then the
+    // device just doesn't have any properties.
+    (void) ioctl(fd, EVIOCGPROP(sizeof(propbit)), propbit);
+
+    return SDL_EVDEV_GuessDeviceClass(propbit, evbit, absbit, keybit, relbit);
+}
+
+int SDL_EVDEV_GuessDeviceClassFromPath(const char *path)
+{
+    int devclass = 0;
+
+    int fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    if (fd >= 0) {
+        devclass = SDL_EVDEV_GuessDeviceClassFromFD(fd);
+        close(fd);
+    }
     return devclass;
 }
 

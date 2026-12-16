@@ -255,31 +255,9 @@ static bool GetSteamVirtualGamepadSlot(int fd, int *slot)
     return false;
 }
 
-static int GuessDeviceClass(int fd)
-{
-    unsigned long propbit[NBITS(INPUT_PROP_MAX)] = { 0 };
-    unsigned long evbit[NBITS(EV_MAX)] = { 0 };
-    unsigned long keybit[NBITS(KEY_MAX)] = { 0 };
-    unsigned long absbit[NBITS(ABS_MAX)] = { 0 };
-    unsigned long relbit[NBITS(REL_MAX)] = { 0 };
-
-    if ((ioctl(fd, EVIOCGBIT(0, sizeof(evbit)), evbit) < 0) ||
-        (ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybit)), keybit) < 0) ||
-        (ioctl(fd, EVIOCGBIT(EV_REL, sizeof(relbit)), relbit) < 0) ||
-        (ioctl(fd, EVIOCGBIT(EV_ABS, sizeof(absbit)), absbit) < 0)) {
-        return 0;
-    }
-
-    /* This is a newer feature, so it's allowed to fail - if so, then the
-     * device just doesn't have any properties. */
-    (void) ioctl(fd, EVIOCGPROP(sizeof(propbit)), propbit);
-
-    return SDL_EVDEV_GuessDeviceClass(propbit, evbit, absbit, keybit, relbit);
-}
-
 static bool GuessIsJoystick(int fd)
 {
-    if (GuessDeviceClass(fd) & SDL_UDEV_DEVICE_JOYSTICK) {
+    if (SDL_EVDEV_GuessDeviceClassFromFD(fd) & SDL_UDEV_DEVICE_JOYSTICK) {
         return true;
     }
     return false;
@@ -287,7 +265,7 @@ static bool GuessIsJoystick(int fd)
 
 static bool GuessIsSensor(int fd)
 {
-    if (GuessDeviceClass(fd) & SDL_UDEV_DEVICE_ACCELEROMETER) {
+    if (SDL_EVDEV_GuessDeviceClassFromFD(fd) & SDL_UDEV_DEVICE_ACCELEROMETER) {
         return true;
     }
     return false;

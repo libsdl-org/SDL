@@ -32,8 +32,10 @@
 #include "SDL_evdev.h"
 #include "SDL_evdev_kbd.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h> // For the definition of PATH_MAX
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
@@ -127,6 +129,7 @@ typedef struct SDL_EVDEV_PrivateData
     SDL_evdevlist_item *first;
     SDL_evdevlist_item *last;
     SDL_EVDEV_keyboard_state *kbd;
+    bool using_udev;
 } SDL_EVDEV_PrivateData;
 
 static SDL_EVDEV_PrivateData *_this = NULL;
@@ -165,6 +168,83 @@ static void SDL_EVDEV_UpdateKeyboardMute(void)
     }
 }
 
+static bool SDL_EVDEV_IsInputDeviceClass(int udev_class)
+{
+    if (!(udev_class & (SDL_UDEV_DEVICE_MOUSE | SDL_UDEV_DEVICE_HAS_KEYS | SDL_UDEV_DEVICE_TOUCHSCREEN | SDL_UDEV_DEVICE_TOUCHPAD))) {
+        return false;
+    }
+
+    if (udev_class & SDL_UDEV_DEVICE_JOYSTICK) {
+        return false;
+    }
+
+    return true;
+}
+
+static int SDL_EVDEV_FilterEventNodes(const struct dirent *entry)
+{
+    if (!SDL_startswith(entry->d_name, "event")) {
+        return 0;
+    }
+
+    for (const char *p = entry->d_name + 5; *p; ++p) {
+        if (*p < '0' || *p > '9') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int SDLCALL SDL_EVDEV_SortEventNodes(const void *_a, const void *_b)
+{
+    const struct dirent **a = (const struct dirent **)_a;
+    const struct dirent **b = (const struct dirent **)_b;
+    return SDL_atoi((*a)->d_name + 5) - SDL_atoi((*b)->d_name + 5);
+}
+
+static void SDL_EVDEV_ScanDevices(void)
+{
+    // Allow the user to specify a list of devices explicitly of the form:
+    //    deviceclass:path[,deviceclass:path[,...]]
+    // where device class is an integer representing the SDL_UDEV_deviceclass
+    // and path is the full path to the event device.
+    const char *hint = SDL_GetHint(SDL_HINT_EVDEV_DEVICES);
+    if (hint) {
+        char *devices = SDL_strdup(hint);
+        if (devices) {
+            char *rest = devices;
+            char *spec;
+            while ((spec = SDL_strtok_r(rest, ",", &rest))) {
+                char *endofcls = NULL;
+                long cls = SDL_strtol(spec, &endofcls, 0);
+                if (endofcls && *endofcls == ':') {
+                    SDL_EVDEV_device_added(endofcls + 1, (int)cls);
+                }
+            }
+            SDL_free(devices);
+        }
+    } else {
+        char path[PATH_MAX];
+        struct dirent **entries = NULL;
+
+        int count = scandir("/dev/input", &entries, SDL_EVDEV_FilterEventNodes, NULL);
+        if (count > 1) {
+            SDL_qsort(entries, count, sizeof(*entries), SDL_EVDEV_SortEventNodes);
+        }
+        for (int i = 0; i < count; ++i) {
+            int udev_class;
+
+            (void)SDL_snprintf(path, sizeof(path), "/dev/input/%s", entries[i]->d_name);
+            udev_class = SDL_EVDEV_GuessDeviceClassFromPath(path);
+            if (SDL_EVDEV_IsInputDeviceClass(udev_class)) {
+                SDL_EVDEV_device_added(path, udev_class);
+            }
+            free(entries[i]); // This should NOT be SDL_free()
+        }
+        free(entries); // This should NOT be SDL_free()
+    }
+}
+
 bool SDL_EVDEV_Init(void)
 {
     if (!_this) {
@@ -174,47 +254,22 @@ bool SDL_EVDEV_Init(void)
         }
 
 #ifdef SDL_USE_LIBUDEV
-        if (!SDL_UDEV_Init()) {
-            SDL_free(_this);
-            _this = NULL;
-            return false;
-        }
-
-        // Set up the udev callback
-        if (!SDL_UDEV_AddCallback(SDL_EVDEV_udev_callback)) {
-            SDL_UDEV_Quit();
-            SDL_free(_this);
-            _this = NULL;
-            return false;
-        }
-
-        // Force a scan to build the initial device list
-        SDL_UDEV_Scan();
-#else
-        {
-            /* Allow the user to specify a list of devices explicitly of
-               the form:
-                  deviceclass:path[,deviceclass:path[,...]]
-               where device class is an integer representing the
-               SDL_UDEV_deviceclass and path is the full path to
-               the event device. */
-            const char *devices = SDL_GetHint(SDL_HINT_EVDEV_DEVICES);
-            if (devices) {
-                /* Assume this is the old use of the env var and it is not in
-                   ROM. */
-                char *rest = (char *)devices;
-                char *spec;
-                while ((spec = SDL_strtok_r(rest, ",", &rest))) {
-                    char *endofcls = 0;
-                    long cls = SDL_strtol(spec, &endofcls, 0);
-                    if (endofcls) {
-                        SDL_EVDEV_device_added(endofcls + 1, cls);
-                    }
-                }
+        if (SDL_UDEV_Init()) {
+            if (SDL_UDEV_AddCallback(SDL_EVDEV_udev_callback)) {
+                _this->using_udev = true;
             } else {
-                // TODO: Scan the devices manually, like a caveman
+                SDL_UDEV_Quit();
             }
         }
+
+        if (_this->using_udev) {
+            // Force a scan to build the initial device list
+            SDL_UDEV_Scan();
+        } else {
+            SDL_EVDEV_ScanDevices();
+        }
+#else
+        SDL_EVDEV_ScanDevices();
 #endif // SDL_USE_LIBUDEV
 
         _this->kbd = SDL_EVDEV_kbd_init();
@@ -239,8 +294,10 @@ void SDL_EVDEV_Quit(void)
 
     if (_this->ref_count < 1) {
 #ifdef SDL_USE_LIBUDEV
-        SDL_UDEV_DelCallback(SDL_EVDEV_udev_callback);
-        SDL_UDEV_Quit();
+        if (_this->using_udev) {
+            SDL_UDEV_DelCallback(SDL_EVDEV_udev_callback);
+            SDL_UDEV_Quit();
+        }
 #endif // SDL_USE_LIBUDEV
 
         // Remove existing devices
@@ -269,11 +326,7 @@ static void SDL_EVDEV_udev_callback(SDL_UDEV_deviceevent udev_event, int udev_cl
 
     switch (udev_event) {
     case SDL_UDEV_DEVICEADDED:
-        if (!(udev_class & (SDL_UDEV_DEVICE_MOUSE | SDL_UDEV_DEVICE_HAS_KEYS | SDL_UDEV_DEVICE_TOUCHSCREEN | SDL_UDEV_DEVICE_TOUCHPAD))) {
-            return;
-        }
-
-        if (udev_class & SDL_UDEV_DEVICE_JOYSTICK) {
+        if (!SDL_EVDEV_IsInputDeviceClass(udev_class)) {
             return;
         }
 
