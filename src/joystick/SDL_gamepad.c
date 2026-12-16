@@ -224,6 +224,7 @@ static const struct SDL_GamepadBlacklistWords SDL_gamepad_blacklist_words[] = {
     {" Thelio ",        GAMEPAD_BLACKLIST_ANYWHERE}, // "System76 Thelio Io 2"
 };
 
+static bool SDL_GetGamepadTypeFromMappingString(const char *mapping, SDL_GamepadType *type);
 static GamepadMapping_t *SDL_PrivateAddMappingForGUID(SDL_GUID jGUID, const char *mappingString, bool *existing, SDL_GamepadMappingPriority priority);
 static void SDL_PrivateLoadButtonMapping(SDL_Gamepad *gamepad, GamepadMapping_t *pGamepadMapping);
 static GamepadMapping_t *SDL_PrivateGetGamepadMapping(SDL_JoystickID instance_id, bool create_mapping);
@@ -701,6 +702,75 @@ static void PopMappingChangeTracking(void)
     SDL_free(tracker);
 }
 
+static void SDL_AppendTypeAndFaceToMappingString(SDL_GUID guid, const char *name, char *mapping_string, size_t mapping_string_len)
+{
+    // Make sure the mapping ends with a comma
+    size_t length = SDL_strlen(mapping_string);
+    if (length > 0 && mapping_string[length - 1] != ',') {
+        SDL_strlcat(mapping_string, ",", mapping_string_len);
+    }
+
+    SDL_GamepadType type;
+    if (!SDL_GetGamepadTypeFromMappingString(mapping_string, &type)) {
+        Uint16 vendor, product;
+        SDL_GetJoystickGUIDInfo(guid, &vendor, &product, NULL, NULL);
+        if (!name &&
+            ((vendor == 0 && product == 0) ||
+             (vendor == USB_VENDOR_NINTENDO &&
+              (product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_RIGHT ||
+               product == USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_RIGHT ||
+               product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_GRIP)))) {
+            // The type of these controllers depends on the joystick name,
+            // so don't set it universally for this mapping.
+            return;
+        }
+
+        type = SDL_GetGamepadTypeFromGUID(guid, name);
+        if (type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD) {
+            SDL_strlcat(mapping_string, SDL_GAMEPAD_TYPE_FIELD, mapping_string_len);
+            SDL_strlcat(mapping_string, SDL_GetGamepadStringForType(type), mapping_string_len);
+            SDL_strlcat(mapping_string, ",", mapping_string_len);
+        }
+    }
+
+    if (!SDL_strstr(mapping_string, "," SDL_GAMEPAD_FACE_FIELD)) {
+        const char *face = NULL;
+
+        if (SDL_strstr(mapping_string, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS")) {
+            face = "axby";
+        } else if (SDL_strstr(mapping_string, "SDL_GAMECONTROLLER_USE_BUTTON_LABELS")) {
+            face = "bayx";
+        } else {
+            switch (type) {
+            case SDL_GAMEPAD_TYPE_PS3:
+            case SDL_GAMEPAD_TYPE_PS4:
+            case SDL_GAMEPAD_TYPE_PS5:
+                face = "sony";
+                break;
+            case SDL_GAMEPAD_TYPE_NES:
+            case SDL_GAMEPAD_TYPE_SNES:
+            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+                face = "bayx";
+                break;
+            case SDL_GAMEPAD_TYPE_GAMECUBE:
+                face = "axby";
+                break;
+            default:
+                // ABXY is the default, and N64 and Wii controllers don't have a diamond of face buttons
+                break;
+            }
+        }
+        if (face) {
+            SDL_strlcat(mapping_string, SDL_GAMEPAD_FACE_FIELD, mapping_string_len);
+            SDL_strlcat(mapping_string, face, mapping_string_len);
+            SDL_strlcat(mapping_string, ",", mapping_string_len);
+        }
+    }
+}
+
 #ifdef SDL_PLATFORM_ANDROID
 /*
  * Helper function to guess at a mapping based on the elements reported for this gamepad
@@ -738,6 +808,7 @@ static GamepadMapping_t *SDL_CreateMappingForAndroidGamepad(SDL_GUID guid)
                     SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (R),a:b1,b:b2,guide:b5,leftshoulder:b9,leftstick:b8,leftx:a1~,lefty:a0,rightshoulder:b15,start:b6,x:b0,y:b3,paddle1:b10,paddle3:b16,", sizeof(mapping_string));
                 }
             }
+            SDL_AppendTypeAndFaceToMappingString(guid, NULL, mapping_string, sizeof(mapping_string));
         }
     } else {
         button_mask = SDL_Swap16LE(*(Uint16 *)(&guid.data[sizeof(guid.data) - 4]));
@@ -823,6 +894,7 @@ static GamepadMapping_t *SDL_CreateMappingForAndroidGamepad(SDL_GUID guid)
         if (axis_mask & (1 << SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
             SDL_strlcat(mapping_string, "righttrigger:a5,", sizeof(mapping_string));
         }
+        SDL_AppendTypeAndFaceToMappingString(guid, NULL, mapping_string, sizeof(mapping_string));
     }
     return SDL_PrivateAddMappingForGUID(guid, mapping_string, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
 }
@@ -1430,6 +1502,8 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
             }
         }
     }
+
+    SDL_AppendTypeAndFaceToMappingString(guid, NULL, mapping_string, sizeof(mapping_string));
 
     return SDL_PrivateAddMappingForGUID(guid, mapping_string, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
 }
@@ -2519,6 +2593,8 @@ static GamepadMapping_t *SDL_PrivateGenerateAutomaticGamepadMapping(const char *
     SDL_PrivateAppendToMappingString(mapping, sizeof(mapping), "lefttrigger", &raw_map->lefttrigger);
     SDL_PrivateAppendToMappingString(mapping, sizeof(mapping), "righttrigger", &raw_map->righttrigger);
     SDL_PrivateAppendToMappingString(mapping, sizeof(mapping), "touchpad", &raw_map->touchpad);
+
+    SDL_AppendTypeAndFaceToMappingString(guid, name, mapping, sizeof(mapping));
 
     return SDL_PrivateAddMappingForGUID(guid, mapping, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
 }
