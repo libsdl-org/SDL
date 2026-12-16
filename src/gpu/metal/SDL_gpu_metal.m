@@ -4001,7 +4001,7 @@ static bool METAL_INTERNAL_IsFenceFinished(
         MetalFence *fence
 ) {
     MTLCommandBufferStatus status = fence->commandBuffer.status;
-    return status == MTLCommandBufferStatusCompleted;
+    return status == MTLCommandBufferStatusCompleted || status == MTLCommandBufferStatusError;
 }
 
 static bool METAL_WaitForFences(
