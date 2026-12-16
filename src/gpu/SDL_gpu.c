@@ -2085,6 +2085,7 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
             commandBufferHeader->render_pass.max_viewport_height = SDL_min(commandBufferHeader->render_pass.max_viewport_height, textureHeader->info.height);
         }
         commandBufferHeader->render_pass.num_color_targets = render_pass_info->num_color_targets;
+
         if (render_pass_info->depth_stencil_target_info != NULL) {
             commandBufferHeader->render_pass.depth_stencil_target = render_pass_info->depth_stencil_target_info->texture;
 
@@ -2659,6 +2660,13 @@ void SDL_BeginGPUOcclusionQuery(
         return;
     }
 
+    if(RENDERPASS_DEVICE->debug_mode) {
+        if (offset / 8 > MAX_OCCLUSION_QUERIES_PER_PASS) {
+            SDL_assert_release(!"Occlusion offset exceeds the limit!");
+            return;
+        }
+    }
+
     RENDERPASS_DEVICE->BeginOcclusionQuery(
         RENDERPASS_COMMAND_BUFFER,
         type,
@@ -2672,6 +2680,13 @@ void SDL_EndGPUOcclusionQuery(
     CHECK_PARAM(render_pass == NULL) {
         SDL_InvalidParamError("render_pass");
         return;
+    }
+
+    if(RENDERPASS_DEVICE->debug_mode) {
+        if (offset / 8 > MAX_OCCLUSION_QUERIES_PER_PASS) {
+            SDL_assert_release(!"Occlusion offset exceeds the limit!");
+            return;
+        }
     }
 
     RENDERPASS_DEVICE->EndOcclusionQuery(
