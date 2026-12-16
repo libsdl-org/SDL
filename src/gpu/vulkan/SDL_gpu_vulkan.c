@@ -1110,12 +1110,12 @@ typedef struct VulkanCommandBuffer
     bool swapchainRequested;
     bool isDefrag; // Whether this CB was created for defragging
 
-    VkQueryPool occlusionQueryPool;
+    VkQueryPool occlusionQueryPool; // FIXME: these should be pooled and acquired on demand
     SDL_GPUBuffer *occlusionBuffer; // optionally set by BeginRenderPass
     Uint32 occlusionQueryOffsets[MAX_OCCLUSION_QUERIES_PER_PASS];
     Uint32 occlusionQueryCount;
 
-    VkQueryPool timestampQueryPool;
+    VkQueryPool timestampQueryPool; // FIXME: these should be pooled and acquired on demand
     SDL_GPUBuffer *timestampBuffer; // optionally set by BeginRenderPass
     Uint32 passStartTimestampOffset;
     Uint32 passEndTimestampOffset;
@@ -3279,15 +3279,19 @@ static void VULKAN_INTERNAL_DestroyCommandPool(
         SDL_free(commandBuffer->usedFramebuffers);
         SDL_free(commandBuffer->usedUniformBuffers);
 
-        renderer->vkDestroyQueryPool(
-            renderer->logicalDevice,
-            commandBuffer->occlusionQueryPool,
-            NULL);
+        if (commandBuffer->occlusionQueryPool) {
+            renderer->vkDestroyQueryPool(
+                renderer->logicalDevice,
+                commandBuffer->occlusionQueryPool,
+                NULL);
+        }
 
-        renderer->vkDestroyQueryPool(
-            renderer->logicalDevice,
-            commandBuffer->timestampQueryPool,
-            NULL);
+        if (commandBuffer->timestampQueryPool) {
+            renderer->vkDestroyQueryPool(
+                renderer->logicalDevice,
+                commandBuffer->timestampQueryPool,
+                NULL);
+        }
 
         SDL_free(commandBuffer);
     }
@@ -8321,9 +8325,8 @@ static void VULKAN_BeginRenderPass(
     }
     vulkanCommandBuffer->readWriteFragmentStorageBufferCount = numReadWriteFragmentStorageBufferBindings;
 
-    vulkanCommandBuffer->occlusionBuffer = occlusionBuffer;
-
-    if (vulkanCommandBuffer->occlusionBuffer != NULL) {
+    if (vulkanCommandBuffer->occlusionQueryPool) {
+        vulkanCommandBuffer->occlusionBuffer = occlusionBuffer;
         renderer->vkCmdResetQueryPool(
             vulkanCommandBuffer->commandBuffer,
             vulkanCommandBuffer->occlusionQueryPool,
@@ -8331,17 +8334,19 @@ static void VULKAN_BeginRenderPass(
             MAX_OCCLUSION_QUERIES_PER_PASS);
     }
 
-    if (renderPassInfo->timestamp_info != NULL) {
-        vulkanCommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
-        vulkanCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
-        vulkanCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
+    if (vulkanCommandBuffer->timestampQueryPool) {
+        if (renderPassInfo->timestamp_info != NULL) {
+            vulkanCommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
+            vulkanCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
+            vulkanCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
 
-        // We have to reset the query pool before any usage and before the render pass.
-        renderer->vkCmdResetQueryPool(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->timestampQueryPool,
-            0,
-            32); // just reset the whole thing as if it were maxed out
+            // We have to reset the query pool before any usage and before the render pass.
+            renderer->vkCmdResetQueryPool(
+                vulkanCommandBuffer->commandBuffer,
+                vulkanCommandBuffer->timestampQueryPool,
+                0,
+                32); // just reset the whole thing as if it were maxed out
+        }
     }
 
     VkRenderPassBeginInfo renderPassBeginInfo;
@@ -8531,14 +8536,16 @@ static void VULKAN_BeginOcclusionQuery(
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
 
-    vulkanCommandBuffer->occlusionQueryOffsets[vulkanCommandBuffer->occlusionQueryCount] = offset;
-    vulkanCommandBuffer->occlusionQueryCount += 1;
+    if (vulkanCommandBuffer->occlusionBuffer != NULL) {
+        vulkanCommandBuffer->occlusionQueryOffsets[vulkanCommandBuffer->occlusionQueryCount] = offset;
+        vulkanCommandBuffer->occlusionQueryCount += 1;
 
-    renderer->vkCmdBeginQuery(
-        vulkanCommandBuffer->commandBuffer,
-        vulkanCommandBuffer->occlusionQueryPool,
-        offset / 8,
-        type == SDL_GPU_OCCLUSION_QUERY_PRECISE ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+        renderer->vkCmdBeginQuery(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->occlusionQueryPool,
+            offset / 8,
+            type == SDL_GPU_OCCLUSION_QUERY_PRECISE ? VK_QUERY_CONTROL_PRECISE_BIT : 0);
+    }
 }
 
 static void VULKAN_EndOcclusionQuery(
@@ -8548,10 +8555,12 @@ static void VULKAN_EndOcclusionQuery(
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
 
-    renderer->vkCmdEndQuery(
-        vulkanCommandBuffer->commandBuffer,
-        vulkanCommandBuffer->occlusionQueryPool,
-        offset / 8);
+    if (vulkanCommandBuffer->occlusionBuffer != NULL) {
+        renderer->vkCmdEndQuery(
+            vulkanCommandBuffer->commandBuffer,
+            vulkanCommandBuffer->occlusionQueryPool,
+            offset / 8);
+    }
 }
 
 static void VULKAN_EndRenderPass(
@@ -8818,24 +8827,26 @@ static void VULKAN_BeginComputePass(
             buffer);
     }
 
-    if (computePassInfo->timestamp_info != NULL) {
-        vulkanCommandBuffer->timestampBuffer = computePassInfo->timestamp_info->timestamp_buffer;
-        vulkanCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
-        vulkanCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
+    if (vulkanCommandBuffer->timestampQueryPool) {
+        if (computePassInfo->timestamp_info != NULL) {
+            vulkanCommandBuffer->timestampBuffer = computePassInfo->timestamp_info->timestamp_buffer;
+            vulkanCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
+            vulkanCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
 
-        renderer->vkCmdResetQueryPool(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->timestampQueryPool,
-            0,
-            2);
+            renderer->vkCmdResetQueryPool(
+                vulkanCommandBuffer->commandBuffer,
+                vulkanCommandBuffer->timestampQueryPool,
+                0,
+                2);
 
-        // Timestamp begin
-        // This is written when all previous commands have been reached
-        renderer->vkCmdWriteTimestamp(
-            vulkanCommandBuffer->commandBuffer,
-            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-            vulkanCommandBuffer->timestampQueryPool,
-            0);
+            // Timestamp begin
+            // This is written when all previous commands have been reached
+            renderer->vkCmdWriteTimestamp(
+                vulkanCommandBuffer->commandBuffer,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                vulkanCommandBuffer->timestampQueryPool,
+                0);
+        }
     }
 }
 
@@ -9427,24 +9438,26 @@ static void VULKAN_BeginCopyPass(
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
 
-    if (copyPassInfo->timestamp_info != NULL) {
-        vulkanCommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
-        vulkanCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
-        vulkanCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
+    if (vulkanCommandBuffer->timestampQueryPool) {
+        if (copyPassInfo->timestamp_info != NULL) {
+            vulkanCommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
+            vulkanCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
+            vulkanCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
 
-        renderer->vkCmdResetQueryPool(
-            vulkanCommandBuffer->commandBuffer,
-            vulkanCommandBuffer->timestampQueryPool,
-            0,
-            2);
+            renderer->vkCmdResetQueryPool(
+                vulkanCommandBuffer->commandBuffer,
+                vulkanCommandBuffer->timestampQueryPool,
+                0,
+                2);
 
-        // Timestamp begin
-        // This is written when all previous commands have been reached
-        renderer->vkCmdWriteTimestamp(
-            vulkanCommandBuffer->commandBuffer,
-            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
-            vulkanCommandBuffer->timestampQueryPool,
-            0);
+            // Timestamp begin
+            // This is written when all previous commands have been reached
+            renderer->vkCmdWriteTimestamp(
+                vulkanCommandBuffer->commandBuffer,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                vulkanCommandBuffer->timestampQueryPool,
+                0);
+        }
     }
 }
 
@@ -10062,43 +10075,7 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
     VkCommandBufferAllocateInfo allocateInfo;
     VkResult vulkanResult;
     VkCommandBuffer commandBufferHandle;
-    VkQueryPool occlusionQueryPool, timestampQueryPool;
     VulkanCommandBuffer *commandBuffer;
-
-    VkQueryPoolCreateInfo vkQueryPoolCreateInfo;
-    vkQueryPoolCreateInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
-    vkQueryPoolCreateInfo.pNext = NULL;
-    vkQueryPoolCreateInfo.flags = 0;
-    vkQueryPoolCreateInfo.pipelineStatistics = 0;
-    vkQueryPoolCreateInfo.queryCount = MAX_OCCLUSION_QUERIES_PER_PASS;
-    vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_OCCLUSION;
-
-    VkResult result = renderer->vkCreateQueryPool(
-        renderer->logicalDevice,
-        &vkQueryPoolCreateInfo,
-        NULL,
-        &occlusionQueryPool);
-
-    if (result != VK_SUCCESS) {
-        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create occlusion query pool when allocating command buffer!");
-        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s %s", "vkCreateQueryPool", VkErrorMessages(result));
-        return false;
-    }
-
-    vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
-    vkQueryPoolCreateInfo.queryCount = 32; // Max multiview count is 16 and we write beginning and end of renderpass
-
-    result = renderer->vkCreateQueryPool(
-        renderer->logicalDevice,
-        &vkQueryPoolCreateInfo,
-        NULL,
-        &timestampQueryPool);
-
-    if (result != VK_SUCCESS) {
-        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp query pool when allocating command buffer!");
-        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s %s", "vkCreateQueryPool", VkErrorMessages(result));
-        return false;
-    }
 
     vulkanCommandPool->inactiveCommandBufferCapacity += 1;
 
@@ -10217,8 +10194,38 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
 
     commandBuffer->swapchainRequested = false;
 
-    commandBuffer->occlusionQueryPool = occlusionQueryPool;
-    commandBuffer->timestampQueryPool = timestampQueryPool;
+    VkQueryPoolCreateInfo vkQueryPoolCreateInfo;
+    vkQueryPoolCreateInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+    vkQueryPoolCreateInfo.pNext = NULL;
+    vkQueryPoolCreateInfo.flags = 0;
+    vkQueryPoolCreateInfo.pipelineStatistics = 0;
+    vkQueryPoolCreateInfo.queryCount = MAX_OCCLUSION_QUERIES_PER_PASS;
+    vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_OCCLUSION;
+
+    VkResult result = renderer->vkCreateQueryPool(
+        renderer->logicalDevice,
+        &vkQueryPoolCreateInfo,
+        NULL,
+        &commandBuffer->occlusionQueryPool);
+
+    if (result != VK_SUCCESS) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create occlusion query pool when allocating command buffer!");
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s %s", "vkCreateQueryPool", VkErrorMessages(result));
+    }
+
+    vkQueryPoolCreateInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+    vkQueryPoolCreateInfo.queryCount = 32; // Max multiview count is 16 and we write beginning and end of renderpass
+
+    result = renderer->vkCreateQueryPool(
+        renderer->logicalDevice,
+        &vkQueryPoolCreateInfo,
+        NULL,
+        &commandBuffer->timestampQueryPool);
+
+    if (result != VK_SUCCESS) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp query pool when allocating command buffer!");
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s %s", "vkCreateQueryPool", VkErrorMessages(result));
+    }
 
     // Pool it!
 
