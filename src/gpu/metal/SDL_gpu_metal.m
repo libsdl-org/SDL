@@ -2701,7 +2701,7 @@ static void METAL_BindGraphicsPipeline(
         }
 
         if (pipeline->header.num_vertex_readwrite_storage_textures > 0) {
-            [metalCommandBuffer->renderEncoder setFragmentTextures:metalCommandBuffer->vertexReadWriteStorageTextures
+            [metalCommandBuffer->renderEncoder setVertexTextures:metalCommandBuffer->vertexReadWriteStorageTextures
                                                   withRange:NSMakeRange(
                                                         pipeline->header.num_vertex_samplers +
                                                             pipeline->header.num_vertex_readonly_storage_textures,
@@ -2710,12 +2710,12 @@ static void METAL_BindGraphicsPipeline(
 
         NSUInteger offsets[MAX_STORAGE_WRITE_BUFFERS] = { 0 };
         if (pipeline->header.num_vertex_readwrite_storage_buffers > 0) {
-            [metalCommandBuffer->renderEncoder setFragmentBuffers:metalCommandBuffer->vertexReadWriteStorageBuffers
+            [metalCommandBuffer->renderEncoder setVertexBuffers:metalCommandBuffer->vertexReadWriteStorageBuffers
                                                    offsets:offsets
                                                  withRange:NSMakeRange(
                                                         pipeline->header.num_vertex_uniform_buffers +
-                                                            pipeline->header.num_fragment_readonly_storage_buffers,
-                                                        pipeline->header.num_fragment_readwrite_storage_buffers)];
+                                                            pipeline->header.num_vertex_readonly_storage_buffers,
+                                                        pipeline->header.num_vertex_readwrite_storage_buffers)];
         }
 
         if (pipeline->header.num_fragment_readwrite_storage_textures > 0) {
