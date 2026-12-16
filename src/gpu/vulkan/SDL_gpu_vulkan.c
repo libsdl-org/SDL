@@ -8694,7 +8694,7 @@ static void VULKAN_EndRenderPass(
             VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
             vulkanCommandBuffer->readWriteVertexStorageTextureSubresources[i]);
     }
-    vulkanCommandBuffer->readWriteComputeStorageTextureSubresourceCount = 0;
+    vulkanCommandBuffer->readWriteVertexStorageTextureSubresourceCount = 0;
 
     for (i = 0; i < vulkanCommandBuffer->readWriteVertexStorageBufferCount; i += 1) {
         VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
@@ -8745,7 +8745,7 @@ static void VULKAN_EndRenderPass(
     SDL_zeroa(vulkanCommandBuffer->readOnlyVertexStorageTextureViewBindings);
     SDL_zeroa(vulkanCommandBuffer->readOnlyVertexStorageBufferBindings);
     SDL_zeroa(vulkanCommandBuffer->readWriteVertexStorageTextureViewBindings);
-    SDL_zeroa(vulkanCommandBuffer->readWriteFragmentStorageBufferBindings);
+    SDL_zeroa(vulkanCommandBuffer->readWriteVertexStorageBufferBindings);
     SDL_zeroa(vulkanCommandBuffer->readWriteVertexStorageTextureSubresources);
     SDL_zeroa(vulkanCommandBuffer->readWriteVertexStorageBuffers);
 
