@@ -166,6 +166,7 @@ static bool HIDAPI_Driver8BitDo_IsSupportedDevice(SDL_HIDAPI_Device *device, con
         case USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS:
         case USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS_2_4G:
         case USB_PRODUCT_8BITDO_ULTIMATE3:
+        case USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS:
             return true;
         default:
             break;
@@ -206,7 +207,8 @@ static bool HIDAPI_Driver8BitDo_InitDevice(SDL_HIDAPI_Device *device)
                device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS ||
                device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS_2_4G) {
         // The Ultimate 2C controller has no sensor or rumble support
-    } else if (device->product_id == USB_PRODUCT_8BITDO_ULTIMATE3) {
+    } else if (device->product_id == USB_PRODUCT_8BITDO_ULTIMATE3 ||
+               (false && device->product_id == USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS)) {
         // Supported by default
         ctx->sensors_supported = true;
         ctx->rumble_supported = true;
@@ -239,6 +241,10 @@ static bool HIDAPI_Driver8BitDo_InitDevice(SDL_HIDAPI_Device *device)
             }
             SDL_Delay(10);
         }
+    } else if (device->product_id == USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS) {
+        // The Ultimate 3C+ controller has rumble, but no sensor support
+        ctx->rumble_supported = true;
+        ctx->powerstate_supported = true;
     } else {
         Uint8 data[USB_PACKET_LENGTH];
         const int MAX_ATTEMPTS = 5;
@@ -279,6 +285,8 @@ static bool HIDAPI_Driver8BitDo_InitDevice(SDL_HIDAPI_Device *device)
         HIDAPI_SetDeviceName(device, "8BitDo Pro 2");
     } else if (device->product_id == USB_PRODUCT_8BITDO_PRO_3) {
         HIDAPI_SetDeviceName(device, "8BitDo Pro 3");
+    } else if (device->product_id == USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS) {
+        HIDAPI_SetDeviceName(device, "8BitDo Ultimate 3C+");
     }
 
     return HIDAPI_JoystickConnected(device, NULL);
@@ -336,6 +344,7 @@ static Uint64 HIDAPI_Driver8BitDo_GetIMURateForProductID(SDL_HIDAPI_Device *devi
             return 1000;
         }
     case USB_PRODUCT_8BITDO_ULTIMATE3:
+    case USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS:
         return 120;
     default:
         return 120;
@@ -359,7 +368,8 @@ static bool HIDAPI_Driver8BitDo_OpenJoystick(SDL_HIDAPI_Device *device, SDL_Joys
         device->product_id == USB_PRODUCT_8BITDO_PRO_2_BT ||
         device->product_id == USB_PRODUCT_8BITDO_PRO_3 ||
         device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2_BT ||
-        device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2_WIRELESS) {
+        device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2_WIRELESS ||
+        device->product_id == USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS) {
 		// This controller has additional buttons
         joystick->nbuttons = SDL_GAMEPAD_NUM_8BITDO_BUTTONS;
     } else if (device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRED ||
