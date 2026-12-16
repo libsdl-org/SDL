@@ -207,8 +207,7 @@ static bool HIDAPI_Driver8BitDo_InitDevice(SDL_HIDAPI_Device *device)
                device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS ||
                device->product_id == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS_2_4G) {
         // The Ultimate 2C controller has no sensor or rumble support
-    } else if (device->product_id == USB_PRODUCT_8BITDO_ULTIMATE3 ||
-               (false && device->product_id == USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS)) {
+    } else if (device->product_id == USB_PRODUCT_8BITDO_ULTIMATE3) {
         // Supported by default
         ctx->sensors_supported = true;
         ctx->rumble_supported = true;
