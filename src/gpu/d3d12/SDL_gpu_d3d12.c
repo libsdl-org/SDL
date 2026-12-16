@@ -1659,6 +1659,10 @@ static void D3D12_INTERNAL_DestroyCommandBuffer(D3D12CommandBuffer *commandBuffe
     if (commandBuffer->commandAllocator) {
         ID3D12CommandAllocator_Release(commandBuffer->commandAllocator);
     }
+
+    ID3D12QueryHeap_Release(commandBuffer->occlusionQueryHeap);
+    ID3D12QueryHeap_Release(commandBuffer->timestampQueryHeap);
+
     SDL_free(commandBuffer->presentDatas);
     SDL_free(commandBuffer->usedTextures);
     SDL_free(commandBuffer->usedBuffers);
