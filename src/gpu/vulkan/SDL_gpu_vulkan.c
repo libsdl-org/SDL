@@ -8334,8 +8334,8 @@ static void VULKAN_BeginRenderPass(
             MAX_OCCLUSION_QUERIES_PER_PASS);
     }
 
-    if (vulkanCommandBuffer->timestampQueryPool) {
-        if (renderPassInfo->timestamp_info != NULL) {
+    if (renderPassInfo->timestamp_info != NULL) {
+        if (vulkanCommandBuffer->timestampQueryPool) {
             vulkanCommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
             vulkanCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
             vulkanCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
@@ -8827,8 +8827,8 @@ static void VULKAN_BeginComputePass(
             buffer);
     }
 
-    if (vulkanCommandBuffer->timestampQueryPool) {
-        if (computePassInfo->timestamp_info != NULL) {
+    if (computePassInfo->timestamp_info != NULL) {
+        if (vulkanCommandBuffer->timestampQueryPool) {
             vulkanCommandBuffer->timestampBuffer = computePassInfo->timestamp_info->timestamp_buffer;
             vulkanCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
             vulkanCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
@@ -9438,8 +9438,8 @@ static void VULKAN_BeginCopyPass(
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
 
-    if (vulkanCommandBuffer->timestampQueryPool) {
-        if (copyPassInfo->timestamp_info != NULL) {
+    if (copyPassInfo->timestamp_info != NULL) {
+        if (vulkanCommandBuffer->timestampQueryPool) {
             vulkanCommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
             vulkanCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
             vulkanCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
@@ -10193,6 +10193,9 @@ static bool VULKAN_INTERNAL_AllocateCommandBuffer(
         commandBuffer->usedUniformBufferCapacity * sizeof(VulkanUniformBuffer *));
 
     commandBuffer->swapchainRequested = false;
+
+    commandBuffer->occlusionQueryPool = VK_NULL_HANDLE;
+    commandBuffer->timestampQueryPool = VK_NULL_HANDLE;
 
     VkQueryPoolCreateInfo vkQueryPoolCreateInfo;
     vkQueryPoolCreateInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;

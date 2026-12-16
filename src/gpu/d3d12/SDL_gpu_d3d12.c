@@ -4622,12 +4622,16 @@ static void D3D12_BeginRenderPass(
 
     // Queries
 
-    d3d12CommandBuffer->occlusionBuffer = renderPassInfo->occlusion_buffer;
+    if (d3d12CommandBuffer->occlusionQueryHeap) {
+        d3d12CommandBuffer->occlusionBuffer = renderPassInfo->occlusion_buffer;
+    }
 
     if (renderPassInfo->timestamp_info != NULL) {
-        d3d12CommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
-        d3d12CommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
-        d3d12CommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
+        if (d3d12CommandBuffer->timestampQueryHeap) {
+            d3d12CommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
+            d3d12CommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
+            d3d12CommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
+        }
     }
 
     // Read-write storage resources.
@@ -5630,18 +5634,20 @@ static void D3D12_BeginOcclusionQuery(
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer*)commandBuffer;
 
-    D3D12_QUERY_TYPE queryType = type == SDL_GPU_OCCLUSION_QUERY_PRECISE ? D3D12_QUERY_TYPE_OCCLUSION : D3D12_QUERY_TYPE_BINARY_OCCLUSION;
-    d3d12CommandBuffer->occlusionQueryOffsets[offset / 8] = offset;
-    d3d12CommandBuffer->occlusionQueryTypes[offset / 8] = queryType;
+    if (d3d12CommandBuffer->occlusionQueryHeap) {
+        D3D12_QUERY_TYPE queryType = type == SDL_GPU_OCCLUSION_QUERY_PRECISE ? D3D12_QUERY_TYPE_OCCLUSION : D3D12_QUERY_TYPE_BINARY_OCCLUSION;
+        d3d12CommandBuffer->occlusionQueryOffsets[offset / 8] = offset;
+        d3d12CommandBuffer->occlusionQueryTypes[offset / 8] = queryType;
 
-    d3d12CommandBuffer->occlusionQueryIndices[d3d12CommandBuffer->occlusionQueryCount] = offset / 8;
-    d3d12CommandBuffer->occlusionQueryCount += 1;
+        d3d12CommandBuffer->occlusionQueryIndices[d3d12CommandBuffer->occlusionQueryCount] = offset / 8;
+        d3d12CommandBuffer->occlusionQueryCount += 1;
 
-    ID3D12GraphicsCommandList_BeginQuery(
-        d3d12CommandBuffer->graphicsCommandList,
-        d3d12CommandBuffer->occlusionQueryHeap,
-        queryType,
-        offset / 8);
+        ID3D12GraphicsCommandList_BeginQuery(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->occlusionQueryHeap,
+            queryType,
+            offset / 8);
+    }
 }
 
 static void D3D12_EndOcclusionQuery(
@@ -5650,11 +5656,13 @@ static void D3D12_EndOcclusionQuery(
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer*)commandBuffer;
 
-    ID3D12GraphicsCommandList_EndQuery(
-        d3d12CommandBuffer->graphicsCommandList,
-        d3d12CommandBuffer->occlusionQueryHeap,
-        d3d12CommandBuffer->occlusionQueryTypes[offset / 8],
-        offset / 8);
+    if (d3d12CommandBuffer->occlusionQueryHeap) {
+        ID3D12GraphicsCommandList_EndQuery(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->occlusionQueryHeap,
+            d3d12CommandBuffer->occlusionQueryTypes[offset / 8],
+            offset / 8);
+    }
 }
 
 static void D3D12_EndRenderPass(
@@ -5919,16 +5927,18 @@ static void D3D12_BeginComputePass(
     }
 
     if (computePassInfo->timestamp_info != NULL) {
-        d3d12CommandBuffer->timestampBuffer = computePassInfo->timestamp_info->timestamp_buffer;
-        d3d12CommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
-        d3d12CommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
+        if (d3d12CommandBuffer->timestampQueryHeap) {
+            d3d12CommandBuffer->timestampBuffer = computePassInfo->timestamp_info->timestamp_buffer;
+            d3d12CommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
+            d3d12CommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
 
-        // Timestamp begin
-        ID3D12GraphicsCommandList_EndQuery(
-            d3d12CommandBuffer->graphicsCommandList,
-            d3d12CommandBuffer->timestampQueryHeap,
-            D3D12_QUERY_TYPE_TIMESTAMP,
-            0);
+            // Timestamp begin
+            ID3D12GraphicsCommandList_EndQuery(
+                d3d12CommandBuffer->graphicsCommandList,
+                d3d12CommandBuffer->timestampQueryHeap,
+                D3D12_QUERY_TYPE_TIMESTAMP,
+                0);
+        }
     }
 }
 
@@ -6442,16 +6452,18 @@ static void D3D12_BeginCopyPass(
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
 
     if (copyPassInfo->timestamp_info != NULL) {
-        d3d12CommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
-        d3d12CommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
-        d3d12CommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
+        if (d3d12CommandBuffer->timestampQueryHeap) {
+            d3d12CommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
+            d3d12CommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
+            d3d12CommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
 
-        // Timestamp begin
-        ID3D12GraphicsCommandList_EndQuery(
-            d3d12CommandBuffer->graphicsCommandList,
-            d3d12CommandBuffer->timestampQueryHeap,
-            D3D12_QUERY_TYPE_TIMESTAMP,
-            0);
+            // Timestamp begin
+            ID3D12GraphicsCommandList_EndQuery(
+                d3d12CommandBuffer->graphicsCommandList,
+                d3d12CommandBuffer->timestampQueryHeap,
+                D3D12_QUERY_TYPE_TIMESTAMP,
+                0);
+        }
     }
 }
 
@@ -7977,44 +7989,10 @@ static bool D3D12_INTERNAL_AllocateCommandBuffer(
     ID3D12CommandAllocator *commandAllocator;
     ID3D12GraphicsCommandList *commandList;
     D3D12_QUERY_HEAP_DESC queryHeapDesc;
-    ID3D12QueryHeap *occlusionQueryHeap;
-    ID3D12QueryHeap *timestampQueryHeap;
 
     commandBuffer = (D3D12CommandBuffer *)SDL_calloc(1, sizeof(D3D12CommandBuffer));
     if (!commandBuffer) {
         SET_STRING_ERROR_AND_RETURN("Failed to create ID3D12CommandList. Out of Memory", false);
-    }
-
-    queryHeapDesc.Type = D3D12_QUERY_HEAP_TYPE_OCCLUSION;
-    queryHeapDesc.Count = MAX_OCCLUSION_QUERIES_PER_PASS;
-    queryHeapDesc.NodeMask = 0;
-
-    res = ID3D12Device_CreateQueryHeap(
-        renderer->device,
-        &queryHeapDesc,
-        D3D_GUID(D3D_IID_ID3D12QueryHeap),
-        (void **)&occlusionQueryHeap);
-
-    if (FAILED(res)) {
-        D3D12_INTERNAL_SetError(renderer, "Failed to create occlusion query heap", res);
-        D3D12_INTERNAL_DestroyCommandBuffer(commandBuffer);
-        return false;
-    }
-
-    queryHeapDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
-    queryHeapDesc.Count = 2;
-    queryHeapDesc.NodeMask = 0;
-
-    res = ID3D12Device_CreateQueryHeap(
-        renderer->device,
-        &queryHeapDesc,
-        D3D_GUID(D3D_IID_ID3D12QueryHeap),
-        (void **)&timestampQueryHeap);
-
-    if (FAILED(res)) {
-        D3D12_INTERNAL_SetError(renderer, "Failed to create timestamp query heap", res);
-        D3D12_INTERNAL_DestroyCommandBuffer(commandBuffer);
-        return false;
     }
 
     res = ID3D12Device_CreateCommandAllocator(
@@ -8047,11 +8025,6 @@ static bool D3D12_INTERNAL_AllocateCommandBuffer(
 
     commandBuffer->renderer = renderer;
     commandBuffer->inFlightFence = NULL;
-
-    commandBuffer->occlusionQueryHeap = occlusionQueryHeap;
-    commandBuffer->occlusionBuffer = NULL;
-    commandBuffer->occlusionQueryCount = 0;
-    commandBuffer->timestampQueryHeap = timestampQueryHeap;
 
     // Window handling
     commandBuffer->presentDataCapacity = 1;
@@ -8121,6 +8094,40 @@ static bool D3D12_INTERNAL_AllocateCommandBuffer(
         D3D12_INTERNAL_DestroyCommandBuffer(commandBuffer);
         SET_STRING_ERROR_AND_RETURN("Failed to create ID3D12CommandList. Out of Memory", false);
     }
+
+    commandBuffer->occlusionQueryHeap = NULL;
+    commandBuffer->occlusionBuffer = NULL;
+    commandBuffer->occlusionQueryCount = 0;
+    commandBuffer->timestampQueryHeap = NULL;
+
+    queryHeapDesc.Type = D3D12_QUERY_HEAP_TYPE_OCCLUSION;
+    queryHeapDesc.Count = MAX_OCCLUSION_QUERIES_PER_PASS;
+    queryHeapDesc.NodeMask = 0;
+
+    res = ID3D12Device_CreateQueryHeap(
+        renderer->device,
+        &queryHeapDesc,
+        D3D_GUID(D3D_IID_ID3D12QueryHeap),
+        (void **)&commandBuffer->occlusionQueryHeap);
+
+    if (FAILED(res)) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create occlusion query heap");
+    }
+
+    queryHeapDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    queryHeapDesc.Count = 2;
+    queryHeapDesc.NodeMask = 0;
+
+    res = ID3D12Device_CreateQueryHeap(
+        renderer->device,
+        &queryHeapDesc,
+        D3D_GUID(D3D_IID_ID3D12QueryHeap),
+        (void **)&commandBuffer->timestampQueryHeap);
+
+    if (FAILED(res)) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp query heap");
+    }
+
     // Add to inactive command buffer array
     renderer->availableCommandBufferCapacity += 1;
     renderer->availableCommandBuffers = resizedAvailableCommandBuffers;
