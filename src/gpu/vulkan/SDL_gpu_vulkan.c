@@ -2824,17 +2824,15 @@ static void VULKAN_INTERNAL_FullTextureMemoryBarrier(
     VulkanTextureUsageMode destinationUsageMode,
     VulkanTexture *texture)
 {
-    Uint32 layerCount = (texture->type == SDL_GPU_TEXTURETYPE_3D) ? VK_REMAINING_ARRAY_LAYERS : texture->layerCount;
-
     VULKAN_INTERNAL_TextureMemoryBarrier(
         renderer,
         commandBuffer,
         sourceUsageMode,
         destinationUsageMode,
         0,
-        texture->levelCount,
+        VK_REMAINING_MIP_LEVELS,
         0,
-        layerCount,
+        VK_REMAINING_ARRAY_LAYERS,
         texture);
 }
 
