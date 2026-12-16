@@ -47,6 +47,8 @@
 #define SDL_GAMEPAD_CRC_FIELD_SIZE      (sizeof(SDL_GAMEPAD_CRC_FIELD) - 1)
 #define SDL_GAMEPAD_TYPE_FIELD          "type:"
 #define SDL_GAMEPAD_TYPE_FIELD_SIZE     (sizeof(SDL_GAMEPAD_TYPE_FIELD) - 1)
+#define SDL_GAMEPAD_FACE_FIELD          "face:"
+#define SDL_GAMEPAD_FACE_FIELD_SIZE     (sizeof(SDL_GAMEPAD_FACE_FIELD) - 1)
 #define SDL_GAMEPAD_PLATFORM_FIELD      "platform:"
 #define SDL_GAMEPAD_PLATFORM_FIELD_SIZE (sizeof(SDL_GAMEPAD_PLATFORM_FIELD) - 1)
 #define SDL_GAMEPAD_HINT_FIELD          "hint:"
@@ -75,6 +77,16 @@
 static bool SDL_gamepads_initialized;
 static SDL_Gamepad *SDL_gamepads SDL_GUARDED_BY(SDL_joystick_lock) = NULL;
 static SDL_HashTable *SDL_gamepad_names SDL_GUARDED_BY(SDL_joystick_lock) = NULL;
+
+// The face button style of a gamepad
+typedef enum
+{
+    SDL_GAMEPAD_FACE_STYLE_UNKNOWN,
+    SDL_GAMEPAD_FACE_STYLE_ABXY,
+    SDL_GAMEPAD_FACE_STYLE_AXBY,
+    SDL_GAMEPAD_FACE_STYLE_BAYX,
+    SDL_GAMEPAD_FACE_STYLE_SONY,
+} SDL_GamepadFaceStyle;
 
 // our hard coded list of mapping support
 typedef enum
@@ -126,6 +138,7 @@ struct SDL_Gamepad
 
     const char *name _guarded;
     SDL_GamepadType type _guarded;
+    SDL_GamepadFaceStyle face_style _guarded;
     GamepadMapping_t *mapping _guarded;
     int num_bindings _guarded;
     SDL_GamepadBinding *bindings _guarded;
@@ -1046,6 +1059,21 @@ static void SDL_CreateMappingStringForSInputGamepad(Uint16 vendor, Uint16 produc
     SDL_SInputStyles_t decoded = { 0 };
     bool no_type_configured;
 
+    switch (face_style) {
+    default:
+        SDL_strlcat(mapping_string, "face:abxy,", mapping_string_len);
+        break;
+    case 2:
+        SDL_strlcat(mapping_string, "face:axby,", mapping_string_len);
+        break;
+    case 3:
+        SDL_strlcat(mapping_string, "face:bayx,", mapping_string_len);
+        break;
+    case 4:
+        SDL_strlcat(mapping_string, "face:sony,", mapping_string_len);
+        break;
+    }
+
     // Interpret the mapping string
     // dynamically based on the feature responses
     decoded.misc_style = (SInput_MiscStyleType)(version % SINPUT_MISCSTYLE_MAX);
@@ -1072,7 +1100,7 @@ static void SDL_CreateMappingStringForSInputGamepad(Uint16 vendor, Uint16 produc
 
     /* Use a gamepad type with a matching face button style.
      * Try to find an actual matching gamepad type, otherwise fall
-     * back to SDL_GAMEPAD_TYPE_STANDARD<_face button style> */
+     * back to SDL_GAMEPAD_TYPE_STANDARD */
     /* FIXME -- no way to check sticks are clickable,
      * d-pad and start button present, x and y buttons present */
     switch (face_style) {
@@ -1082,17 +1110,15 @@ static void SDL_CreateMappingStringForSInputGamepad(Uint16 vendor, Uint16 produc
         }
         break;
     case 2: // axby
-        SDL_strlcat(mapping_string, "hint:!SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS:=1,", mapping_string_len);
         if (no_type_configured) {
             if (decoded.bumper_style != SINPUT_BUMPERSTYLE_NONE && decoded.trigger_style == SINPUT_TRIGGERSTYLE_ANALOG && decoded.analog_style == SINPUT_ANALOGSTYLE_LEFTRIGHT) {
                 gamepad_type = SDL_GAMEPAD_TYPE_GAMECUBE;
             } else {
-                gamepad_type = SDL_GAMEPAD_TYPE_STANDARD_AXBY;
+                gamepad_type = SDL_GAMEPAD_TYPE_STANDARD;
             }
         }
         break;
     case 3: // bayx
-        SDL_strlcat(mapping_string, "hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", mapping_string_len);
         if (no_type_configured) {
             /* assign best-match gamepad style */
             if (decoded.analog_style == SINPUT_ANALOGSTYLE_LEFTRIGHT &&
@@ -1110,13 +1136,13 @@ static void SDL_CreateMappingStringForSInputGamepad(Uint16 vendor, Uint16 produc
                 gamepad_type = SDL_GAMEPAD_TYPE_NES;
             } else {
                 /* not even so much as a 'select' button */
-                gamepad_type = SDL_GAMEPAD_TYPE_STANDARD_BAYX;
+                gamepad_type = SDL_GAMEPAD_TYPE_STANDARD;
             }
         }
         break;
     case 4: // sony
         if (no_type_configured) {
-            gamepad_type = SDL_GAMEPAD_TYPE_STANDARD_SONY;
+            gamepad_type = SDL_GAMEPAD_TYPE_STANDARD;
             if (decoded.analog_style != SINPUT_ANALOGSTYLE_LEFTRIGHT ||
                 decoded.trigger_style != SINPUT_TRIGGERSTYLE_ANALOG ||
                 decoded.meta_style == SINPUT_METASTYLE_NONE ||
@@ -1568,9 +1594,6 @@ static const char *map_StringForGamepadType[] = {
     "joyconpair",
     "gamecube",
     "steam",
-    "bayx",
-    "axby",
-    "sony",
     "nes",
     "snes",
     "n64",
@@ -2005,13 +2028,6 @@ static SDL_GamepadType SDL_GetGamepadTypeForMapping(const char *mapping, SDL_Joy
     if (!has_type_field) {
         if (SDL_strstr(mapping, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS")) {
             type = SDL_GAMEPAD_TYPE_GAMECUBE;
-        } else if (SDL_strstr(mapping, "SDL_GAMECONTROLLER_USE_BUTTON_LABELS")) {
-            /* Change only controllers which are not already b/a-swapped to standard_bayx.
-             * Controllers which are already b/a/y/x to begin with can stay as they are. */
-            if (SDL_GetGamepadButtonLabelForType(type, SDL_GAMEPAD_BUTTON_SOUTH) != SDL_GAMEPAD_BUTTON_LABEL_B ||
-                SDL_GetGamepadButtonLabelForType(type, SDL_GAMEPAD_BUTTON_EAST) != SDL_GAMEPAD_BUTTON_LABEL_A) {
-                type = SDL_GAMEPAD_TYPE_STANDARD_BAYX;
-            }
         }
     }
     return type;
@@ -2022,6 +2038,54 @@ static void SDL_UpdateGamepadType(SDL_Gamepad *gamepad)
     SDL_AssertJoysticksLocked();
 
     gamepad->type = SDL_GetGamepadTypeForMapping(gamepad->mapping->mapping, gamepad->joystick->instance_id);
+}
+
+static SDL_GamepadFaceStyle SDL_GetGamepadFaceStyleFromString(const char *string)
+{
+    if (SDL_strcmp(string, "abxy") == 0) {
+        return SDL_GAMEPAD_FACE_STYLE_ABXY;
+    } else if (SDL_strcmp(string, "axby") == 0) {
+        return SDL_GAMEPAD_FACE_STYLE_AXBY;
+    } else if (SDL_strcmp(string, "bayx") == 0) {
+        return SDL_GAMEPAD_FACE_STYLE_BAYX;
+    } else if (SDL_strcmp(string, "sony") == 0) {
+        return SDL_GAMEPAD_FACE_STYLE_SONY;
+    } else {
+        return SDL_GAMEPAD_FACE_STYLE_UNKNOWN;
+    }
+}
+
+static void SDL_UpdateGamepadFaceStyle(SDL_Gamepad *gamepad)
+{
+    char *face_string, *comma;
+
+    SDL_AssertJoysticksLocked();
+
+    gamepad->face_style = SDL_GAMEPAD_FACE_STYLE_UNKNOWN;
+
+    face_string = SDL_strstr(gamepad->mapping->mapping, SDL_GAMEPAD_FACE_FIELD);
+    if (face_string) {
+        face_string += SDL_GAMEPAD_FACE_FIELD_SIZE;
+        comma = SDL_strchr(face_string, ',');
+        if (comma) {
+            *comma = '\0';
+            gamepad->face_style = SDL_GetGamepadFaceStyleFromString(face_string);
+            *comma = ',';
+        } else {
+            gamepad->face_style = SDL_GetGamepadFaceStyleFromString(face_string);
+        }
+    }
+
+    if (gamepad->face_style == SDL_GAMEPAD_FACE_STYLE_UNKNOWN &&
+        SDL_strstr(gamepad->mapping->mapping, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS") != NULL) {
+        // This controller uses GameCube button style
+        gamepad->face_style = SDL_GAMEPAD_FACE_STYLE_AXBY;
+    }
+    if (gamepad->face_style == SDL_GAMEPAD_FACE_STYLE_UNKNOWN &&
+        SDL_strstr(gamepad->mapping->mapping, "SDL_GAMECONTROLLER_USE_BUTTON_LABELS") != NULL) {
+        // This controller uses Nintendo button style
+        gamepad->face_style = SDL_GAMEPAD_FACE_STYLE_BAYX;
+    }
 }
 
 static void SDL_FixupHIDAPIMapping(SDL_Gamepad *gamepad)
@@ -2098,6 +2162,7 @@ static void SDL_PrivateLoadButtonMapping(SDL_Gamepad *gamepad, GamepadMapping_t 
     }
 
     SDL_UpdateGamepadType(gamepad);
+    SDL_UpdateGamepadFaceStyle(gamepad);
 
     SDL_PrivateParseGamepadConfigString(gamepad, pGamepadMapping->mapping);
 
@@ -3676,7 +3741,6 @@ bool SDL_GetGamepadButton(SDL_Gamepad *gamepad, SDL_GamepadButton button)
 SDL_GamepadButtonLabel SDL_GetGamepadButtonLabelForType(SDL_GamepadType type, SDL_GamepadButton button)
 {
     switch (type) {
-    case SDL_GAMEPAD_TYPE_STANDARD_SONY:
     case SDL_GAMEPAD_TYPE_PS3:
     case SDL_GAMEPAD_TYPE_PS4:
     case SDL_GAMEPAD_TYPE_PS5:
@@ -3693,7 +3757,6 @@ SDL_GamepadButtonLabel SDL_GetGamepadButtonLabelForType(SDL_GamepadType type, SD
             break;
         }
         break;
-    case SDL_GAMEPAD_TYPE_STANDARD_BAYX:
     case SDL_GAMEPAD_TYPE_NES:
     case SDL_GAMEPAD_TYPE_SNES:
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
@@ -3714,7 +3777,6 @@ SDL_GamepadButtonLabel SDL_GetGamepadButtonLabelForType(SDL_GamepadType type, SD
         }
         break;
     case SDL_GAMEPAD_TYPE_GAMECUBE:
-    case SDL_GAMEPAD_TYPE_STANDARD_AXBY:
         switch (button) {
         case SDL_GAMEPAD_BUTTON_SOUTH:
             return SDL_GAMEPAD_BUTTON_LABEL_A;
@@ -3758,21 +3820,109 @@ SDL_GamepadButtonLabel SDL_GetGamepadButtonLabelForType(SDL_GamepadType type, SD
     return SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
 }
 
+static SDL_GamepadButtonLabel SDL_GetGamepadButtonLabelForFaceStyle(SDL_GamepadFaceStyle face_style, SDL_GamepadButton button)
+{
+    SDL_GamepadButtonLabel label = SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+
+    switch (face_style) {
+    case SDL_GAMEPAD_FACE_STYLE_ABXY:
+        switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            label = SDL_GAMEPAD_BUTTON_LABEL_A;
+            break;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            label = SDL_GAMEPAD_BUTTON_LABEL_B;
+            break;
+        case SDL_GAMEPAD_BUTTON_WEST:
+            label = SDL_GAMEPAD_BUTTON_LABEL_X;
+            break;
+        case SDL_GAMEPAD_BUTTON_NORTH:
+            label = SDL_GAMEPAD_BUTTON_LABEL_Y;
+            break;
+        default:
+            break;
+        }
+        break;
+    case SDL_GAMEPAD_FACE_STYLE_AXBY:
+        switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            label = SDL_GAMEPAD_BUTTON_LABEL_A;
+            break;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            label = SDL_GAMEPAD_BUTTON_LABEL_X;
+            break;
+        case SDL_GAMEPAD_BUTTON_WEST:
+            label = SDL_GAMEPAD_BUTTON_LABEL_B;
+            break;
+        case SDL_GAMEPAD_BUTTON_NORTH:
+            label = SDL_GAMEPAD_BUTTON_LABEL_Y;
+            break;
+        default:
+            break;
+        }
+        break;
+    case SDL_GAMEPAD_FACE_STYLE_BAYX:
+        switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            label = SDL_GAMEPAD_BUTTON_LABEL_B;
+            break;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            label = SDL_GAMEPAD_BUTTON_LABEL_A;
+            break;
+        case SDL_GAMEPAD_BUTTON_WEST:
+            label = SDL_GAMEPAD_BUTTON_LABEL_Y;
+            break;
+        case SDL_GAMEPAD_BUTTON_NORTH:
+            label = SDL_GAMEPAD_BUTTON_LABEL_X;
+            break;
+        default:
+            break;
+        }
+        break;
+    case SDL_GAMEPAD_FACE_STYLE_SONY:
+        switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            label = SDL_GAMEPAD_BUTTON_LABEL_CROSS;
+            break;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            label = SDL_GAMEPAD_BUTTON_LABEL_CIRCLE;
+            break;
+        case SDL_GAMEPAD_BUTTON_WEST:
+            label = SDL_GAMEPAD_BUTTON_LABEL_SQUARE;
+            break;
+        case SDL_GAMEPAD_BUTTON_NORTH:
+            label = SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE;
+            break;
+        default:
+            break;
+        }
+        break;
+    default:
+        break;
+    }
+    return label;
+}
+
 /**
  * Get the label of a button on a gamepad.
  */
 SDL_GamepadButtonLabel SDL_GetGamepadButtonLabel(SDL_Gamepad *gamepad, SDL_GamepadButton button)
 {
     SDL_GamepadType type;
+    SDL_GamepadFaceStyle face_style;
 
     SDL_LockJoysticks();
     {
         CHECK_GAMEPAD_MAGIC(gamepad, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
 
         type = gamepad->type;
+        face_style = gamepad->face_style;
     }
     SDL_UnlockJoysticks();
 
+    if (face_style != SDL_GAMEPAD_FACE_STYLE_UNKNOWN) {
+        return SDL_GetGamepadButtonLabelForFaceStyle(face_style, button);
+    }
     return SDL_GetGamepadButtonLabelForType(type, button);
 }
 
