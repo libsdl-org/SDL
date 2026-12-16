@@ -5176,42 +5176,44 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
         if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
             renderer->timestampCounterSet = nil;
 
-            id<MTLCounterSet> timestampCounterSet = METAL_INTERNAL_GetCounterSets(
-                renderer->device,
-                MTLCommonCounterSetTimestamp);
+            if ([device supportsCounterSampling:MTLCounterSamplingPointAtStageBoundary]) {
+                id<MTLCounterSet> timestampCounterSet = METAL_INTERNAL_GetCounterSets(
+                    renderer->device,
+                    MTLCommonCounterSetTimestamp);
 
-            if (CounterSetContainsCounter(timestampCounterSet, MTLCommonCounterTimestamp)) {
-                renderer->timestampCounterSet = timestampCounterSet;
+                if (CounterSetContainsCounter(timestampCounterSet, MTLCommonCounterTimestamp)) {
+                    renderer->timestampCounterSet = timestampCounterSet;
 
-                // Set up timestamp sample
-                MTLTimestamp cpuStartTimestamp = 0;
-                MTLTimestamp gpuStartTimestamp = 0;
+                    // Set up timestamp sample
+                    MTLTimestamp cpuStartTimestamp = 0;
+                    MTLTimestamp gpuStartTimestamp = 0;
 
-                [device sampleTimestamps:&cpuStartTimestamp
-                            gpuTimestamp:&gpuStartTimestamp];
+                    [device sampleTimestamps:&cpuStartTimestamp
+                                gpuTimestamp:&gpuStartTimestamp];
 
 
-                renderer->cpuStartTimestamp = (double)cpuStartTimestamp;
-                renderer->gpuStartTimestamp = (double)gpuStartTimestamp;
+                    renderer->cpuStartTimestamp = (double)cpuStartTimestamp;
+                    renderer->gpuStartTimestamp = (double)gpuStartTimestamp;
 
-                id<MTLCommandBuffer> timestampCommandBuffer = [renderer->queue commandBuffer];
+                    id<MTLCommandBuffer> timestampCommandBuffer = [renderer->queue commandBuffer];
 
-                [timestampCommandBuffer addCompletedHandler:^(id<MTLCommandBuffer> _Nonnull commandBuffer) {
-                    MTLTimestamp cpuFinalTimestamp = 0;
-                    MTLTimestamp gpuFinalTimestamp = 0;
+                    [timestampCommandBuffer addCompletedHandler:^(id<MTLCommandBuffer> _Nonnull commandBuffer) {
+                        MTLTimestamp cpuFinalTimestamp = 0;
+                        MTLTimestamp gpuFinalTimestamp = 0;
 
-                    [device sampleTimestamps:&cpuFinalTimestamp
-                                gpuTimestamp:&gpuFinalTimestamp];
+                        [device sampleTimestamps:&cpuFinalTimestamp
+                                    gpuTimestamp:&gpuFinalTimestamp];
 
-                    double cpuTimeSpan = (double)cpuFinalTimestamp - renderer->cpuStartTimestamp;
-                    double gpuTimeSpan = (double)gpuFinalTimestamp - renderer->gpuStartTimestamp;
-                    renderer->timestampPeriod = cpuTimeSpan / gpuTimeSpan;
-                }];
+                        double cpuTimeSpan = (double)cpuFinalTimestamp - renderer->cpuStartTimestamp;
+                        double gpuTimeSpan = (double)gpuFinalTimestamp - renderer->gpuStartTimestamp;
+                        renderer->timestampPeriod = cpuTimeSpan / gpuTimeSpan;
+                    }];
 
-                [timestampCommandBuffer commit];
-                [timestampCommandBuffer waitUntilCompleted];
+                    [timestampCommandBuffer commit];
+                    [timestampCommandBuffer waitUntilCompleted];
 
-                renderer->resolveTimestampHackSharedEvent = [device newSharedEvent];
+                    renderer->resolveTimestampHackSharedEvent = [device newSharedEvent];
+                }
             }
         }
 
