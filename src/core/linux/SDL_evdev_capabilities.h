@@ -70,6 +70,8 @@ extern int SDL_EVDEV_GuessDeviceClass(const unsigned long bitmask_props[NBITS(IN
                                       const unsigned long bitmask_abs[NBITS(ABS_MAX)],
                                       const unsigned long bitmask_key[NBITS(KEY_MAX)],
                                       const unsigned long bitmask_rel[NBITS(REL_MAX)]);
+extern int SDL_EVDEV_GuessDeviceClassFromFD(int fd);
+extern int SDL_EVDEV_GuessDeviceClassFromPath(const char *path);
 
 #endif // HAVE_LINUX_INPUT_H
 
