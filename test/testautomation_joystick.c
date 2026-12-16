@@ -280,7 +280,7 @@ static int SDLCALL joystick_testMappings(void *arg)
     return TEST_COMPLETED;
 }
 
-/* Pin behaviour of GamepadType and button labels; mapping shouldn't be drift except intentionally. */
+/* Pin behavior of GamepadType and button labels; mappings shouldn't drift except intentionally. */
 
 /* Attach a fake joystick with the given VID/PID so that SDL itself parses the
  * mapping and we can query the result through the public gamepad API. */
@@ -356,7 +356,7 @@ static int SDLCALL joystick_testGamepadTypeForVIDPID(void *arg)
         { USB_VENDOR_MICROSOFT, USB_PRODUCT_XBOX_ONE_ELITE_SERIES_2_BLE, "Xbox One Elite 2 Controller", SDL_GAMEPAD_TYPE_XBOXONE },
         { USB_VENDOR_MICROSOFT, USB_PRODUCT_XBOX_ONE_S, "Xbox One S Controller", SDL_GAMEPAD_TYPE_XBOXONE },
         { USB_VENDOR_MICROSOFT, USB_PRODUCT_XBOX_ONE_XBOXGIP_CONTROLLER, "Xbox One Controller", SDL_GAMEPAD_TYPE_XBOXONE },
-        
+
         /* Official PlayStation controllers */
         { USB_VENDOR_SONY, USB_PRODUCT_SONY_DS3, "PS3 Controller", SDL_GAMEPAD_TYPE_PS3 },
         { USB_VENDOR_SONY, USB_PRODUCT_SONY_DS4, "PS4 Controller", SDL_GAMEPAD_TYPE_PS4 },
@@ -365,7 +365,7 @@ static int SDLCALL joystick_testGamepadTypeForVIDPID(void *arg)
         { USB_VENDOR_SONY, USB_PRODUCT_SONY_DS4_STRIKEPAD, "PS4 Controller", SDL_GAMEPAD_TYPE_PS4 },
         { USB_VENDOR_SONY, USB_PRODUCT_SONY_DS5, "DualSense Wireless Controller", SDL_GAMEPAD_TYPE_PS5 },
         { USB_VENDOR_SONY, USB_PRODUCT_SONY_DS5_EDGE, "DualSense Edge Wireless Controller", SDL_GAMEPAD_TYPE_PS5 },
-        
+
         /* Official Nintendo controllers */
         /* TODO -- SNES, NES, Wii-U */
         { USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_N64_CONTROLLER, "Nintendo N64 Controller", SDL_GAMEPAD_TYPE_N64 },
@@ -385,7 +385,7 @@ static int SDLCALL joystick_testGamepadTypeForVIDPID(void *arg)
         { USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_PAIR, "Joy-Con 2 (L/R)", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR },
         { USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_SWITCH2_PRO, "Nintendo Switch 2 Pro Controller", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO },
         { USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_SWITCH2_GAMECUBE_CONTROLLER, "Nintendo GameCube Controller", SDL_GAMEPAD_TYPE_GAMECUBE },
-        
+
         /* Misc. */
         { 0, 0, "Nintendo Wireless Gamepad", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO },
         { USB_VENDOR_8BITDO, USB_PRODUCT_8BITDO_SF30_PRO, "8BitDo SF30 Pro", SDL_GAMEPAD_TYPE_STANDARD },
@@ -469,14 +469,14 @@ static int SDLCALL joystick_testGamepadMappingForCraftedGUID(void *arg)
         { "Joy-Con (L) mini gamepad mode", 0x03, USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_SWITCH_JOYCON_LEFT, 0, 'h', 1 /* JoyConLeft */, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT, 0, SDL_GAMEPAD_BUTTON_LABEL_B },
         { "Wii Remote", 0x03, USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_WII_REMOTE, 0, 'h', 128 /* WiiExtension None */, SDL_GAMEPAD_TYPE_WII, 0, SDL_GAMEPAD_BUTTON_LABEL_A },
         { "Switch Pro", 0x03, USB_VENDOR_NINTENDO, USB_PRODUCT_NINTENDO_SWITCH_PRO, 0, 'h', 3 /* ProController */, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, 0, SDL_GAMEPAD_BUTTON_LABEL_B },
-        
+
         /* HIDAPI / Misc. */
         { "8BitDo SF30 Pro (USB)", 0x03, USB_VENDOR_8BITDO, USB_PRODUCT_8BITDO_SF30_PRO, 0, 'h', 0, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, 1, SDL_GAMEPAD_BUTTON_LABEL_B },
         { "8BitDo SF30 Pro (USB)", 0x03, USB_VENDOR_8BITDO, USB_PRODUCT_8BITDO_SF30_PRO, 0, 'h', 0, SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, 3, SDL_GAMEPAD_BUTTON_LABEL_Y },
-        
+
         /* HIDAPI / Valve */
         { "Steam Deck", 0x03, 0x28de, 0x1205, 0, 'h', 0, SDL_GAMEPAD_TYPE_STEAM, 0, SDL_GAMEPAD_BUTTON_LABEL_A },
-        
+
         /* HIDAPI / SInput */
         { "SInput abxy face style", 0x03, USB_VENDOR_RASPBERRYPI_TEST, USB_PRODUCT_HANDHELDLEGEND_SINPUT_GENERIC_TEST, SINPUT_TEST_VERSION, 'h', 1 << 5, SDL_GAMEPAD_TYPE_STANDARD, 0, SDL_GAMEPAD_BUTTON_LABEL_A },
         { "SInput abxy face style", 0x03, USB_VENDOR_RASPBERRYPI_TEST, USB_PRODUCT_HANDHELDLEGEND_SINPUT_GENERIC_TEST, SINPUT_TEST_VERSION, 'h', 1 << 5, SDL_GAMEPAD_TYPE_STANDARD, 1, SDL_GAMEPAD_BUTTON_LABEL_B },
@@ -496,7 +496,7 @@ static int SDLCALL joystick_testGamepadMappingForCraftedGUID(void *arg)
         { "SInput sony face style", 0x03, USB_VENDOR_RASPBERRYPI_TEST, USB_PRODUCT_HANDHELDLEGEND_SINPUT_GENERIC_TEST, SINPUT_TEST_VERSION, 'h', 4 << 5, SDL_GAMEPAD_TYPE_PS3, 3, SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE },
         { "SInput dflt face style", 0x03, USB_VENDOR_RASPBERRYPI_TEST, USB_PRODUCT_HANDHELDLEGEND_SINPUT_GENERIC_TEST, SINPUT_TEST_VERSION, 'h', 0 << 5, SDL_GAMEPAD_TYPE_STANDARD, 0, SDL_GAMEPAD_BUTTON_LABEL_A },
     };
-    
+
     SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, "0");
 
     for (int i = 0; i < (int)SDL_arraysize(vectors); ++i) {
@@ -540,7 +540,7 @@ static int SDLCALL joystick_testGamepadMappingForCraftedGUID(void *arg)
                 vectors[i].desc, type, vectors[i].expected_type);
 
             found = GetLabelForJoystickButton(gamepad, vectors[i].jbutton, &label);
-            
+
             /* ...is there a gamepad button for this joystick button at all? */
             SDLTest_AssertCheck(found, "Joystick button %d of %s is bound to a gamepad button", vectors[i].jbutton, vectors[i].desc);
             if (found) {

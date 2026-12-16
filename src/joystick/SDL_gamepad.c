@@ -702,7 +702,7 @@ static void PopMappingChangeTracking(void)
     SDL_free(tracker);
 }
 
-static void SDL_AppendTypeAndFaceToMappingString(SDL_GUID guid, const char *name, char *mapping_string, size_t mapping_string_len)
+static void SDL_AppendTypeAndFaceToMappingString(SDL_GUID guid, char *mapping_string, size_t mapping_string_len)
 {
     // Make sure the mapping ends with a comma
     size_t length = SDL_strlen(mapping_string);
@@ -714,18 +714,17 @@ static void SDL_AppendTypeAndFaceToMappingString(SDL_GUID guid, const char *name
     if (!SDL_GetGamepadTypeFromMappingString(mapping_string, &type)) {
         Uint16 vendor, product;
         SDL_GetJoystickGUIDInfo(guid, &vendor, &product, NULL, NULL);
-        if (!name &&
-            ((vendor == 0 && product == 0) ||
-             (vendor == USB_VENDOR_NINTENDO &&
-              (product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_RIGHT ||
-               product == USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_RIGHT ||
-               product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_GRIP)))) {
+        if ((vendor == 0 && product == 0) ||
+            (vendor == USB_VENDOR_NINTENDO &&
+             (product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_RIGHT ||
+              product == USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_RIGHT ||
+              product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_GRIP))) {
             // The type of these controllers depends on the joystick name,
             // so don't set it universally for this mapping.
             return;
         }
 
-        type = SDL_GetGamepadTypeFromGUID(guid, name);
+        type = SDL_GetGamepadTypeFromGUID(guid, NULL);
         if (type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD) {
             SDL_strlcat(mapping_string, SDL_GAMEPAD_TYPE_FIELD, mapping_string_len);
             SDL_strlcat(mapping_string, SDL_GetGamepadStringForType(type), mapping_string_len);
@@ -808,7 +807,7 @@ static GamepadMapping_t *SDL_CreateMappingForAndroidGamepad(SDL_GUID guid)
                     SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (R),a:b1,b:b2,guide:b5,leftshoulder:b9,leftstick:b8,leftx:a1~,lefty:a0,rightshoulder:b15,start:b6,x:b0,y:b3,paddle1:b10,paddle3:b16,", sizeof(mapping_string));
                 }
             }
-            SDL_AppendTypeAndFaceToMappingString(guid, NULL, mapping_string, sizeof(mapping_string));
+            SDL_AppendTypeAndFaceToMappingString(guid, mapping_string, sizeof(mapping_string));
         }
     } else {
         button_mask = SDL_Swap16LE(*(Uint16 *)(&guid.data[sizeof(guid.data) - 4]));
@@ -894,7 +893,7 @@ static GamepadMapping_t *SDL_CreateMappingForAndroidGamepad(SDL_GUID guid)
         if (axis_mask & (1 << SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
             SDL_strlcat(mapping_string, "righttrigger:a5,", sizeof(mapping_string));
         }
-        SDL_AppendTypeAndFaceToMappingString(guid, NULL, mapping_string, sizeof(mapping_string));
+        SDL_AppendTypeAndFaceToMappingString(guid, mapping_string, sizeof(mapping_string));
     }
     return SDL_PrivateAddMappingForGUID(guid, mapping_string, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
 }
@@ -1503,7 +1502,7 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
         }
     }
 
-    SDL_AppendTypeAndFaceToMappingString(guid, NULL, mapping_string, sizeof(mapping_string));
+    SDL_AppendTypeAndFaceToMappingString(guid, mapping_string, sizeof(mapping_string));
 
     return SDL_PrivateAddMappingForGUID(guid, mapping_string, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
 }
@@ -2594,7 +2593,7 @@ static GamepadMapping_t *SDL_PrivateGenerateAutomaticGamepadMapping(const char *
     SDL_PrivateAppendToMappingString(mapping, sizeof(mapping), "righttrigger", &raw_map->righttrigger);
     SDL_PrivateAppendToMappingString(mapping, sizeof(mapping), "touchpad", &raw_map->touchpad);
 
-    SDL_AppendTypeAndFaceToMappingString(guid, name, mapping, sizeof(mapping));
+    SDL_AppendTypeAndFaceToMappingString(guid, mapping, sizeof(mapping));
 
     return SDL_PrivateAddMappingForGUID(guid, mapping, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
 }
