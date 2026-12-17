@@ -255,6 +255,8 @@ static void SDL_UpdateWindowHierarchy(SDL_Window *window, SDL_Window *parent)
             window->parent->first_child = window->next_sibling;
         }
 
+        window->prev_sibling = NULL;
+        window->next_sibling = NULL;
         window->parent = NULL;
     }
 
