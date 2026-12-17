@@ -1940,37 +1940,47 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
         return NULL;
     }
     CHECK_PARAM(render_pass_info == NULL) {
-        SDL_InvalidParamError("command_buffer");
+        SDL_InvalidParamError("render_pass_info");
         return NULL;
     }
-
-    if (render_pass_info->color_target_infos == NULL && render_pass_info->num_color_targets > 0) {
-        SDL_assert_release(!"num_color_targets exceeds MAX_COLOR_TARGET_BINDINGS");
+    CHECK_PARAM(render_pass_info->color_target_infos == NULL && render_pass_info->num_color_targets > 0) {
+        SDL_InvalidParamError("color_target_infos");
         return NULL;
     }
-
-    if (render_pass_info->num_color_targets > MAX_COLOR_TARGET_BINDINGS) {
-        SDL_assert_release(!"num_color_targets exceeds MAX_COLOR_TARGET_BINDINGS");
+    CHECK_PARAM(render_pass_info->readwrite_vertex_storage_texture_bindings == NULL && render_pass_info->num_readwrite_vertex_storage_texture_bindings > 0) {
+        SDL_InvalidParamError("readwrite_vertex_storage_texture_bindings");
         return NULL;
     }
-
-    if (render_pass_info->num_readwrite_vertex_storage_texture_bindings > MAX_STORAGE_WRITE_TEXTURES) {
-        SDL_assert_release(!"num_readwrite_vertex_storage_texture_bindings exceeds MAX_STORAGE_WRITE_TEXTURES");
+    CHECK_PARAM(render_pass_info->readwrite_vertex_storage_buffer_bindings == NULL && render_pass_info->num_readwrite_vertex_storage_buffer_bindings > 0) {
+        SDL_InvalidParamError("readwrite_vertex_storage_buffer_bindings");
         return NULL;
     }
-
-    if (render_pass_info->num_readwrite_vertex_storage_buffer_bindings > MAX_STORAGE_WRITE_BUFFERS) {
-        SDL_assert_release(!"num_readwrite_vertex_storage_buffer_bindings exceeds MAX_STORAGE_WRITE_BUFFERS");
+    CHECK_PARAM(render_pass_info->readwrite_fragment_storage_texture_bindings == NULL && render_pass_info->num_readwrite_fragment_storage_texture_bindings > 0) {
+        SDL_InvalidParamError("readwrite_fragment_storage_texture_bindings");
         return NULL;
     }
-
-    if (render_pass_info->num_readwrite_fragment_storage_texture_bindings > MAX_STORAGE_WRITE_TEXTURES) {
-        SDL_assert_release(!"num_readwrite_fragment_storage_texture_bindings exceeds MAX_STORAGE_WRITE_TEXTURES");
+    CHECK_PARAM(render_pass_info->readwrite_fragment_storage_buffer_bindings == NULL && render_pass_info->num_readwrite_fragment_storage_buffer_bindings > 0) {
+        SDL_InvalidParamError("readwrite_fragment_storage_buffer_bindings");
         return NULL;
     }
-
-    if (render_pass_info->num_readwrite_fragment_storage_buffer_bindings > MAX_STORAGE_WRITE_BUFFERS) {
-        SDL_assert_release(!"num_readwrite_fragment_storage_buffer_bindings exceeds MAX_STORAGE_WRITE_BUFFERS");
+    CHECK_PARAM(render_pass_info->num_color_targets > MAX_COLOR_TARGET_BINDINGS) {
+        SDL_InvalidParamError("num_color_targets");
+        return NULL;
+    }
+    CHECK_PARAM(render_pass_info->num_readwrite_vertex_storage_texture_bindings > MAX_STORAGE_WRITE_TEXTURES) {
+        SDL_InvalidParamError("num_readwrite_vertex_storage_texture_bindings");
+        return NULL;
+    }
+    CHECK_PARAM(render_pass_info->num_readwrite_vertex_storage_buffer_bindings > MAX_STORAGE_WRITE_BUFFERS) {
+        SDL_InvalidParamError("num_readwrite_vertex_storage_buffer_bindings");
+        return NULL;
+    }
+    CHECK_PARAM(render_pass_info->num_readwrite_fragment_storage_texture_bindings > MAX_STORAGE_WRITE_TEXTURES) {
+        SDL_InvalidParamError("num_readwrite_fragment_storage_texture_bindings");
+        return NULL;
+    }
+    CHECK_PARAM(render_pass_info->num_readwrite_fragment_storage_buffer_bindings > MAX_STORAGE_WRITE_BUFFERS) {
+        SDL_InvalidParamError("num_readwrite_fragment_storage_buffer_bindings");
         return NULL;
     }
 
@@ -2041,11 +2051,6 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
 
             if (!(textureHeader->info.usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET)) {
                 SDL_assert_release(!"Depth target must have been created with the DEPTH_STENCIL_TARGET usage flag!");
-                return NULL;
-            }
-
-            if (textureHeader->info.layer_count_or_depth > 255) {
-                SDL_assert_release(!"Cannot bind a depth texture with more than 255 layers!");
                 return NULL;
             }
 
@@ -2661,7 +2666,7 @@ void SDL_BeginGPUOcclusionQuery(
     }
 
     if(RENDERPASS_DEVICE->debug_mode) {
-        if (offset / 8 > MAX_OCCLUSION_QUERIES_PER_PASS) {
+        if (offset / 8 >= MAX_OCCLUSION_QUERIES_PER_PASS) {
             SDL_assert_release(!"Occlusion offset exceeds the limit!");
             return;
         }
@@ -2683,7 +2688,7 @@ void SDL_EndGPUOcclusionQuery(
     }
 
     if(RENDERPASS_DEVICE->debug_mode) {
-        if (offset / 8 > MAX_OCCLUSION_QUERIES_PER_PASS) {
+        if (offset / 8 >= MAX_OCCLUSION_QUERIES_PER_PASS) {
             SDL_assert_release(!"Occlusion offset exceeds the limit!");
             return;
         }
@@ -2751,12 +2756,16 @@ SDL_GPUComputePass *SDL_BeginGPUComputePass(
 
 SDL_GPUComputePass *SDL_BeginGPUComputePass2(
     SDL_GPUCommandBuffer *command_buffer,
-    SDL_GPUComputePassInfo *compute_pass_info)
+    const SDL_GPUComputePassInfo *compute_pass_info)
 {
  CommandBufferCommonHeader *commandBufferHeader;
 
     CHECK_PARAM(command_buffer == NULL) {
         SDL_InvalidParamError("command_buffer");
+        return NULL;
+    }
+    CHECK_PARAM(compute_pass_info == NULL) {
+        SDL_InvalidParamError("compute_pass_info");
         return NULL;
     }
     CHECK_PARAM(compute_pass_info->readwrite_storage_texture_bindings == NULL && compute_pass_info->num_readwrite_storage_texture_bindings > 0) {
@@ -3101,12 +3110,16 @@ SDL_GPUCopyPass *SDL_BeginGPUCopyPass(
 
 SDL_GPUCopyPass *SDL_BeginGPUCopyPass2(
     SDL_GPUCommandBuffer *command_buffer,
-    SDL_GPUCopyPassInfo *copy_pass_info)
+    const SDL_GPUCopyPassInfo *copy_pass_info)
 {
     CommandBufferCommonHeader *commandBufferHeader;
 
     CHECK_PARAM(command_buffer == NULL) {
         SDL_InvalidParamError("command_buffer");
+        return NULL;
+    }
+    CHECK_PARAM(copy_pass_info == NULL) {
+        SDL_InvalidParamError("copy_pass_info");
         return NULL;
     }
 

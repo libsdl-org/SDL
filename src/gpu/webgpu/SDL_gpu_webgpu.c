@@ -1764,7 +1764,7 @@ static void WEBGPU_INTERNAL_RequestDevice(WebGPURenderer *renderer)
 
 static void WEBGPU_BeginCopyPass(
     SDL_GPUCommandBuffer *commandBuffer,
-    SDL_GPUCopyPassInfo *copyPassInfo)
+    const SDL_GPUCopyPassInfo *copyPassInfo)
 {
     // No-op.
 }

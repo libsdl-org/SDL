@@ -1670,9 +1670,12 @@ static void D3D12_INTERNAL_DestroyCommandBuffer(D3D12CommandBuffer *commandBuffe
     if (commandBuffer->commandAllocator) {
         ID3D12CommandAllocator_Release(commandBuffer->commandAllocator);
     }
-
-    ID3D12QueryHeap_Release(commandBuffer->occlusionQueryHeap);
-    ID3D12QueryHeap_Release(commandBuffer->timestampQueryHeap);
+    if (commandBuffer->occlusionQueryHeap) {
+        ID3D12QueryHeap_Release(commandBuffer->occlusionQueryHeap);
+    }
+    if (commandBuffer->timestampQueryHeap) {
+        ID3D12QueryHeap_Release(commandBuffer->timestampQueryHeap);
+    }
 
     SDL_free(commandBuffer->presentDatas);
     SDL_free(commandBuffer->usedTextures);
@@ -5771,7 +5774,7 @@ static void D3D12_EndRenderPass(
     }
     d3d12CommandBuffer->fragmentReadWriteStorageTextureSubresourceCount = 0;
 
-    for (i = 0; i < d3d12CommandBuffer->vertexReadWriteStorageBufferCount; i += 1) {
+    for (i = 0; i < d3d12CommandBuffer->fragmentReadWriteStorageBufferCount; i += 1) {
         D3D12_INTERNAL_BufferTransitionToDefaultUsage(
             d3d12CommandBuffer,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
@@ -6458,7 +6461,7 @@ static void D3D12_UnmapTransferBuffer(
 
 static void D3D12_BeginCopyPass(
     SDL_GPUCommandBuffer *commandBuffer,
-    SDL_GPUCopyPassInfo *copyPassInfo)
+    const SDL_GPUCopyPassInfo *copyPassInfo)
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
 

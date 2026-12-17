@@ -4774,7 +4774,7 @@ extern SDL_DECLSPEC SDL_GPUComputePass * SDLCALL SDL_BeginGPUComputePass(
  */
 extern SDL_DECLSPEC SDL_GPUComputePass * SDLCALL SDL_BeginGPUComputePass2(
     SDL_GPUCommandBuffer *command_buffer,
-    SDL_GPUComputePassInfo *compute_pass_info);
+    const SDL_GPUComputePassInfo *compute_pass_info);
 
 /**
  * Binds a compute pipeline on a command buffer for use in compute dispatch.
@@ -5001,7 +5001,7 @@ extern SDL_DECLSPEC SDL_GPUCopyPass * SDLCALL SDL_BeginGPUCopyPass(
  */
 extern SDL_DECLSPEC SDL_GPUCopyPass * SDLCALL SDL_BeginGPUCopyPass2(
     SDL_GPUCommandBuffer *command_buffer,
-    SDL_GPUCopyPassInfo *copy_pass_info);
+    const SDL_GPUCopyPassInfo *copy_pass_info);
 
 /**
  * Uploads data from a transfer buffer to a texture.

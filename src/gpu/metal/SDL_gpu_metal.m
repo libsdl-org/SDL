@@ -1842,7 +1842,7 @@ static void METAL_INTERNAL_ResolveTimestampSynchronizationHack(MetalCommandBuffe
 
 static void METAL_BeginCopyPass(
     SDL_GPUCommandBuffer *commandBuffer,
-    SDL_GPUCopyPassInfo *copyPassInfo)
+    const SDL_GPUCopyPassInfo *copyPassInfo)
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;

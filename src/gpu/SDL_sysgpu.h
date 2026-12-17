@@ -979,7 +979,7 @@ struct SDL_GPUDevice
 
     void (*BeginCopyPass)(
         SDL_GPUCommandBuffer *commandBuffer,
-        SDL_GPUCopyPassInfo *copyPassInfo);
+        const SDL_GPUCopyPassInfo *copyPassInfo);
 
     void (*UploadToTexture)(
         SDL_GPUCommandBuffer *commandBuffer,

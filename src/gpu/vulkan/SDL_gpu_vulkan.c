@@ -8537,6 +8537,11 @@ static void VULKAN_BeginOcclusionQuery(
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
 
     if (vulkanCommandBuffer->occlusionBuffer != NULL) {
+        if (vulkanCommandBuffer->occlusionQueryCount >= SDL_arraysize(vulkanCommandBuffer->occlusionQueryOffsets)) {
+            // FIXME: Need to make this dynamic
+            SDL_assert_release(!"Too many occlusion queries in this render pass");
+            return;
+        }
         vulkanCommandBuffer->occlusionQueryOffsets[vulkanCommandBuffer->occlusionQueryCount] = offset;
         vulkanCommandBuffer->occlusionQueryCount += 1;
 
@@ -8709,7 +8714,7 @@ static void VULKAN_EndRenderPass(
         VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
             vulkanCommandBuffer->renderer,
             vulkanCommandBuffer,
-            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
+            VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
             vulkanCommandBuffer->readWriteVertexStorageBuffers[i]);
     }
     vulkanCommandBuffer->readWriteVertexStorageBufferCount = 0;
@@ -8727,7 +8732,7 @@ static void VULKAN_EndRenderPass(
         VULKAN_INTERNAL_BufferTransitionToDefaultUsage(
             vulkanCommandBuffer->renderer,
             vulkanCommandBuffer,
-            VULKAN_TEXTURE_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
+            VULKAN_BUFFER_USAGE_MODE_GRAPHICS_STORAGE_READ_WRITE,
             vulkanCommandBuffer->readWriteFragmentStorageBuffers[i]);
     }
     vulkanCommandBuffer->readWriteFragmentStorageBufferCount = 0;
@@ -9433,7 +9438,7 @@ static void VULKAN_UnmapTransferBuffer(
 
 static void VULKAN_BeginCopyPass(
     SDL_GPUCommandBuffer *commandBuffer,
-    SDL_GPUCopyPassInfo *copyPassInfo)
+    const SDL_GPUCopyPassInfo *copyPassInfo)
 {
     VulkanCommandBuffer *vulkanCommandBuffer = (VulkanCommandBuffer *)commandBuffer;
     VulkanRenderer *renderer = vulkanCommandBuffer->renderer;
