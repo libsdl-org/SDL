@@ -1443,17 +1443,23 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
             /* The Wireless HORIPad for Steam has QAM, Steam, Capsense L/R Sticks, 2 rear buttons, and 2 misc buttons */
             SDL_strlcat(mapping_string, "paddle1:b13,paddle2:b12,paddle3:b15,paddle4:b14,misc1:b11,type:steam,", sizeof(mapping_string));
         } else if (SDL_IsJoystickFlydigiController(vendor, product)) {
-            SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b12,paddle3:b13,paddle4:b14,", sizeof(mapping_string));
-            if (guid.data[15] >= SDL_FLYDIGI_VADER2) {
-                // Vader series of controllers have C/Z buttons
-                SDL_strlcat(mapping_string, "misc2:b15,misc3:b16,", sizeof(mapping_string));
-                if (guid.data[15] == SDL_FLYDIGI_VADER5_PRO) {
-                    // Vader 5 has additional shoulder macro buttons and a circle button
-                    SDL_strlcat(mapping_string, "misc4:b17,misc5:b18,misc6:b19", sizeof(mapping_string));
+            if (guid.data[15] >= SDL_FLYDIGI_DIREWOLF_4) {
+                // The Direwolf 4 has a single set of back paddles
+                SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b12,", sizeof(mapping_string));
+            } else {
+                // The Vader and Apex controllers have two sets of back paddles
+                SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b12,paddle3:b13,paddle4:b14,", sizeof(mapping_string));
+                if (guid.data[15] >= SDL_FLYDIGI_VADER2) {
+                    // Vader series of controllers have C/Z buttons
+                    SDL_strlcat(mapping_string, "misc2:b15,misc3:b16,", sizeof(mapping_string));
+                    if (guid.data[15] == SDL_FLYDIGI_VADER5_PRO) {
+                        // Vader 5 has additional shoulder macro buttons and a circle button
+                        SDL_strlcat(mapping_string, "misc4:b17,misc5:b18,misc6:b19", sizeof(mapping_string));
+                    }
+                } else if (guid.data[15] == SDL_FLYDIGI_APEX5 || guid.data[15] == SDL_FLYDIGI_APEX6) {
+                    // Apex 5 and Apex 6 have additional shoulder macro buttons
+                    SDL_strlcat(mapping_string, "misc2:b15,misc3:b16,", sizeof(mapping_string));
                 }
-            } else if (guid.data[15] == SDL_FLYDIGI_APEX5 || guid.data[15] == SDL_FLYDIGI_APEX6) {
-                // Apex 5 and Apex 6 have additional shoulder macro buttons
-                SDL_strlcat(mapping_string, "misc2:b15,misc3:b16,", sizeof(mapping_string));
             }
         } else if (SDL_IsJoystickGameSirController(vendor, product) &&
                    SDL_GetJoystickGUIDBus(guid) == SDL_HARDWARE_BUS_USB) {
