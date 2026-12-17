@@ -1883,38 +1883,148 @@ static void METAL_BeginCopyPass(
     }
 }
 
+static void METAL_INTERNAL_CopyBufferToBuffer(
+    MetalCommandBuffer *metalCommandBuffer,
+    MetalBufferContainer *sourceBufferContainer,
+    Uint32 sourceOffset,
+    MetalBufferContainer *destinationBufferContainer,
+    Uint32 destinationOffset,
+    Uint32 destinationSize,
+    bool cycle)
+{
+    @autoreleasepool {
+        MetalRenderer *renderer = metalCommandBuffer->renderer;
+
+        MetalBuffer *metalBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            destinationBufferContainer,
+            cycle);
+
+        [metalCommandBuffer->blitEncoder
+               copyFromBuffer:sourceBufferContainer->activeBuffer->handle
+                 sourceOffset:sourceOffset
+                     toBuffer:metalBuffer->handle
+            destinationOffset:destinationOffset
+                         size:destinationSize];
+
+        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, metalBuffer);
+        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, sourceBufferContainer->activeBuffer);
+    }
+}
+
+static void METAL_INTERNAL_CopyTextureToBuffer(
+    MetalCommandBuffer *metalCommandBuffer,
+    MetalTextureContainer *textureContainer,
+    Uint32 mipLevel,
+    Uint32 layer,
+    MTLOrigin regionOrigin,
+    MTLSize regionSize,
+    MetalBufferContainer *bufferContainer,
+    Uint32 bufferOffset,
+    Uint32 pixelsPerRow,
+    Uint32 rowsPerLayer,
+    bool cycle)
+{
+    @autoreleasepool {
+        MetalRenderer *renderer = metalCommandBuffer->renderer;
+        MetalTexture *metalTexture = textureContainer->activeTexture;
+        Uint32 bufferStride = pixelsPerRow;
+        Uint32 bufferImageHeight = rowsPerLayer;
+        Uint32 bytesPerRow, bytesPerDepthSlice;
+
+        MetalBuffer *dstBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+            renderer,
+            bufferContainer,
+            cycle);
+
+        if (bufferStride == 0 || bufferImageHeight == 0) {
+            bufferStride = regionSize.width;
+            bufferImageHeight = regionSize.height;
+        }
+
+        bytesPerRow = BytesPerRow(bufferStride, textureContainer->header.info.format);
+        bytesPerDepthSlice = bytesPerRow * bufferImageHeight;
+
+        [metalCommandBuffer->blitEncoder
+                     copyFromTexture:metalTexture->handle
+                         sourceSlice:layer
+                         sourceLevel:mipLevel
+                        sourceOrigin:regionOrigin
+                          sourceSize:regionSize
+                            toBuffer:dstBuffer->handle
+                   destinationOffset:bufferOffset
+              destinationBytesPerRow:bytesPerRow
+            destinationBytesPerImage:bytesPerDepthSlice];
+
+        METAL_INTERNAL_TrackTexture(metalCommandBuffer, metalTexture);
+        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, dstBuffer);
+    }
+}
+
+static void METAL_INTERNAL_CopyBufferToTexture(
+    MetalCommandBuffer *metalCommandBuffer,
+    MetalBufferContainer *bufferContainer,
+    Uint32 offset,
+    Uint32 pixelsPerRow,
+    Uint32 rowsPerLayer,
+    MetalTextureContainer *textureContainer,
+    Uint32 mipLevel,
+    Uint32 layer,
+    MTLOrigin origin,
+    MTLSize size,
+    bool cycle)
+{
+    @autoreleasepool {
+        MetalRenderer *renderer = metalCommandBuffer->renderer;
+
+        MetalTexture *metalTexture = METAL_INTERNAL_PrepareTextureForWrite(
+            renderer,
+            textureContainer,
+            cycle);
+
+        if (pixelsPerRow == 0) {
+            pixelsPerRow = size.width;
+        }
+
+        if (rowsPerLayer == 0) {
+            rowsPerLayer = size.height;
+        }
+
+        [metalCommandBuffer->blitEncoder
+                 copyFromBuffer:bufferContainer->activeBuffer->handle
+                   sourceOffset:offset
+              sourceBytesPerRow:BytesPerRow(pixelsPerRow, textureContainer->header.info.format)
+            // sourceBytesPerImage expects the stride between 2D images (slices) of a 3D texture, not the size of the entire region
+            sourceBytesPerImage:SDL_CalculateGPUTextureFormatSize(textureContainer->header.info.format, pixelsPerRow, rowsPerLayer, 1)
+                     sourceSize:size
+                      toTexture:metalTexture->handle
+               destinationSlice:layer
+               destinationLevel:mipLevel
+              destinationOrigin:origin];
+
+        METAL_INTERNAL_TrackTexture(metalCommandBuffer, metalTexture);
+        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, bufferContainer->activeBuffer);
+    }
+}
+
 static void METAL_UploadToTexture(
     SDL_GPUCommandBuffer *commandBuffer,
     const SDL_GPUTextureTransferInfo *source,
     const SDL_GPUTextureRegion *destination,
     bool cycle)
 {
-    @autoreleasepool {
-        MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
-        MetalRenderer *renderer = metalCommandBuffer->renderer;
-        MetalBufferContainer *bufferContainer = (MetalBufferContainer *)source->transfer_buffer;
-        MetalTextureContainer *textureContainer = (MetalTextureContainer *)destination->texture;
-
-        MetalTexture *metalTexture = METAL_INTERNAL_PrepareTextureForWrite(renderer, textureContainer, cycle);
-
-        Uint32 pixelsPerRow = source->pixels_per_row == 0 ? destination->w : source->pixels_per_row;
-        Uint32 rowsPerLayer = source->rows_per_layer == 0 ? destination->h : source->rows_per_layer;
-
-        [metalCommandBuffer->blitEncoder
-                 copyFromBuffer:bufferContainer->activeBuffer->handle
-                   sourceOffset:source->offset
-              sourceBytesPerRow:BytesPerRow(pixelsPerRow, textureContainer->header.info.format)
-            // sourceBytesPerImage expects the stride between 2D images (slices) of a 3D texture, not the size of the entire region
-            sourceBytesPerImage:SDL_CalculateGPUTextureFormatSize(textureContainer->header.info.format, pixelsPerRow, rowsPerLayer, 1)
-                     sourceSize:MTLSizeMake(destination->w, destination->h, destination->d)
-                      toTexture:metalTexture->handle
-               destinationSlice:destination->layer
-               destinationLevel:destination->mip_level
-              destinationOrigin:MTLOriginMake(destination->x, destination->y, destination->z)];
-
-        METAL_INTERNAL_TrackTexture(metalCommandBuffer, metalTexture);
-        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, bufferContainer->activeBuffer);
-    }
+    METAL_INTERNAL_CopyBufferToTexture(
+        (MetalCommandBuffer*)commandBuffer,
+        (MetalBufferContainer*)source->transfer_buffer,
+        source->offset,
+        source->pixels_per_row,
+        source->rows_per_layer,
+        (MetalTextureContainer*)destination->texture,
+        destination->mip_level,
+        destination->layer,
+        MTLOriginMake(destination->x, destination->y, destination->z),
+        MTLSizeMake(destination->w, destination->h, destination->d),
+        cycle);
 }
 
 static void METAL_UploadToBuffer(
@@ -1923,27 +2033,14 @@ static void METAL_UploadToBuffer(
     const SDL_GPUBufferRegion *destination,
     bool cycle)
 {
-    @autoreleasepool {
-        MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
-        MetalRenderer *renderer = metalCommandBuffer->renderer;
-        MetalBufferContainer *transferContainer = (MetalBufferContainer *)source->transfer_buffer;
-        MetalBufferContainer *bufferContainer = (MetalBufferContainer *)destination->buffer;
-
-        MetalBuffer *metalBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-            renderer,
-            bufferContainer,
-            cycle);
-
-        [metalCommandBuffer->blitEncoder
-               copyFromBuffer:transferContainer->activeBuffer->handle
-                 sourceOffset:source->offset
-                     toBuffer:metalBuffer->handle
-            destinationOffset:destination->offset
-                         size:destination->size];
-
-        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, metalBuffer);
-        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, transferContainer->activeBuffer);
-    }
+    METAL_INTERNAL_CopyBufferToBuffer(
+        (MetalCommandBuffer*)commandBuffer,
+        (MetalBufferContainer*)source->transfer_buffer,
+        source->offset,
+        (MetalBufferContainer*)destination->buffer,
+        destination->offset,
+        destination->size,
+        cycle);
 }
 
 static void METAL_CopyTextureToTexture(
@@ -1983,6 +2080,26 @@ static void METAL_CopyTextureToTexture(
     }
 }
 
+static void METAL_CopyTextureToBuffer(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureRegion *source,
+    const SDL_GPUTextureCopyInfo *destination,
+    bool cycle)
+{
+    METAL_INTERNAL_CopyTextureToBuffer(
+        (MetalCommandBuffer*)commandBuffer,
+        (MetalTextureContainer*)source->texture,
+        source->mip_level,
+        source->layer,
+        MTLOriginMake(source->x, source->y, source->z),
+        MTLSizeMake(source->w, source->h, source->d),
+        (MetalBufferContainer*)destination->buffer,
+        destination->offset,
+        destination->pixels_per_row,
+        destination->rows_per_layer,
+        cycle);
+}
+
 static void METAL_CopyBufferToBuffer(
     SDL_GPUCommandBuffer *commandBuffer,
     const SDL_GPUBufferLocation *source,
@@ -1990,28 +2107,34 @@ static void METAL_CopyBufferToBuffer(
     Uint32 size,
     bool cycle)
 {
-    @autoreleasepool {
-        MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
-        MetalRenderer *renderer = metalCommandBuffer->renderer;
-        MetalBufferContainer *srcContainer = (MetalBufferContainer *)source->buffer;
-        MetalBufferContainer *dstContainer = (MetalBufferContainer *)destination->buffer;
+    METAL_INTERNAL_CopyBufferToBuffer(
+        (MetalCommandBuffer*)commandBuffer,
+        (MetalBufferContainer*)source->buffer,
+        source->offset,
+        (MetalBufferContainer*)destination->buffer,
+        destination->offset,
+        size,
+        cycle);
+}
 
-        MetalBuffer *srcBuffer = srcContainer->activeBuffer;
-        MetalBuffer *dstBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-            renderer,
-            dstContainer,
-            cycle);
-
-        [metalCommandBuffer->blitEncoder
-               copyFromBuffer:srcBuffer->handle
-                 sourceOffset:source->offset
-                     toBuffer:dstBuffer->handle
-            destinationOffset:destination->offset
-                         size:size];
-
-        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, srcBuffer);
-        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, dstBuffer);
-    }
+static void METAL_CopyBufferToTexture(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureCopyInfo *source,
+    const SDL_GPUTextureRegion *destination,
+    bool cycle)
+{
+    METAL_INTERNAL_CopyBufferToTexture(
+        (MetalCommandBuffer*)commandBuffer,
+        (MetalBufferContainer*)source->buffer,
+        source->offset,
+        source->pixels_per_row,
+        source->rows_per_layer,
+        (MetalTextureContainer*)destination->texture,
+        destination->mip_level,
+        destination->layer,
+        MTLOriginMake(destination->x, destination->y, destination->z),
+        MTLSizeMake(destination->w, destination->h, destination->d),
+        cycle);
 }
 
 static void METAL_DownloadFromTexture(
@@ -2019,53 +2142,18 @@ static void METAL_DownloadFromTexture(
     const SDL_GPUTextureRegion *source,
     const SDL_GPUTextureTransferInfo *destination)
 {
-    @autoreleasepool {
-        MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
-        MetalRenderer *renderer = metalCommandBuffer->renderer;
-        MetalTextureContainer *textureContainer = (MetalTextureContainer *)source->texture;
-        MetalTexture *metalTexture = textureContainer->activeTexture;
-        MetalBufferContainer *bufferContainer = (MetalBufferContainer *)destination->transfer_buffer;
-        Uint32 bufferStride = destination->pixels_per_row;
-        Uint32 bufferImageHeight = destination->rows_per_layer;
-        Uint32 bytesPerRow, bytesPerDepthSlice;
-
-        MetalBuffer *dstBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-            renderer,
-            bufferContainer,
-            false);
-
-        MTLOrigin regionOrigin = MTLOriginMake(
-            source->x,
-            source->y,
-            source->z);
-
-        MTLSize regionSize = MTLSizeMake(
-            source->w,
-            source->h,
-            source->d);
-
-        if (bufferStride == 0 || bufferImageHeight == 0) {
-            bufferStride = source->w;
-            bufferImageHeight = source->h;
-        }
-
-        bytesPerRow = BytesPerRow(bufferStride, textureContainer->header.info.format);
-        bytesPerDepthSlice = bytesPerRow * bufferImageHeight;
-
-        [metalCommandBuffer->blitEncoder
-                     copyFromTexture:metalTexture->handle
-                         sourceSlice:source->layer
-                         sourceLevel:source->mip_level
-                        sourceOrigin:regionOrigin
-                          sourceSize:regionSize
-                            toBuffer:dstBuffer->handle
-                   destinationOffset:destination->offset
-              destinationBytesPerRow:bytesPerRow
-            destinationBytesPerImage:bytesPerDepthSlice];
-
-        METAL_INTERNAL_TrackTexture(metalCommandBuffer, metalTexture);
-        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, dstBuffer);
-    }
+    METAL_INTERNAL_CopyTextureToBuffer(
+        (MetalCommandBuffer*)commandBuffer,
+        (MetalTextureContainer*)source->texture,
+        source->mip_level,
+        source->layer,
+        MTLOriginMake(source->x, source->y, source->z),
+        MTLSizeMake(source->w, source->h, source->d),
+        (MetalBufferContainer*)destination->transfer_buffer,
+        destination->offset,
+        destination->pixels_per_row,
+        destination->rows_per_layer,
+        false);
 }
 
 static void METAL_DownloadFromBuffer(
@@ -2073,14 +2161,12 @@ static void METAL_DownloadFromBuffer(
     const SDL_GPUBufferRegion *source,
     const SDL_GPUTransferBufferLocation *destination)
 {
-    SDL_GPUBufferLocation sourceLocation;
-    sourceLocation.buffer = source->buffer;
-    sourceLocation.offset = source->offset;
-
-    METAL_CopyBufferToBuffer(
-        commandBuffer,
-        &sourceLocation,
-        (SDL_GPUBufferLocation *)destination,
+    METAL_INTERNAL_CopyBufferToBuffer(
+        (MetalCommandBuffer*)commandBuffer,
+        (MetalBufferContainer*)source->buffer,
+        source->offset,
+        (MetalBufferContainer*)destination->transfer_buffer,
+        destination->offset,
         source->size,
         false);
 }

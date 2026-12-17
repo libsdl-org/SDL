@@ -1247,6 +1247,17 @@ struct D3D12TextureDownload
     Uint32 alignedBytesPerRow;
 };
 
+typedef struct D3D12BufferTextureLayout
+{
+    Uint32 bytesPerRow;
+    Uint32 blockRows;
+    Uint32 bufferRowPitch;
+    Uint32 bufferSlicePitch;
+    Uint32 alignedRowPitch;
+    Uint32 alignedBytesPerSlice;
+    bool needsTemporaryBuffer;
+} D3D12BufferTextureLayout;
+
 struct D3D12Buffer
 {
     D3D12BufferContainer *container;
@@ -6793,6 +6804,251 @@ static void D3D12_CopyTextureToTexture(
         destinationSubresource->parent);
 }
 
+// D3D12 requires texture copy footprints in buffers to have a 256 byte aligned row pitch and a
+// 512 byte aligned offset if the UnrestrictedBufferTextureCopyPitchSupported feature isn't
+// supported. If the client's buffer layout isn't aligned, we go through a temporary buffer with
+// an aligned layout and copy the rows between that and the client buffer.
+static void D3D12_INTERNAL_GetBufferTextureLayout(
+    D3D12Renderer *renderer,
+    SDL_GPUTextureFormat format,
+    const SDL_GPUTextureRegion *region,
+    const SDL_GPUTextureCopyInfo *info,
+    D3D12BufferTextureLayout *layout)
+{
+    Uint32 blockWidth = Texture_GetBlockWidth(format);
+    Uint32 pixelsPerRow = info->pixels_per_row;
+    Uint32 rowsPerLayer = info->rows_per_layer;
+
+    if (pixelsPerRow == 0) {
+        pixelsPerRow = region->w;
+    }
+
+    if (rowsPerLayer == 0) {
+        rowsPerLayer = region->h;
+    }
+
+    layout->bytesPerRow = BytesPerRow(region->w, format);
+    layout->blockRows = (region->h + (blockWidth - 1)) / blockWidth;
+    layout->bufferRowPitch = BytesPerRow(pixelsPerRow, format);
+    layout->bufferSlicePitch = (rowsPerLayer + (blockWidth - 1)) / blockWidth * layout->bufferRowPitch;
+    layout->alignedRowPitch = D3D12_INTERNAL_Align(layout->bytesPerRow, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+    layout->alignedBytesPerSlice = D3D12_INTERNAL_Align(layout->alignedRowPitch * layout->blockRows, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+    layout->needsTemporaryBuffer = false;
+
+    if (!renderer->UnrestrictedBufferTextureCopyPitchSupported) {
+        if ((layout->bufferRowPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT) != 0 ||
+            (region->d > 1 && (layout->bufferSlicePitch % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT) != 0) ||
+            (info->offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT) != 0) {
+            layout->needsTemporaryBuffer = true;
+        }
+    }
+}
+
+static D3D12Buffer *D3D12_INTERNAL_CreateTemporaryCopyBuffer(
+    D3D12CommandBuffer *commandBuffer,
+    const D3D12BufferTextureLayout *layout,
+    Uint32 depth,
+    D3D12_RESOURCE_STATES state)
+{
+    D3D12Buffer *buffer = D3D12_INTERNAL_CreateBuffer(
+        commandBuffer->renderer,
+        0,
+        layout->alignedBytesPerSlice * depth,
+        D3D12_BUFFER_TYPE_GPU,
+        NULL);
+
+    if (!buffer) {
+        return NULL;
+    }
+
+    D3D12_INTERNAL_ResourceBarrier(
+        commandBuffer,
+        D3D12_RESOURCE_STATE_COMMON,
+        state,
+        buffer->handle,
+        0,
+        false);
+
+    if (commandBuffer->renderer->debug_mode) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Buffer texture copy pitch or offset not aligned properly! This is suboptimal on D3D12!");
+    }
+    return buffer;
+}
+
+static void D3D12_INTERNAL_CopyBufferRows(
+    D3D12CommandBuffer *commandBuffer,
+    ID3D12Resource *destination,
+    Uint32 destinationOffset,
+    Uint32 destinationRowPitch,
+    Uint32 destinationSlicePitch,
+    ID3D12Resource *source,
+    Uint32 sourceOffset,
+    Uint32 sourceRowPitch,
+    Uint32 sourceSlicePitch,
+    const D3D12BufferTextureLayout *layout,
+    Uint32 depth)
+{
+    for (Uint32 sliceIndex = 0; sliceIndex < depth; sliceIndex += 1) {
+        Uint32 destinationSliceOffset = destinationOffset + (sliceIndex * destinationSlicePitch);
+        Uint32 sourceSliceOffset = sourceOffset + (sliceIndex * sourceSlicePitch);
+
+        if (destinationRowPitch == layout->bytesPerRow && sourceRowPitch == layout->bytesPerRow) {
+            ID3D12GraphicsCommandList_CopyBufferRegion(
+                commandBuffer->graphicsCommandList,
+                destination,
+                destinationSliceOffset,
+                source,
+                sourceSliceOffset,
+                layout->bytesPerRow * layout->blockRows);
+        } else {
+            for (Uint32 rowIndex = 0; rowIndex < layout->blockRows; rowIndex += 1) {
+                ID3D12GraphicsCommandList_CopyBufferRegion(
+                    commandBuffer->graphicsCommandList,
+                    destination,
+                    destinationSliceOffset + (rowIndex * destinationRowPitch),
+                    source,
+                    sourceSliceOffset + (rowIndex * sourceRowPitch),
+                    layout->bytesPerRow);
+            }
+        }
+    }
+}
+
+static void D3D12_CopyTextureToBuffer(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureRegion *source,
+    const SDL_GPUTextureCopyInfo *destination,
+    bool cycle)
+{
+    D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
+    D3D12TextureContainer *sourceContainer = (D3D12TextureContainer *)source->texture;
+    D3D12BufferContainer *destinationContainer = (D3D12BufferContainer *)destination->buffer;
+    D3D12Buffer *temporaryBuffer = NULL;
+    D3D12BufferTextureLayout layout;
+    D3D12_TEXTURE_COPY_LOCATION sourceLocation;
+    D3D12_TEXTURE_COPY_LOCATION destinationLocation;
+    Uint32 slicesPerCopy;
+
+    D3D12_INTERNAL_GetBufferTextureLayout(
+        d3d12CommandBuffer->renderer,
+        sourceContainer->header.info.format,
+        source,
+        destination,
+        &layout);
+
+    if (layout.needsTemporaryBuffer) {
+        temporaryBuffer = D3D12_INTERNAL_CreateTemporaryCopyBuffer(
+            d3d12CommandBuffer,
+            &layout,
+            source->d,
+            D3D12_RESOURCE_STATE_COPY_DEST);
+
+        if (!temporaryBuffer) {
+            return;
+        }
+    }
+
+    D3D12Buffer *destinationBuffer = D3D12_INTERNAL_PrepareBufferForWrite(
+        d3d12CommandBuffer,
+        destinationContainer,
+        cycle,
+        D3D12_RESOURCE_STATE_COPY_DEST);
+
+    D3D12TextureSubresource *sourceSubresource = D3D12_INTERNAL_FetchTextureSubresource(
+        sourceContainer,
+        source->layer,
+        source->mip_level);
+
+    D3D12_INTERNAL_TextureSubresourceTransitionFromDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        sourceSubresource);
+
+    sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    sourceLocation.SubresourceIndex = sourceSubresource->index;
+    sourceLocation.pResource = sourceSubresource->parent->resource;
+
+    // FIXME: depth-stencil planes?
+    destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    destinationLocation.PlacedFootprint.Footprint.Format = SDLToD3D12_TextureFormat[sourceContainer->header.info.format];
+    destinationLocation.PlacedFootprint.Footprint.Width = source->w;
+    destinationLocation.PlacedFootprint.Footprint.Height = source->h;
+
+    // Footprints don't have a slice pitch, so copy slices separately if there is padding between them
+    if (temporaryBuffer) {
+        destinationLocation.pResource = temporaryBuffer->handle;
+        destinationLocation.PlacedFootprint.Footprint.RowPitch = layout.alignedRowPitch;
+        slicesPerCopy = 1;
+    } else {
+        destinationLocation.pResource = destinationBuffer->handle;
+        destinationLocation.PlacedFootprint.Footprint.RowPitch = layout.bufferRowPitch;
+        if (layout.bufferSlicePitch == layout.bufferRowPitch * layout.blockRows) {
+            slicesPerCopy = source->d;
+        } else {
+            slicesPerCopy = 1;
+        }
+    }
+    destinationLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
+
+    for (Uint32 sliceIndex = 0; sliceIndex < source->d; sliceIndex += slicesPerCopy) {
+        D3D12_BOX sourceBox = { source->x, source->y, source->z + sliceIndex, source->x + source->w, source->y + source->h, source->z + sliceIndex + slicesPerCopy };
+
+        if (temporaryBuffer) {
+            destinationLocation.PlacedFootprint.Offset = sliceIndex * layout.alignedBytesPerSlice;
+        } else {
+            destinationLocation.PlacedFootprint.Offset = destination->offset + (sliceIndex * layout.bufferSlicePitch);
+        }
+
+        ID3D12GraphicsCommandList_CopyTextureRegion(
+            d3d12CommandBuffer->graphicsCommandList,
+            &destinationLocation,
+            0,
+            0,
+            0,
+            &sourceLocation,
+            &sourceBox);
+    }
+
+    if (temporaryBuffer) {
+        D3D12_INTERNAL_ResourceBarrier(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+            temporaryBuffer->handle,
+            0,
+            false);
+
+        D3D12_INTERNAL_CopyBufferRows(
+            d3d12CommandBuffer,
+            destinationBuffer->handle,
+            destination->offset,
+            layout.bufferRowPitch,
+            layout.bufferSlicePitch,
+            temporaryBuffer->handle,
+            0,
+            layout.alignedRowPitch,
+            layout.alignedBytesPerSlice,
+            &layout,
+            source->d);
+
+        D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, temporaryBuffer);
+        D3D12_INTERNAL_ReleaseBuffer(d3d12CommandBuffer->renderer, temporaryBuffer);
+    }
+
+    D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        sourceSubresource);
+
+    D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_DEST,
+        destinationBuffer);
+
+    D3D12_INTERNAL_TrackTexture(d3d12CommandBuffer, sourceSubresource->parent);
+    D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, destinationBuffer);
+}
+
 static void D3D12_CopyBufferToBuffer(
     SDL_GPUCommandBuffer *commandBuffer,
     const SDL_GPUBufferLocation *source,
@@ -6836,6 +7092,138 @@ static void D3D12_CopyBufferToBuffer(
 
     D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, sourceBuffer);
     D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, destinationBuffer);
+}
+
+static void D3D12_CopyBufferToTexture(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureCopyInfo *source,
+    const SDL_GPUTextureRegion *destination,
+    bool cycle)
+{
+    D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
+    D3D12TextureContainer *destinationContainer = (D3D12TextureContainer *)destination->texture;
+    D3D12Buffer *sourceBuffer = ((D3D12BufferContainer *)source->buffer)->activeBuffer;
+    D3D12Buffer *temporaryBuffer = NULL;
+    D3D12BufferTextureLayout layout;
+    D3D12_TEXTURE_COPY_LOCATION sourceLocation;
+    D3D12_TEXTURE_COPY_LOCATION destinationLocation;
+    Uint32 slicesPerCopy;
+
+    D3D12_INTERNAL_GetBufferTextureLayout(
+        d3d12CommandBuffer->renderer,
+        destinationContainer->header.info.format,
+        destination,
+        source,
+        &layout);
+
+    if (layout.needsTemporaryBuffer) {
+        temporaryBuffer = D3D12_INTERNAL_CreateTemporaryCopyBuffer(
+            d3d12CommandBuffer,
+            &layout,
+            destination->d,
+            D3D12_RESOURCE_STATE_COPY_DEST);
+
+        if (!temporaryBuffer) {
+            return;
+        }
+    }
+
+    D3D12_INTERNAL_BufferTransitionFromDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        sourceBuffer);
+
+    if (temporaryBuffer) {
+        D3D12_INTERNAL_CopyBufferRows(
+            d3d12CommandBuffer,
+            temporaryBuffer->handle,
+            0,
+            layout.alignedRowPitch,
+            layout.alignedBytesPerSlice,
+            sourceBuffer->handle,
+            source->offset,
+            layout.bufferRowPitch,
+            layout.bufferSlicePitch,
+            &layout,
+            destination->d);
+
+        D3D12_INTERNAL_ResourceBarrier(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+            temporaryBuffer->handle,
+            0,
+            false);
+    }
+
+    D3D12TextureSubresource *destinationSubresource = D3D12_INTERNAL_PrepareTextureSubresourceForWrite(
+        d3d12CommandBuffer,
+        destinationContainer,
+        destination->layer,
+        destination->mip_level,
+        cycle,
+        D3D12_RESOURCE_STATE_COPY_DEST);
+
+    // FIXME: depth-stencil planes?
+    sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    sourceLocation.PlacedFootprint.Footprint.Format = SDLToD3D12_TextureFormat[destinationContainer->header.info.format];
+    sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
+    sourceLocation.PlacedFootprint.Footprint.Height = destination->h;
+
+    // Footprints don't have a slice pitch, so copy slices separately if there is padding between them
+    if (temporaryBuffer) {
+        sourceLocation.pResource = temporaryBuffer->handle;
+        sourceLocation.PlacedFootprint.Footprint.RowPitch = layout.alignedRowPitch;
+        slicesPerCopy = 1;
+    } else {
+        sourceLocation.pResource = sourceBuffer->handle;
+        sourceLocation.PlacedFootprint.Footprint.RowPitch = layout.bufferRowPitch;
+        if (layout.bufferSlicePitch == layout.bufferRowPitch * layout.blockRows) {
+            slicesPerCopy = destination->d;
+        } else {
+            slicesPerCopy = 1;
+        }
+    }
+    sourceLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
+
+    destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    destinationLocation.SubresourceIndex = destinationSubresource->index;
+    destinationLocation.pResource = destinationSubresource->parent->resource;
+
+    for (Uint32 sliceIndex = 0; sliceIndex < destination->d; sliceIndex += slicesPerCopy) {
+        if (temporaryBuffer) {
+            sourceLocation.PlacedFootprint.Offset = sliceIndex * layout.alignedBytesPerSlice;
+        } else {
+            sourceLocation.PlacedFootprint.Offset = source->offset + (sliceIndex * layout.bufferSlicePitch);
+        }
+
+        ID3D12GraphicsCommandList_CopyTextureRegion(
+            d3d12CommandBuffer->graphicsCommandList,
+            &destinationLocation,
+            destination->x,
+            destination->y,
+            destination->z + sliceIndex,
+            &sourceLocation,
+            NULL);
+    }
+
+    if (temporaryBuffer) {
+        D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, temporaryBuffer);
+        D3D12_INTERNAL_ReleaseBuffer(d3d12CommandBuffer->renderer, temporaryBuffer);
+    }
+
+    D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        sourceBuffer);
+
+    D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_DEST,
+        destinationSubresource);
+
+    D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, sourceBuffer);
+    D3D12_INTERNAL_TrackTexture(d3d12CommandBuffer, destinationSubresource->parent);
 }
 
 static void D3D12_DownloadFromTexture(

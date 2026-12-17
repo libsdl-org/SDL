@@ -1343,3 +1343,5 @@ _SDL_EndGPUOcclusionQuery
 _SDL_BeginGPUComputePass2
 _SDL_BeginGPUCopyPass2
 _SDL_GetGPUTimestampFrequency
+_SDL_CopyGPUTextureToBuffer
+_SDL_CopyGPUBufferToTexture

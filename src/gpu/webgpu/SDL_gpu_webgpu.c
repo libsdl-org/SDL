@@ -4624,8 +4624,7 @@ static void WEBGPU_UploadToBuffer(SDL_GPUCommandBuffer *copyPass, const SDL_GPUT
     }
 }
 
-// This'll eventually become a public function, but until PR #16249 is merged it'll be internal.
-static void WEBGPU_INTERNAL_CopyBufferToTexture(SDL_GPUCommandBuffer *copyPass, const SDL_GPUBufferLocation *source, const SDL_GPUTextureRegion *destination, bool cycle)
+static void WEBGPU_CopyBufferToTexture(SDL_GPUCommandBuffer *copyPass, const SDL_GPUTextureCopyInfo *source, const SDL_GPUTextureRegion *destination, bool cycle)
 {
     WebGPUCommandBuffer *cmdBuf = (WebGPUCommandBuffer *)copyPass;
     WGPUTexelCopyBufferInfo sourceInfo = { 0 };
@@ -4718,15 +4717,68 @@ static void WEBGPU_INTERNAL_CopyBufferToTexture(SDL_GPUCommandBuffer *copyPass, 
     }
 }
 
+static void WEBGPU_CopyTextureToBuffer(SDL_GPUCommandBuffer *copyPass, const SDL_GPUTextureRegion *source, const SDL_GPUTextureCopyInfo *destination, bool cycle)
+{
+    WebGPUCommandBuffer *cmdBuf = (WebGPUCommandBuffer *)copyPass;
+
+    WGPUTexelCopyTextureInfo sourceInfo;
+    WGPUTexelCopyBufferInfo destinationInfo;
+
+    Uint32 unpaddedBPR = BytesPerRow(source->w, ((WebGPUTextureContainer *)source->texture)->header.info.format);
+    Uint32 paddedBPR = ALIGN_VALUE(unpaddedBPR, 256);
+    bool bprMismatch = unpaddedBPR != paddedBPR;
+
+    // This buffer is used to turn the stinky padded image data into non-stinky good image data
+    WebGPUBufferContainer *interimDownloadBuffer = NULL;
+
+    if (bprMismatch) {
+        interimDownloadBuffer = WEBGPU_INTERNAL_CreateBufferContainer(cmdBuf->renderer, ((Uint64)paddedBPR * source->h) * SDL_min(source->d, 1), 0, WEBGPU_BUFFER_TYPE_TRANSFER_GPUONLY, false, "Interim Download Buffer");
+    }
+
+    sourceInfo.aspect = WGPUTextureAspect_All;
+    sourceInfo.texture = ((WebGPUTextureContainer *)source->texture)->activeTexture->texture;
+    sourceInfo.mipLevel = source->mip_level;
+    sourceInfo.origin = (WGPUOrigin3D){ .x = source->x, .y = source->y, .z = source->z + source->layer };
+
+    destinationInfo.buffer = bprMismatch ? interimDownloadBuffer->activeBuffer->buffer : ((WebGPUBufferContainer *)destination->buffer)->activeBuffer->buffer;
+    destinationInfo.layout = (WGPUTexelCopyBufferLayout){
+        .bytesPerRow = paddedBPR,
+        .offset = bprMismatch ? 0 : destination->offset,
+        .rowsPerImage = source->h,
+    };
+
+    Uint32 blockWidth = Texture_GetBlockWidth(((WebGPUTextureContainer *)source->texture)->activeTexture->format);
+    Uint32 blockHeight = Texture_GetBlockHeight(((WebGPUTextureContainer *)source->texture)->activeTexture->format);
+
+    // FIXME: 3D texture layers will almost certainly also have to be unpadded!
+    // Kill me, please.
+    wgpuCommandEncoderCopyTextureToBuffer(cmdBuf->encoder, &sourceInfo, &destinationInfo, &(WGPUExtent3D){ ALIGN_VALUE(source->w, blockWidth), ALIGN_VALUE(source->h, blockHeight), source->d });
+
+    if (bprMismatch) {
+        // Since WebGPU sucks and inherits D3D12's horrid 256-byte BPR alignment rule we can't just copy the data 1 to 1.
+        // So, we need to do this unpadding nonsense. We first copy the texture to an interim buffer and then for each row
+        // we copy the unpadded data from it into the user-given transfer buffer.
+        //
+        // Why do you do these things to me WebGPU?
+        for (int i = 0; i < source->h; i++) {
+            wgpuCommandEncoderCopyBufferToBuffer(cmdBuf->encoder, interimDownloadBuffer->activeBuffer->buffer, (Uint64)i * paddedBPR, ((WebGPUBufferContainer *)destination->buffer)->activeBuffer->buffer, destination->offset + (Uint64)i * unpaddedBPR, unpaddedBPR);
+        }
+
+        WEBGPU_INTERNAL_QueueBufferContainerForRelease(cmdBuf->renderer, interimDownloadBuffer);
+    }
+}
+
 static void WEBGPU_UploadToTexture(SDL_GPUCommandBuffer *copyPass, const SDL_GPUTextureTransferInfo *source, const SDL_GPUTextureRegion *destination, bool cycle)
 {
     // Since a transfer buffer in the WebGPU backend is actually just a normal buffer in a trenchcoat we can just use CopyBufferToTexture.
-    WEBGPU_INTERNAL_CopyBufferToTexture(copyPass,
-                                        &(SDL_GPUBufferLocation){
-                                            .buffer = (SDL_GPUBuffer *)source->transfer_buffer,
-                                            .offset = source->offset,
-                                        },
-                                        destination, cycle);
+    WEBGPU_CopyBufferToTexture(copyPass,
+                               &(SDL_GPUTextureCopyInfo){
+                                   .buffer = (SDL_GPUBuffer *)source->transfer_buffer,
+                                   .pixels_per_row = source->pixels_per_row,
+                                   .rows_per_layer = source->rows_per_layer,
+                                   .offset = source->offset,
+                               },
+                               destination, cycle);
 }
 
 static void WEBGPU_PushDebugGroup(SDL_GPUCommandBuffer *commandBuffer, const char *name)
@@ -5647,52 +5699,14 @@ static void WEBGPU_ReleaseWindow(SDL_GPURenderer *driverData, SDL_Window *window
 
 static void WEBGPU_DownloadFromTexture(SDL_GPUCommandBuffer *commandBuffer, const SDL_GPUTextureRegion *source, const SDL_GPUTextureTransferInfo *destination)
 {
-    WGPUTexelCopyTextureInfo sourceInfo;
-    WGPUTexelCopyBufferInfo destinationInfo;
-
-    // If the user's given us an explicit pixels_per_row we'll use that
-    Uint32 unpaddedBPR = BytesPerRow(destination->pixels_per_row != 0 ? destination->pixels_per_row : source->w, ((WebGPUTextureContainer *)source->texture)->header.info.format);
-    Uint32 paddedBPR = ALIGN_VALUE(unpaddedBPR, 256);
-    bool bprMismatch = unpaddedBPR != paddedBPR;
-
-    // This buffer is used to turn the stinky padded image data into non-stinky good image data
-    WebGPUBufferContainer *interimDownloadBuffer = NULL;
-
-    if (bprMismatch) {
-        interimDownloadBuffer = WEBGPU_INTERNAL_CreateBufferContainer(((WebGPUCommandBuffer *)commandBuffer)->renderer, ((Uint64)paddedBPR * source->h) * SDL_min(source->d, 1), 0, WEBGPU_BUFFER_TYPE_TRANSFER_GPUONLY, false, "Interim Download Buffer");
-    }
-
-    sourceInfo.aspect = WGPUTextureAspect_All;
-    sourceInfo.texture = ((WebGPUTextureContainer *)source->texture)->activeTexture->texture;
-    sourceInfo.mipLevel = source->mip_level;
-    sourceInfo.origin = (WGPUOrigin3D){ .x = source->x, .y = source->y, .z = source->z + source->layer };
-
-    destinationInfo.buffer = bprMismatch ? interimDownloadBuffer->activeBuffer->buffer : ((WebGPUBufferContainer *)destination->transfer_buffer)->activeBuffer->buffer;
-    destinationInfo.layout = (WGPUTexelCopyBufferLayout){
-        .bytesPerRow = paddedBPR,
-        .offset = bprMismatch ? 0 : destination->offset,
-        .rowsPerImage = destination->rows_per_layer != 0 ? destination->rows_per_layer : source->h,
-    };
-
-    Uint32 blockWidth = Texture_GetBlockWidth(((WebGPUTextureContainer *)source->texture)->activeTexture->format);
-    Uint32 blockHeight = Texture_GetBlockHeight(((WebGPUTextureContainer *)source->texture)->activeTexture->format);
-
-    // FIXME: 3D texture layers will almost certainly also have to be unpadded!
-    // Kill me, please.
-    wgpuCommandEncoderCopyTextureToBuffer(((WebGPUCommandBuffer *)commandBuffer)->encoder, &sourceInfo, &destinationInfo, &(WGPUExtent3D){ ALIGN_VALUE(source->w, blockWidth), ALIGN_VALUE(source->h, blockHeight), source->d });
-
-    if (bprMismatch) {
-        // Since WebGPU sucks and inherits D3D12's horrid 256-byte BPR alignment rule we can't just copy the data 1 to 1.
-        // So, we need to do this unpadding nonsense. We first copy the texture to an interim buffer and then for each row
-        // we copy the unpadded data from it into the user-given transfer buffer.
-        //
-        // Why do you do these things to me WebGPU?
-        for (int i = 0; i < (destination->rows_per_layer != 0 ? destination->rows_per_layer : source->h); i++) {
-            wgpuCommandEncoderCopyBufferToBuffer(((WebGPUCommandBuffer *)commandBuffer)->encoder, interimDownloadBuffer->activeBuffer->buffer, (Uint64)i * paddedBPR, ((WebGPUBufferContainer *)destination->transfer_buffer)->activeBuffer->buffer, destination->offset + (Uint64)i * unpaddedBPR, unpaddedBPR);
-        }
-
-        WEBGPU_INTERNAL_QueueBufferContainerForRelease(((WebGPUCommandBuffer *)commandBuffer)->renderer, interimDownloadBuffer);
-    }
+    WEBGPU_CopyTextureToBuffer(commandBuffer, source,
+                               &(SDL_GPUTextureCopyInfo){
+                                   .buffer = (SDL_GPUBuffer *)destination->transfer_buffer,
+                                   .offset = destination->offset,
+                                   .pixels_per_row = destination->pixels_per_row,
+                                   .rows_per_layer = destination->rows_per_layer,
+                               },
+                               false);
 }
 
 static void WEBGPU_Blit(SDL_GPUCommandBuffer *commandBuffer, const SDL_GPUBlitInfo *info)
