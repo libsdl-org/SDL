@@ -1853,11 +1853,13 @@ static bool METAL_INTERNAL_AcquireCounterSampleBufferIndex(MetalCommandBuffer *c
 {
     MetalRenderer *renderer = commandBuffer->renderer;
 
-    if (renderer->availableCounterSampleIndicesCount == 0) {
+    SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
+
+    if (renderer->acquireCounterSampleIndexLock == 0) {
+        SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
         return false;
     }
 
-    SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
     commandBuffer->counterSampleBufferIndex = renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount - 1];
     renderer->availableCounterSampleIndicesCount -= 1;
     SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
