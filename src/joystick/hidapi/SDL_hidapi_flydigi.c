@@ -53,28 +53,15 @@ enum
     SDL_GAMEPAD_NUM_SINGLE_PADDLE_BUTTONS = SDL_GAMEPAD_BUTTON_FLYDIGI_M2 + 1
 };
 
-/* Rate of IMU Sensor Packets over wireless dongle observed in testcontroller at 1000hz */
-#define SENSOR_INTERVAL_VADER4_PRO_DONGLE_RATE_HZ 1000
-#define SENSOR_INTERVAL_VADER4_PRO_DONGLE_NS    (SDL_NS_PER_SECOND / SENSOR_INTERVAL_VADER4_PRO_DONGLE_RATE_HZ)
-/* Rate of IMU Sensor Packets over wired connection observed in testcontroller at 500hz */
-#define SENSOR_INTERVAL_VADER4_PRO_WIRED_RATE_HZ  500
-#define SENSOR_INTERVAL_VADER4_PRO_WIRED_NS      (SDL_NS_PER_SECOND / SENSOR_INTERVAL_VADER4_PRO_WIRED_RATE_HZ)
-/* Rate of IMU Sensor Packets over wired connection observed in testcontroller at 500hz */
-#define SENSOR_INTERVAL_VADER5_PRO_RATE_HZ        500
-#define SENSOR_INTERVAL_VADER5_PRO_NS            (SDL_NS_PER_SECOND / SENSOR_INTERVAL_VADER5_PRO_RATE_HZ)
+// The sensor timestamp step used until the actual packet rate has been measured
+#define SENSOR_DEFAULT_RATE_HZ                  500
 
-#define SENSOR_INTERVAL_DIREWOLF_DONGLE_RATE_HZ  1000
-#define SENSOR_INTERVAL_DIREWOLF_DONGLE_NS       (SDL_NS_PER_SECOND / SENSOR_INTERVAL_DIREWOLF_DONGLE_RATE_HZ)
+// The sensor packet rate varies dynamically, so measure it over this interval
+// and use that to advance the sensor timestamps.
+#define SENSOR_RATE_MEASUREMENT_INTERVAL_MS     250
 
-#define SENSOR_INTERVAL_DIREWOLF_WIRED_RATE_HZ   500
-#define SENSOR_INTERVAL_DIREWOLF_WIRED_NS        (SDL_NS_PER_SECOND / SENSOR_INTERVAL_DIREWOLF_WIRED_RATE_HZ)
-
-/* Rate of IMU Sensor Packets over wireless dongle observed in testcontroller at 295hz */
-#define SENSOR_INTERVAL_APEX5_DONGLE_RATE_HZ     295
-#define SENSOR_INTERVAL_APEX5_DONGLE_NS         (SDL_NS_PER_SECOND / SENSOR_INTERVAL_APEX5_DONGLE_RATE_HZ)
-/* Rate of IMU Sensor Packets over wired connection observed in testcontroller at 970hz */
-#define SENSOR_INTERVAL_APEX5_WIRED_RATE_HZ      970
-#define SENSOR_INTERVAL_APEX5_WIRED_NS          (SDL_NS_PER_SECOND / SENSOR_INTERVAL_APEX5_WIRED_RATE_HZ)
+// Restart the measurement if there's a gap this long between packets, e.g. while reacquiring the controller
+#define SENSOR_RATE_MAX_PACKET_GAP_MS           100
 
 #define FLYDIGI_ACQUIRE_CONTROLLER_HEARTBEAT_TIME  1000 * 30
 
@@ -110,6 +97,9 @@ typedef struct
     Uint16 firmware_version;
     Uint64 sensor_timestamp_ns; // Simulate onboard clock. Advance by known time step. Nanoseconds.
     Uint64 sensor_timestamp_step_ns; // Based on observed rate of receipt of IMU sensor packets.
+    Uint64 sensor_rate_start;
+    Uint64 sensor_rate_start_precise;
+    Uint32 sensor_rate_packets;
     // Convertion from raw values to meters per second squared.
     float accelScale;
     // Convertion from raw values to radians per second.
@@ -249,9 +239,9 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
     }
     device->guid.data[15] = controller_type;
 
-    // This is the previous sensor default of 125hz.
-    // Override this in the switch statement below based on observed sensor packet rate.
-    ctx->sensor_timestamp_step_ns = SDL_NS_PER_SECOND / 125;
+    if (ctx->sensor_timestamp_step_ns == 0) {
+        ctx->sensor_timestamp_step_ns = SDL_NS_PER_SECOND / SENSOR_DEFAULT_RATE_HZ;
+    }
 
     switch (controller_type) {
     case SDL_FLYDIGI_APEX2:
@@ -259,6 +249,14 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         break;
     case SDL_FLYDIGI_APEX3:
         HIDAPI_SetDeviceName(device, "Flydigi Apex 3");
+        // The sensor data is only sent over a wired connection
+        if (!ctx->wireless) {
+            ctx->sensors_supported = true;
+        }
+        ctx->accelScale = SDL_STANDARD_GRAVITY / 4096.0f;
+        ctx->gyroScale[0] = -DEG2RAD(12750.0f);
+        ctx->gyroScale[1] = -DEG2RAD(12750.0f);
+        ctx->gyroScale[2] = DEG2RAD(3500.0f);
         break;
     case SDL_FLYDIGI_APEX4:
         ctx->sensors_supported = true;
@@ -266,7 +264,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->gyroScale[0] = DEG2RAD(12750.0f);
         ctx->gyroScale[1] = DEG2RAD(12750.0f);
         ctx->gyroScale[2] = -DEG2RAD(3500.0f);
-        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_VADER4_PRO_DONGLE_NS : SENSOR_INTERVAL_VADER4_PRO_WIRED_NS;
         HIDAPI_SetDeviceName(device, "Flydigi Apex 4");
         break;
     case SDL_FLYDIGI_APEX5:
@@ -275,7 +272,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->sensors_supported = true;
         ctx->accelScale = SDL_STANDARD_GRAVITY / 4096.0f;
         ctx->gyroScale[0] = DEG2RAD(2000.0f); // Scale is the same for all axis.
-        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_APEX5_DONGLE_NS : SENSOR_INTERVAL_APEX5_WIRED_NS;
         break;
     case SDL_FLYDIGI_APEX6:
         HIDAPI_SetDeviceName(device, "Flydigi Apex 6");
@@ -284,7 +280,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->sensors_supported = true;
         ctx->accelScale = SDL_STANDARD_GRAVITY / 4096.0f;
         ctx->gyroScale[0] = DEG2RAD(2000.0f); // Scale is the same for all axis.
-        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_APEX5_DONGLE_NS : SENSOR_INTERVAL_APEX5_WIRED_NS;
         break;
     case SDL_FLYDIGI_VADER2:
         // The Vader 2 controller has sensors, but they're only reported when gyro mouse is enabled
@@ -294,6 +289,14 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
     case SDL_FLYDIGI_VADER2_PRO:
         HIDAPI_SetDeviceName(device, "Flydigi Vader 2 Pro");
         ctx->has_cz = true;
+        // The sensor data is only sent over a wired connection
+        if (!ctx->wireless) {
+            ctx->sensors_supported = true;
+        }
+        ctx->accelScale = SDL_STANDARD_GRAVITY / 4096.0f;
+        ctx->gyroScale[0] = -DEG2RAD(12750.0f);
+        ctx->gyroScale[1] = -DEG2RAD(12750.0f);
+        ctx->gyroScale[2] = DEG2RAD(3500.0f);
         break;
     case SDL_FLYDIGI_VADER3:
         HIDAPI_SetDeviceName(device, "Flydigi Vader 3");
@@ -307,7 +310,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->gyroScale[0] = -DEG2RAD(72000.0f);
         ctx->gyroScale[1] = -DEG2RAD(72000.0f);
         ctx->gyroScale[2] = -DEG2RAD(1200.0f);
-        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_VADER4_PRO_DONGLE_NS : SENSOR_INTERVAL_VADER4_PRO_WIRED_NS;
         break;
     case SDL_FLYDIGI_VADER4_PRO:
         HIDAPI_SetDeviceName(device, "Flydigi Vader 4 Pro");
@@ -318,7 +320,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->gyroScale[0] = -DEG2RAD(72000.0f);
         ctx->gyroScale[1] = -DEG2RAD(72000.0f);
         ctx->gyroScale[2] = -DEG2RAD(1200.0f);
-        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_VADER4_PRO_DONGLE_NS : SENSOR_INTERVAL_VADER4_PRO_WIRED_NS;
         break;
     case SDL_FLYDIGI_VADER5_PRO:
         HIDAPI_SetDeviceName(device, "Flydigi Vader 5 Pro");
@@ -333,7 +334,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->sensors_supported = true;
         ctx->accelScale = SDL_STANDARD_GRAVITY / 4096.0f;
         ctx->gyroScale[0] = DEG2RAD(2000.0f); // Scale is the same for all axis.
-        ctx->sensor_timestamp_step_ns = SENSOR_INTERVAL_VADER5_PRO_NS;
         break;
     case SDL_FLYDIGI_DIREWOLF_3:
         HIDAPI_SetDeviceName(device, "Flydigi Direwolf 3");
@@ -343,7 +343,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->gyroScale[0] = -DEG2RAD(132000.0f);
         ctx->gyroScale[1] = -DEG2RAD(130000.0f);
         ctx->gyroScale[2] = -DEG2RAD(2000.0f);
-        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_DIREWOLF_DONGLE_NS : SENSOR_INTERVAL_DIREWOLF_WIRED_NS;
         break;
     case SDL_FLYDIGI_DIREWOLF_4:
         HIDAPI_SetDeviceName(device, "Flydigi Direwolf 4");
@@ -353,7 +352,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->gyroScale[0] = -DEG2RAD(132000.0f);
         ctx->gyroScale[1] = -DEG2RAD(130000.0f);
         ctx->gyroScale[2] = -DEG2RAD(2000.0f);
-        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_DIREWOLF_DONGLE_NS : SENSOR_INTERVAL_DIREWOLF_WIRED_NS;
         break;
     default:
         SDL_LogDebug(SDL_LOG_CATEGORY_INPUT, "Unknown FlyDigi controller with ID %d, name '%s'", ctx->deviceID, device->name);
@@ -437,7 +435,7 @@ static bool HIDAPI_DriverFlydigi_InitControllerV1(SDL_HIDAPI_Device *device)
                 HIDAPI_SetDeviceSerial(device, serial);
 
                 // The Vader 2 with firmware 6.0.4.9 doesn't report the connection state
-                if (ctx->firmware_version >= 0x6400) {
+                if (ctx->firmware_version > 0x6049) {
                     switch (data[13]) {
                     case 0:
                         // Wireless connection
@@ -769,9 +767,9 @@ static bool HIDAPI_DriverFlydigi_OpenJoystick(SDL_HIDAPI_Device *device, SDL_Joy
     }
 
     if (ctx->sensors_supported) {
-        const float flSensorRate = ctx->wireless ? (float)SENSOR_INTERVAL_VADER4_PRO_DONGLE_RATE_HZ : (float)SENSOR_INTERVAL_VADER4_PRO_WIRED_RATE_HZ;
-        SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_GYRO, flSensorRate);
-        SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_ACCEL, flSensorRate);
+        // The sensor rate varies dynamically, so report it as unknown
+        SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_GYRO, 0.0f);
+        SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_ACCEL, 0.0f);
     }
     return true;
 }
@@ -870,6 +868,29 @@ static bool HIDAPI_DriverFlydigi_SetJoystickSensorsEnabled(SDL_HIDAPI_Device *de
         return true;
     }
     return SDL_Unsupported();
+}
+
+static void HIDAPI_DriverFlydigi_UpdateSensorRate(SDL_DriverFlydigi_Context *ctx, Uint64 now)
+{
+    if (ctx->sensor_rate_start == 0 ||
+        (now - ctx->last_input) >= SENSOR_RATE_MAX_PACKET_GAP_MS) {
+        ctx->sensor_rate_start = now;
+        ctx->sensor_rate_start_precise = SDL_GetTicksNS();
+        ctx->sensor_rate_packets = 0;
+        return;
+    }
+
+    ++ctx->sensor_rate_packets;
+
+    Uint64 elapsed = now - ctx->sensor_rate_start;
+    if (elapsed >= SENSOR_RATE_MEASUREMENT_INTERVAL_MS) {
+        Uint64 now_precise = SDL_GetTicksNS();
+        elapsed = (now_precise - ctx->sensor_rate_start_precise);
+        ctx->sensor_timestamp_step_ns = elapsed / ctx->sensor_rate_packets;
+        ctx->sensor_rate_start = now;
+        ctx->sensor_rate_start_precise = now_precise;
+        ctx->sensor_rate_packets = 0;
+    }
 }
 
 static void HIDAPI_DriverFlydigi_HandleStatePacketV1(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size)
@@ -977,8 +998,7 @@ static void HIDAPI_DriverFlydigi_HandleStatePacketV1(SDL_Joystick *joystick, SDL
         Uint64 sensor_timestamp;
         float values[3];
 
-        // Advance the imu sensor time stamp based on the observed rate of receipt of packets in the testcontroller app.
-        // This varies between Product ID and connection type.
+        // Advance the imu sensor time stamp based on the measured report interval
         sensor_timestamp = ctx->sensor_timestamp_ns;
         ctx->sensor_timestamp_ns += ctx->sensor_timestamp_step_ns;
 
@@ -998,16 +1018,21 @@ static void HIDAPI_DriverFlydigi_HandleStatePacketV1(SDL_Joystick *joystick, SDL
     SDL_memcpy(ctx->last_state, data, SDL_min(size, sizeof(ctx->last_state)));
 }
 
-static void HIDAPI_DriverFlydigi_HandlePacketV1(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size)
+static void HIDAPI_DriverFlydigi_HandlePacketV1(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size, Uint64 now)
 {
     if (data[0] != 0x04 || data[1] != 0xFE) {
         // We don't know how to handle this report, ignore it
         return;
     }
 
+    if (ctx->sensors_supported) {
+        HIDAPI_DriverFlydigi_UpdateSensorRate(ctx, now);
+    }
+
     if (joystick) {
         HIDAPI_DriverFlydigi_HandleStatePacketV1(joystick, ctx, data, size);
     }
+    ctx->last_input = now;
 }
 
 static void HIDAPI_DriverFlydigi_HandleStatePacketV2(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size)
@@ -1126,8 +1151,7 @@ static void HIDAPI_DriverFlydigi_HandleStatePacketV2(SDL_Joystick *joystick, SDL
         Uint64 sensor_timestamp;
         float values[3];
 
-        // Advance the imu sensor time stamp based on the observed rate of receipt of packets in the testcontroller app.
-        // This varies between Product ID and connection type.
+        // Advance the imu sensor time stamp based on the measured rate of receipt of packets
         sensor_timestamp = ctx->sensor_timestamp_ns;
         ctx->sensor_timestamp_ns += ctx->sensor_timestamp_step_ns;
 
@@ -1196,6 +1220,11 @@ static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_Driv
         if (size >= 32 && ctx->enable_checksum && !VerifyChecksum(data)) {
             return;
         }
+
+        if (ctx->sensors_supported) {
+            HIDAPI_DriverFlydigi_UpdateSensorRate(ctx, now);
+        }
+
         if (joystick) {
             HIDAPI_DriverFlydigi_HandleStatePacketV2(joystick, ctx, data, size);
         }
@@ -1242,7 +1271,7 @@ static bool HIDAPI_DriverFlydigi_UpdateDevice(SDL_HIDAPI_Device *device)
         HIDAPI_DumpPacket("Flydigi packet: size = %d", data, size);
 #endif
         if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
-            HIDAPI_DriverFlydigi_HandlePacketV1(joystick, ctx, data, size);
+            HIDAPI_DriverFlydigi_HandlePacketV1(joystick, ctx, data, size, now);
         } else {
             HIDAPI_DriverFlydigi_HandlePacketV2(joystick, ctx, data, size, now);
         }
