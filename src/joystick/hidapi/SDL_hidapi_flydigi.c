@@ -221,7 +221,7 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
                 controller_type = SDL_FLYDIGI_APEX4;
             } else if (SDL_strstr(device->name, "APEX5") != NULL) {
                 controller_type = SDL_FLYDIGI_APEX5;
-            } else if (SDL_strstr(device->name, "APEX6") != NULL) {
+            } else if (SDL_strstr(device->name, "APEX 6") != NULL) {
                 controller_type = SDL_FLYDIGI_APEX6;
             }
         }
