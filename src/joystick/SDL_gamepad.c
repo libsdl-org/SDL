@@ -1443,8 +1443,8 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
             /* The Wireless HORIPad for Steam has QAM, Steam, Capsense L/R Sticks, 2 rear buttons, and 2 misc buttons */
             SDL_strlcat(mapping_string, "paddle1:b13,paddle2:b12,paddle3:b15,paddle4:b14,misc1:b11,type:steam,", sizeof(mapping_string));
         } else if (SDL_IsJoystickFlydigiController(vendor, product)) {
-            if (guid.data[15] >= SDL_FLYDIGI_DIREWOLF_4) {
-                // The Direwolf 4 has a single set of back paddles
+            if (guid.data[15] >= SDL_FLYDIGI_DIREWOLF_2) {
+                // The Direwolf controllers have a single set of back paddles
                 SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b12,", sizeof(mapping_string));
             } else {
                 // The Vader and Apex controllers have two sets of back paddles
