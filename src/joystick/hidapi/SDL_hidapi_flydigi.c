@@ -282,7 +282,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->gyroScale[0] = DEG2RAD(2000.0f); // Scale is the same for all axis.
         break;
     case SDL_FLYDIGI_VADER2:
-        // The Vader 2 controller has sensors, but they're only reported when gyro mouse is enabled
         HIDAPI_SetDeviceName(device, "Flydigi Vader 2");
         ctx->has_cz = true;
         break;
