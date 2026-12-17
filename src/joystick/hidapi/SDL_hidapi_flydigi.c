@@ -53,15 +53,8 @@ enum
     SDL_GAMEPAD_NUM_SINGLE_PADDLE_BUTTONS = SDL_GAMEPAD_BUTTON_FLYDIGI_M2 + 1
 };
 
-// The sensor timestamp step used until the actual packet rate has been measured
-#define SENSOR_DEFAULT_RATE_HZ                  500
-
-// The sensor packet rate varies dynamically, so measure it over this interval
-// and use that to advance the sensor timestamps.
-#define SENSOR_RATE_MEASUREMENT_INTERVAL_MS     250
-
-// Restart the measurement if there's a gap this long between packets, e.g. while reacquiring the controller
-#define SENSOR_RATE_MAX_PACKET_GAP_MS           100
+// The maximum number of reports read in a single update
+#define FLYDIGI_MAX_REPORTS_PER_UPDATE  64
 
 #define FLYDIGI_ACQUIRE_CONTROLLER_HEARTBEAT_TIME  1000 * 30
 
@@ -94,11 +87,9 @@ typedef struct
     bool sensors_enabled;
     bool enable_checksum;
     Uint16 firmware_version;
-    Uint64 sensor_timestamp_ns; // Simulate onboard clock. Advance by known time step. Nanoseconds.
-    Uint64 sensor_timestamp_step_ns; // Based on observed rate of receipt of IMU sensor packets.
-    Uint64 sensor_rate_start;
-    Uint64 sensor_rate_start_precise;
-    Uint32 sensor_rate_packets;
+    Uint64 sensor_timestamp_ns; // Simulate onboard clock, the input reports in each update are spread evenly since the last update
+    Uint64 sensor_timestamp_step_ns;
+    Uint64 last_update_ns;
     // Convertion from raw values to meters per second squared.
     float accelScale;
     // Convertion from raw values to radians per second.
@@ -115,6 +106,8 @@ typedef struct
     Uint8 left_trigger_rumble;
     Uint8 right_trigger_rumble;
     Uint8 last_state[USB_PACKET_LENGTH];
+    Uint8 reports[FLYDIGI_MAX_REPORTS_PER_UPDATE][USB_PACKET_LENGTH];
+    int report_sizes[FLYDIGI_MAX_REPORTS_PER_UPDATE];
 } SDL_DriverFlydigi_Context;
 
 
@@ -237,10 +230,6 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         break;
     }
     device->guid.data[15] = controller_type;
-
-    if (ctx->sensor_timestamp_step_ns == 0) {
-        ctx->sensor_timestamp_step_ns = SDL_NS_PER_SECOND / SENSOR_DEFAULT_RATE_HZ;
-    }
 
     switch (controller_type) {
     case SDL_FLYDIGI_APEX2:
@@ -709,6 +698,7 @@ static bool HIDAPI_DriverFlydigi_InitDevice(SDL_HIDAPI_Device *device)
         return false;
     }
     ctx->device = device;
+    ctx->last_update_ns = SDL_GetTicksNS();
 
     device->context = ctx;
 
@@ -850,29 +840,6 @@ static bool HIDAPI_DriverFlydigi_SetJoystickSensorsEnabled(SDL_HIDAPI_Device *de
     return SDL_Unsupported();
 }
 
-static void HIDAPI_DriverFlydigi_UpdateSensorRate(SDL_DriverFlydigi_Context *ctx, Uint64 now)
-{
-    if (ctx->sensor_rate_start == 0 ||
-        (now - ctx->last_input) >= SENSOR_RATE_MAX_PACKET_GAP_MS) {
-        ctx->sensor_rate_start = now;
-        ctx->sensor_rate_start_precise = SDL_GetTicksNS();
-        ctx->sensor_rate_packets = 0;
-        return;
-    }
-
-    ++ctx->sensor_rate_packets;
-
-    Uint64 elapsed = now - ctx->sensor_rate_start;
-    if (elapsed >= SENSOR_RATE_MEASUREMENT_INTERVAL_MS) {
-        Uint64 now_precise = SDL_GetTicksNS();
-        elapsed = (now_precise - ctx->sensor_rate_start_precise);
-        ctx->sensor_timestamp_step_ns = elapsed / ctx->sensor_rate_packets;
-        ctx->sensor_rate_start = now;
-        ctx->sensor_rate_start_precise = now_precise;
-        ctx->sensor_rate_packets = 0;
-    }
-}
-
 static void HIDAPI_DriverFlydigi_HandleStatePacketV1(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size)
 {
     Sint16 axis;
@@ -978,7 +945,7 @@ static void HIDAPI_DriverFlydigi_HandleStatePacketV1(SDL_Joystick *joystick, SDL
         Uint64 sensor_timestamp;
         float values[3];
 
-        // Advance the imu sensor time stamp based on the measured report interval
+        // Advance the imu sensor time stamp by the report interval for this update
         sensor_timestamp = ctx->sensor_timestamp_ns;
         ctx->sensor_timestamp_ns += ctx->sensor_timestamp_step_ns;
 
@@ -998,21 +965,16 @@ static void HIDAPI_DriverFlydigi_HandleStatePacketV1(SDL_Joystick *joystick, SDL
     SDL_memcpy(ctx->last_state, data, SDL_min(size, sizeof(ctx->last_state)));
 }
 
-static void HIDAPI_DriverFlydigi_HandlePacketV1(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size, Uint64 now)
+static void HIDAPI_DriverFlydigi_HandlePacketV1(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size)
 {
     if (data[0] != 0x04 || data[1] != 0xFE) {
         // We don't know how to handle this report, ignore it
         return;
     }
 
-    if (ctx->sensors_supported) {
-        HIDAPI_DriverFlydigi_UpdateSensorRate(ctx, now);
-    }
-
     if (joystick) {
         HIDAPI_DriverFlydigi_HandleStatePacketV1(joystick, ctx, data, size);
     }
-    ctx->last_input = now;
 }
 
 static void HIDAPI_DriverFlydigi_HandleStatePacketV2(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size)
@@ -1131,7 +1093,7 @@ static void HIDAPI_DriverFlydigi_HandleStatePacketV2(SDL_Joystick *joystick, SDL
         Uint64 sensor_timestamp;
         float values[3];
 
-        // Advance the imu sensor time stamp based on the measured rate of receipt of packets
+        // Advance the imu sensor time stamp by the report interval for this update
         sensor_timestamp = ctx->sensor_timestamp_ns;
         ctx->sensor_timestamp_ns += ctx->sensor_timestamp_step_ns;
 
@@ -1168,7 +1130,7 @@ static bool VerifyChecksum(const Uint8 *data)
     return (checksum == data[31]);
 }
 
-static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size, Uint64 now)
+static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size)
 {
     if (size > 0 && data[0] != 0x5A) {
         // If first byte is not 0x5A, it must be REPORT_ID, we need to remove it.
@@ -1200,15 +1162,9 @@ static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_Driv
         if (size >= 32 && ctx->enable_checksum && !VerifyChecksum(data)) {
             return;
         }
-
-        if (ctx->sensors_supported) {
-            HIDAPI_DriverFlydigi_UpdateSensorRate(ctx, now);
-        }
-
         if (joystick) {
             HIDAPI_DriverFlydigi_HandleStatePacketV2(joystick, ctx, data, size);
         }
-        ctx->last_input = now;
         break;
     default:
         // We don't recognize this command, ignore it
@@ -1216,11 +1172,29 @@ static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_Driv
     }
 }
 
+static bool HIDAPI_DriverFlydigi_IsInputReport(SDL_HIDAPI_Device *device, const Uint8 *data, int size)
+{
+    if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
+        if (size >= 2 && data[0] == 0x04 && data[1] == 0xFE) {
+            return true;
+        }
+    } else {
+        if (size > 0 && data[0] != FLYDIGI_V2_MAGIC1) {
+            // Skip the report ID
+            ++data;
+            --size;
+        }
+        if (size >= 31 && data[0] == FLYDIGI_V2_MAGIC1 && data[1] == FLYDIGI_V2_MAGIC2 && data[2] == FLYDIGI_V2_INPUT_REPORT) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static bool HIDAPI_DriverFlydigi_UpdateDevice(SDL_HIDAPI_Device *device)
 {
     SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
     SDL_Joystick *joystick = NULL;
-    Uint8 data[USB_PACKET_LENGTH];
     int size = 0;
     Uint64 now = SDL_GetTicks();
 
@@ -1246,14 +1220,40 @@ static bool HIDAPI_DriverFlydigi_UpdateDevice(SDL_HIDAPI_Device *device)
         }
     }
 
-    while ((size = SDL_hid_read_timeout(device->dev, data, sizeof(data), 0)) > 0) {
+    // The report rate varies with the controller, connection, firmware and controller state
+    // (e.g. rumble), so read all the available reports and spread the sensor timestamp evenly
+    // over the time since the last update.
+    int num_reports = 0;
+    int num_input_reports = 0;
+    while (num_reports < FLYDIGI_MAX_REPORTS_PER_UPDATE &&
+           (size = SDL_hid_read_timeout(device->dev, ctx->reports[num_reports], USB_PACKET_LENGTH, 0)) > 0) {
+        ctx->report_sizes[num_reports] = size;
+
+        if (HIDAPI_DriverFlydigi_IsInputReport(device, ctx->reports[num_reports], size)) {
+            ++num_input_reports;
+            ctx->last_input = now;
+        }
+        ++num_reports;
+    }
+
+    const Uint64 now_ns = SDL_GetTicksNS();
+    if (num_input_reports > 0) {
+        ctx->sensor_timestamp_step_ns = (now_ns - ctx->last_update_ns) / num_input_reports;
+        if (ctx->sensor_timestamp_step_ns == 0) {
+            ctx->sensor_timestamp_step_ns = 1;
+        }
+        ctx->sensor_timestamp_ns = ctx->last_update_ns + ctx->sensor_timestamp_step_ns;
+    }
+    ctx->last_update_ns = now_ns;
+
+    for (int i = 0; i < num_reports; ++i) {
 #ifdef DEBUG_FLYDIGI_PROTOCOL
-        HIDAPI_DumpPacket("Flydigi packet: size = %d", data, size);
+        HIDAPI_DumpPacket("Flydigi packet: size = %d", ctx->reports[i], ctx->report_sizes[i]);
 #endif
         if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
-            HIDAPI_DriverFlydigi_HandlePacketV1(joystick, ctx, data, size, now);
+            HIDAPI_DriverFlydigi_HandlePacketV1(joystick, ctx, ctx->reports[i], ctx->report_sizes[i]);
         } else {
-            HIDAPI_DriverFlydigi_HandlePacketV2(joystick, ctx, data, size, now);
+            HIDAPI_DriverFlydigi_HandlePacketV2(joystick, ctx, ctx->reports[i], ctx->report_sizes[i]);
         }
     }
 
