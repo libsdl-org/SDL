@@ -624,7 +624,7 @@ static void BlitBtoNAlpha(SDL_BlitInfo *info)
     const unsigned A = info->a;
 
     /* Set up some basic variables */
-    srcbpp = srcfmt->BytesPerPixel;
+    srcbpp = srcfmt->BitsPerPixel;
     dstbpp = dstfmt->BytesPerPixel;
     if (srcbpp == 4)
         srcskip += width - (width + 1) / 2;
@@ -702,7 +702,7 @@ static void BlitBtoNAlphaKey(SDL_BlitInfo *info)
     Uint32 ckey = info->colorkey;
 
     /* Set up some basic variables */
-    srcbpp = srcfmt->BytesPerPixel;
+    srcbpp = srcfmt->BitsPerPixel;
     dstbpp = dstfmt->BytesPerPixel;
     if (srcbpp == 4)
         srcskip += width - (width + 1) / 2;
