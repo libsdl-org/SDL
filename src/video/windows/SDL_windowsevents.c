@@ -1869,13 +1869,31 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         // Fix our size to the current size
         info = (MINMAXINFO *)lParam;
         if (SDL_GetWindowFlags(data->window) & SDL_WINDOW_RESIZABLE) {
-            if (SDL_GetWindowFlags(data->window) & SDL_WINDOW_BORDERLESS) {
-                int screenW = GetSystemMetrics(SM_CXSCREEN);
-                int screenH = GetSystemMetrics(SM_CYSCREEN);
-                info->ptMaxSize.x = SDL_max(w, screenW);
-                info->ptMaxSize.y = SDL_max(h, screenH);
-                info->ptMaxPosition.x = SDL_min(0, ((screenW - w) / 2));
-                info->ptMaxPosition.y = SDL_min(0, ((screenH - h) / 2));
+            if ((SDL_GetWindowFlags(data->window) & SDL_WINDOW_BORDERLESS) &&
+                !(SDL_GetWindowFlags(data->window) & SDL_WINDOW_FULLSCREEN)) {
+                // Match WM_NCCALCSIZE: maximize borderless windows to the current monitor's work area
+                // so the outer HWND never extends behind the taskbar as an unpainted non-client strip.
+                HMONITOR hMonitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
+                if (!hMonitor) {
+                    const POINT pt = { data->window->windowed.x, data->window->windowed.y };
+                    hMonitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
+                }
+                MONITORINFO minfo;
+                SDL_zero(minfo);
+                minfo.cbSize = sizeof(minfo);
+                if (hMonitor && GetMonitorInfo(hMonitor, &minfo)) {
+                    info->ptMaxPosition.x = minfo.rcWork.left - minfo.rcMonitor.left;
+                    info->ptMaxPosition.y = minfo.rcWork.top - minfo.rcMonitor.top;
+                    info->ptMaxSize.x = minfo.rcWork.right - minfo.rcWork.left;
+                    info->ptMaxSize.y = minfo.rcWork.bottom - minfo.rcWork.top;
+                } else {
+                    int screenW = GetSystemMetrics(SM_CXSCREEN);
+                    int screenH = GetSystemMetrics(SM_CYSCREEN);
+                    info->ptMaxSize.x = SDL_max(w, screenW);
+                    info->ptMaxSize.y = SDL_max(h, screenH);
+                    info->ptMaxPosition.x = SDL_min(0, ((screenW - w) / 2));
+                    info->ptMaxPosition.y = SDL_min(0, ((screenH - h) / 2));
+                }
             }
             info->ptMinTrackSize.x = (LONG)w + min_w;
             info->ptMinTrackSize.y = (LONG)h + min_h;
