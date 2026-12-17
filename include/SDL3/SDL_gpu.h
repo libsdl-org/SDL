@@ -1507,10 +1507,11 @@ typedef struct SDL_GPUTextureTransferInfo
 } SDL_GPUTextureTransferInfo;
 
 /**
- * A structure specifying parameters related to copying data to or from a texture.
+ * A structure specifying parameters related to copying data to or from a
+ * texture.
  *
- * If either of `pixels_per_row` or `rows_per_layer` is zero, then data
- * is considered to be tightly packed.
+ * If either of `pixels_per_row` or `rows_per_layer` is zero, then data is
+ * considered to be tightly packed.
  *
  * **WARNING**: On some older/integrated hardware, Direct3D 12 requires
  * texture data row pitch to be 256 byte aligned, and offsets to be aligned to
@@ -5144,8 +5145,8 @@ extern SDL_DECLSPEC void SDLCALL SDL_CopyGPUBufferToBuffer(
  * \param copy_pass a copy pass handle.
  * \param source a source buffer with image layout information.
  * \param destination a destination texture region.
- * \param cycle if true, cycles the destination texture if it is already bound,
- *              otherwise overwrites the data.
+ * \param cycle if true, cycles the destination texture if it is already
+ *              bound, otherwise overwrites the data.
  *
  * \since This function is available since SDL 3.6.0.
  */
