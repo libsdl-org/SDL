@@ -12,6 +12,7 @@ import android.view.InputDevice;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.PointerIcon;
+import android.view.RoundedCorner;
 import android.view.ScaleGestureDetector;
 import android.view.Surface;
 import android.view.SurfaceHolder;
@@ -299,13 +300,37 @@ public class SDLSurface extends SurfaceView implements SurfaceHolder.Callback,
     @Override
     public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
         if (Build.VERSION.SDK_INT >= 30 /* Android 11 (R) */) {
-            Insets combined = insets.getInsets(WindowInsets.Type.systemBars() |
+            final Insets combined = insets.getInsets(WindowInsets.Type.systemBars() |
                                                WindowInsets.Type.systemGestures() |
                                                WindowInsets.Type.mandatorySystemGestures() |
                                                WindowInsets.Type.tappableElement() |
                                                WindowInsets.Type.displayCutout());
 
-            SDLActivity.onNativeInsetsChanged(combined.left, combined.right, combined.top, combined.bottom);
+            int leftInset = combined.left;
+            int rightInset = combined.right;
+            int topInset = combined.top;
+            int bottomInset = combined.bottom;
+
+            // Rounded corners are not a WindowInsets.Type, they are exposed separately.
+            // See: https://developer.android.com/develop/ui/views/layout/insets/rounded-corners
+            if (Build.VERSION.SDK_INT >= 31 /* Android 12 (S) */) {
+                final RoundedCorner topLeftRoundedCorner = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_LEFT);
+                final RoundedCorner topRightRoundedCorner = insets.getRoundedCorner(RoundedCorner.POSITION_TOP_RIGHT);
+                final RoundedCorner bottomRightRoundedCorner = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_RIGHT);
+                final RoundedCorner bottomLeftRoundedCorner = insets.getRoundedCorner(RoundedCorner.POSITION_BOTTOM_LEFT);
+
+                final int topLeftCornerRadius = topLeftRoundedCorner != null ? topLeftRoundedCorner.getRadius() : 0;
+                final int topRightCornerRadius = topRightRoundedCorner != null ? topRightRoundedCorner.getRadius() : 0;
+                final int bottomRightCornerRadius = bottomRightRoundedCorner != null ? bottomRightRoundedCorner.getRadius() : 0;
+                final int bottomLeftCornerRadius = bottomLeftRoundedCorner != null ? bottomLeftRoundedCorner.getRadius() : 0;
+
+                leftInset = Math.max(leftInset, Math.max(topLeftCornerRadius, bottomLeftCornerRadius));
+                topInset = Math.max(topInset, Math.max(topLeftCornerRadius, topRightCornerRadius));
+                rightInset = Math.max(rightInset, Math.max(topRightCornerRadius, bottomRightCornerRadius));
+                bottomInset = Math.max(bottomInset, Math.max(bottomLeftCornerRadius, bottomRightCornerRadius));
+            }
+
+            SDLActivity.onNativeInsetsChanged(leftInset, rightInset, topInset, bottomInset);
 
             if (insets.isVisible(WindowInsets.Type.ime())) {
                 if (!mKeyboardVisible) {
