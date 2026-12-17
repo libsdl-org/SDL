@@ -781,6 +781,7 @@ static void METAL_DestroyDevice(SDL_GPUDevice *device)
         SDL_free(commandBuffer->usedBuffers);
         SDL_free(commandBuffer->usedTextures);
         SDL_free(commandBuffer->usedUniformBuffers);
+        SDL_free(commandBuffer->usedCounterSampleBufferIndices);
         SDL_free(commandBuffer->windowDatas);
         SDL_free(commandBuffer);
     }
