@@ -632,6 +632,10 @@ typedef struct MetalCommandBuffer
     Uint32 counterSampleBufferIndex;
     Uint32 passStartTimestampOffset;
     Uint32 passEndTimestampOffset;
+
+    Uint32 *usedCounterSampleBufferIndices;
+    Uint32 usedCounterSampleBufferIndicesCount;
+    Uint32 usedCounterSampleBufferIndicesCapacity;
 } MetalCommandBuffer;
 
 typedef struct MetalSampler
@@ -1845,6 +1849,32 @@ static void METAL_INTERNAL_ResolveTimestampSynchronizationHack(MetalCommandBuffe
     [commandBuffer->handle encodeWaitForEvent:commandBuffer->renderer->resolveTimestampHackSharedEvent value:1];
 }
 
+static bool METAL_INTERNAL_AcquireCounterSampleBufferIndex(MetalCommandBuffer *commandBuffer)
+{
+    MetalRenderer *renderer = commandBuffer->renderer;
+
+    if (renderer->availableCounterSampleIndicesCount == 0) {
+        return false;
+    }
+
+    SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
+    commandBuffer->counterSampleBufferIndex = renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount - 1];
+    renderer->availableCounterSampleIndicesCount -= 1;
+    SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
+
+    if (commandBuffer->usedCounterSampleBufferIndicesCount == commandBuffer->usedCounterSampleBufferIndicesCapacity) {
+        commandBuffer->usedCounterSampleBufferIndicesCapacity += 1;
+        commandBuffer->usedCounterSampleBufferIndices = SDL_realloc(
+            commandBuffer->usedCounterSampleBufferIndices,
+            commandBuffer->usedCounterSampleBufferIndicesCapacity * sizeof(Uint32));
+    }
+
+    commandBuffer->usedCounterSampleBufferIndices[commandBuffer->usedCounterSampleBufferIndicesCount] = commandBuffer->counterSampleBufferIndex;
+    commandBuffer->usedCounterSampleBufferIndicesCount += 1;
+
+    return true;
+}
+
 // Copy Pass
 
 static void METAL_BeginCopyPass(
@@ -1860,26 +1890,23 @@ static void METAL_BeginCopyPass(
 
             if (copyPassInfo->timestamp_info != NULL) {
                 if (renderer->timestampCounterSampleBuffer != nil) {
-                    MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-                        metalCommandBuffer->renderer,
-                        (MetalBufferContainer*)copyPassInfo->timestamp_info->timestamp_buffer,
-                        false);
+                    if (METAL_INTERNAL_AcquireCounterSampleBufferIndex(metalCommandBuffer)) {
+                        MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                            metalCommandBuffer->renderer,
+                            (MetalBufferContainer*)copyPassInfo->timestamp_info->timestamp_buffer,
+                            false);
 
-                    METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
+                        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
 
-                    SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
-                    metalCommandBuffer->counterSampleBufferIndex = renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount - 1];
-                    renderer->availableCounterSampleIndicesCount -= 1;
-                    SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
+                        metalCommandBuffer->timestampBuffer = timestampBuffer;
+                        metalCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
+                        metalCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
 
-                    metalCommandBuffer->timestampBuffer = timestampBuffer;
-                    metalCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
-                    metalCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
-
-                    passDescriptor.sampleBufferAttachments[0].sampleBuffer = renderer->timestampCounterSampleBuffer;
-                    passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
-                    passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
-                } else {
+                        passDescriptor.sampleBufferAttachments[0].sampleBuffer = renderer->timestampCounterSampleBuffer;
+                        passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
+                        passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
+                    }
+                } else if (!renderer->timestampSupportWarned) {
                     SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
                 }
             }
@@ -2212,11 +2239,6 @@ static void METAL_EndCopyPass(
 
                 [blitEncoder endEncoding];
                 metalCommandBuffer->timestampBuffer = NULL;
-
-                SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
-                renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount] = metalCommandBuffer->counterSampleBufferIndex;
-                renderer->availableCounterSampleIndicesCount += 1;
-                SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
             }
         }
     }
@@ -2667,27 +2689,24 @@ static void METAL_BeginRenderPass(
         if (renderPassInfo->timestamp_info != NULL) {
             if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
                 if (renderer->timestampCounterSampleBuffer != nil) {
-                    MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-                        metalCommandBuffer->renderer,
-                        (MetalBufferContainer*)renderPassInfo->timestamp_info->timestamp_buffer,
-                        false);
+                    if (METAL_INTERNAL_AcquireCounterSampleBufferIndex(metalCommandBuffer)) {
+                        MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                            metalCommandBuffer->renderer,
+                            (MetalBufferContainer*)renderPassInfo->timestamp_info->timestamp_buffer,
+                            false);
 
-                    METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
+                        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
 
-                    SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
-                    metalCommandBuffer->counterSampleBufferIndex = renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount - 1];
-                    renderer->availableCounterSampleIndicesCount -= 1;
-                    SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
+                        metalCommandBuffer->timestampBuffer = timestampBuffer;
+                        metalCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
+                        metalCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
 
-                    metalCommandBuffer->timestampBuffer = timestampBuffer;
-                    metalCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
-                    metalCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
-
-                    passDescriptor.sampleBufferAttachments[0].sampleBuffer = renderer->timestampCounterSampleBuffer;
-                    passDescriptor.sampleBufferAttachments[0].startOfVertexSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
-                    passDescriptor.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
-                    passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
-                    passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
+                        passDescriptor.sampleBufferAttachments[0].sampleBuffer = renderer->timestampCounterSampleBuffer;
+                        passDescriptor.sampleBufferAttachments[0].startOfVertexSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
+                        passDescriptor.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
+                        passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+                        passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
+                    }
                 } else {
                     if (!renderer->timestampSupportWarned) {
                         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp counter sample buffer not available!");
@@ -3411,11 +3430,6 @@ static void METAL_EndRenderPass(
 
                 [blitEncoder endEncoding];
                 metalCommandBuffer->timestampBuffer = NULL;
-
-                SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
-                renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount] = metalCommandBuffer->counterSampleBufferIndex;
-                renderer->availableCounterSampleIndicesCount += 1;
-                SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
             }
         }
     }
@@ -3582,25 +3596,22 @@ static void METAL_BeginComputePass(
             // Set up timestamp buffer
             if (computePassInfo->timestamp_info != NULL) {
                 if (renderer->timestampCounterSampleBuffer != nil) {
-                    MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-                        metalCommandBuffer->renderer,
-                        (MetalBufferContainer*)computePassInfo->timestamp_info->timestamp_buffer,
-                        false);
+                    if (METAL_INTERNAL_AcquireCounterSampleBufferIndex(metalCommandBuffer)) {
+                        MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                            metalCommandBuffer->renderer,
+                            (MetalBufferContainer*)computePassInfo->timestamp_info->timestamp_buffer,
+                            false);
 
-                    METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
+                        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
 
-                    SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
-                    metalCommandBuffer->counterSampleBufferIndex = renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount - 1];
-                    renderer->availableCounterSampleIndicesCount -= 1;
-                    SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
+                        metalCommandBuffer->timestampBuffer = timestampBuffer;
+                        metalCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
+                        metalCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
 
-                    metalCommandBuffer->timestampBuffer = timestampBuffer;
-                    metalCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
-                    metalCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
-
-                    passDescriptor.sampleBufferAttachments[0].sampleBuffer = renderer->timestampCounterSampleBuffer;
-                    passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
-                    passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
+                        passDescriptor.sampleBufferAttachments[0].sampleBuffer = renderer->timestampCounterSampleBuffer;
+                        passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
+                        passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
+                    }
                 } else {
                     SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
                 }
@@ -3888,11 +3899,6 @@ static void METAL_EndComputePass(
 
                 [blitEncoder endEncoding];
                 metalCommandBuffer->timestampBuffer = NULL;
-
-                SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
-                renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount] = metalCommandBuffer->counterSampleBufferIndex;
-                renderer->availableCounterSampleIndicesCount += 1;
-                SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
             }
         }
     }
@@ -3968,6 +3974,18 @@ static void METAL_INTERNAL_CleanCommandBuffer(
     commandBuffer->usedUniformBufferCount = 0;
 
     SDL_UnlockMutex(renderer->acquireUniformBufferLock);
+
+    // Sample indices are now available
+
+    SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
+
+    for (i = 0; i < commandBuffer->usedCounterSampleBufferIndicesCount; i += 1) {
+        renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount] = commandBuffer->usedCounterSampleBufferIndices[i];
+        renderer->availableCounterSampleIndicesCount += 1;
+    }
+    commandBuffer->usedCounterSampleBufferIndicesCount = 0;
+
+    SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
 
     // Reference Counting
 
@@ -5309,8 +5327,8 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
                         renderer->timestampCounterSampleBuffer = timestampCounterSampleBuffer;
 
                         // Fill back-to-front going by 2 since each timestamp query requires 2 indices
-                        for (Sint32 i = MAX_TIMESTAMP_QUERIES; i >= 0; i -= 2) {
-                            renderer->availableCounterSampleIndices[i] = MAX_TIMESTAMP_QUERIES - i;
+                        for (Sint32 i = MAX_TIMESTAMP_QUERIES; i >= 0; i -= 1) {
+                            renderer->availableCounterSampleIndices[i] = i * 2;
                         }
                         renderer->availableCounterSampleIndicesCount = MAX_TIMESTAMP_QUERIES;
 
