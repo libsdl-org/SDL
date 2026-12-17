@@ -1908,6 +1908,7 @@ static void METAL_BeginCopyPass(
                     }
                 } else if (!renderer->timestampSupportWarned) {
                     SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
+                    renderer->timestampSupportWarned = true;
                 }
             }
 
