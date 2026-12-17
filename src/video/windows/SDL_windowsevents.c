@@ -196,6 +196,12 @@ void SDL_SetWindowsMessageHook(SDL_WindowsMessageHook callback, void *userdata)
     g_WindowsMessageHookData = userdata;
 }
 
+// The Korean Han/Yeong and Hanja keys only send a key down event
+static bool IsReleaseOnlyKey(SDL_Scancode scancode)
+{
+    return scancode == SDL_SCANCODE_LANG1 || scancode == SDL_SCANCODE_LANG2;
+}
+
 static SDL_Scancode WindowsScanCodeToSDLScanCode(LPARAM lParam, WPARAM wParam, Uint16 *rawcode, bool *virtual_key)
 {
     SDL_Scancode code;
@@ -822,6 +828,9 @@ static void WIN_HandleRawKeyboardInput(Uint64 timestamp, SDL_VideoData *data, HA
     }
 
     SDL_SendKeyboardKey(timestamp, keyboardID, rawcode, code, down);
+    if (down && IsReleaseOnlyKey(code)) {
+        SDL_SendKeyboardKey(timestamp, keyboardID, rawcode, code, false);
+    }
 }
 
 void WIN_PollRawInput(SDL_VideoDevice *_this, Uint64 poll_start)
@@ -1711,7 +1720,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
 
         if (virtual_key || !data->videodata->raw_keyboard_enabled || data->window->text_input_active) {
-            SDL_SendKeyboardKey(WIN_GetEventTimestamp(), SDL_GLOBAL_KEYBOARD_ID, rawcode, code, true);
+            Uint64 timestamp = WIN_GetEventTimestamp();
+            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, rawcode, code, true);
+            if (IsReleaseOnlyKey(code)) {
+                SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, rawcode, code, false);
+            }
         }
     }
 
