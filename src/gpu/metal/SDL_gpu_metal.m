@@ -5328,7 +5328,7 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
                         renderer->timestampCounterSampleBuffer = timestampCounterSampleBuffer;
 
                         // Fill back-to-front going by 2 since each timestamp query requires 2 indices
-                        for (Sint32 i = MAX_TIMESTAMP_QUERIES; i >= 0; i -= 1) {
+                        for (Sint32 i = MAX_TIMESTAMP_QUERIES - 1; i >= 0; i -= 1) {
                             renderer->availableCounterSampleIndices[i] = i * 2;
                         }
                         renderer->availableCounterSampleIndicesCount = MAX_TIMESTAMP_QUERIES;
