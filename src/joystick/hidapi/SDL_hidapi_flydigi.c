@@ -105,6 +105,7 @@ typedef struct
     bool wireless;
     bool sensors_supported;
     bool sensors_enabled;
+    bool enable_checksum;
     Uint16 firmware_version;
     Uint64 sensor_timestamp_ns; // Simulate onboard clock. Advance by known time step. Nanoseconds.
     Uint64 sensor_timestamp_step_ns; // Based on observed rate of receipt of IMU sensor packets.
@@ -277,6 +278,7 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         break;
     case SDL_FLYDIGI_APEX6:
         HIDAPI_SetDeviceName(device, "Flydigi Apex 6");
+        ctx->enable_checksum = true;
         ctx->has_lmrm = true;
         ctx->sensors_supported = true;
         ctx->accelScale = SDL_STANDARD_GRAVITY / 4096.0f;
@@ -319,6 +321,10 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         break;
     case SDL_FLYDIGI_VADER5_PRO:
         HIDAPI_SetDeviceName(device, "Flydigi Vader 5 Pro");
+        // The Vader 5 Pro doesn't send the checksum over the dongle with firmware 7.1.5.4
+        if (ctx->firmware_version >= 0x7228) {
+            ctx->enable_checksum = true;
+        }
         ctx->has_cz = true;
         ctx->has_lmrm = true;
         ctx->has_circle = true;
@@ -1168,7 +1174,7 @@ static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_Driv
         break;
     case FLYDIGI_V2_INPUT_REPORT:
         // The shorter 31-byte reports don't include a checksum.
-        if (size >= 32 && !VerifyChecksum(data)) {
+        if (size >= 32 && ctx->enable_checksum && !VerifyChecksum(data)) {
             return;
         }
         if (joystick) {
