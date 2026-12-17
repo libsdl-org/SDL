@@ -104,11 +104,13 @@ typedef struct {
 } Gamesir_CommandMode;
 
 typedef struct {
+    bool led_supported;
+    bool rumble_supported;
     bool sensors_supported;
     bool sensors_enabled;
-    bool led_supported;
     Uint64 sensor_timestamp_ns;
     Uint64 sensor_timestamp_step_ns;
+    bool separate_guide_button;
     float accelScale;
     float gyroScale;
     bool last_state_initialized;
@@ -362,11 +364,27 @@ static bool HIDAPI_DriverGameSir_InitDevice(SDL_HIDAPI_Device *device)
     }
     device->context = ctx;
 
-    ctx->led_supported = true;
-    ctx->output_handle = GetOutputHandle(device);
-    ctx->sensor_timestamp_step_ns = SDL_NS_PER_SECOND / GAMESIR_IMU_RATE_HZ;
+    if (device->product_id == USB_PRODUCT_GAMESIR_GAMEPAD_G7_PRO) {
+        // The G7 Pro sends the guide button in a separate Consumer Control report
+        ctx->separate_guide_button = true;
+
+#if defined(SDL_PLATFORM_WIN32) || defined(SDL_PLATFORM_WINGDK)
+        // The controller doesn't define any output reports in the HID descriptor, so writes fail
+        ctx->rumble_supported = false;
+#else
+        ctx->rumble_supported = true;
+#endif
+    } else {
+        ctx->rumble_supported = true;
+        ctx->led_supported = true;
+        ctx->output_handle = GetOutputHandle(device);
+        ctx->sensor_timestamp_step_ns = SDL_NS_PER_SECOND / GAMESIR_IMU_RATE_HZ;
+    }
 
     switch (device->product_id) {
+    case USB_PRODUCT_GAMESIR_GAMEPAD_G7_PRO:
+        name = "GameSir-G7 Pro";
+        break;
     case USB_PRODUCT_GAMESIR_GAMEPAD_G7_PRO_8K:
         name = "GameSir-G7 Pro 8K";
         break;
@@ -387,7 +405,6 @@ static bool HIDAPI_DriverGameSir_InitDevice(SDL_HIDAPI_Device *device)
             ctx->sensors_supported = true;
         }
         ctx->led_supported = false;
-        SDL_LogDebug(SDL_LOG_CATEGORY_INPUT, "GameSir: Device detected - %s (PID 0x%04X)", device->name, device->product_id);
         break;
     default:
         break;
@@ -422,7 +439,9 @@ static bool HIDAPI_DriverGameSir_OpenJoystick(SDL_HIDAPI_Device *device, SDL_Joy
     SDL_zeroa(ctx->last_state);
     ctx->last_state_initialized = false;
 
-    if (!SendGameSirModeSwitch(device)) {
+    if (device->product_id == USB_PRODUCT_GAMESIR_GAMEPAD_G7_PRO) {
+        // No initialization is required
+    } else if (!SendGameSirModeSwitch(device)) {
         SDL_LogDebug(SDL_LOG_CATEGORY_INPUT, "GameSir: failed to send SDL mode switch command (0xA2, 0x01)");
     }
 
@@ -457,21 +476,35 @@ static bool HIDAPI_DriverGameSir_OpenJoystick(SDL_HIDAPI_Device *device, SDL_Joy
 
 static bool HIDAPI_DriverGameSir_RumbleJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 low_frequency_rumble, Uint16 high_frequency_rumble)
 {
-    Uint8 buf[64];
-    SDL_zero(buf);
-    buf[0] = 0xA2;
-    buf[1] = 0x03;
-    buf[2] = (Uint8)(low_frequency_rumble >> 8);
-    buf[3] = (Uint8)(high_frequency_rumble >> 8);
+    SDL_DriverGamesir_Context *ctx = (SDL_DriverGamesir_Context *)device->context;
 
-    SDL_hid_device *handle = HIDAPI_DriverGameSir_GetOutputHandle(device);
-    if (handle == NULL) {
-        return false;
+    if (!ctx->rumble_supported) {
+        return SDL_Unsupported();
     }
 
-    int result = SDL_hid_write(handle, buf, sizeof(buf));
-    if (result < 0) {
-        return false;
+    if (device->product_id == USB_PRODUCT_GAMESIR_GAMEPAD_G7_PRO) {
+        Uint8 rumble_packet[] = { 0x03, 0x0F, 0x00, 0x00, 0x00, 0x00 };
+        rumble_packet[4] = (Uint8)(low_frequency_rumble >> 8);
+        rumble_packet[5] = (Uint8)(high_frequency_rumble >> 8);
+        if (SDL_hid_write(device->dev, rumble_packet, sizeof(rumble_packet)) != sizeof(rumble_packet)) {
+            return SDL_SetError("Couldn't send rumble packet");
+        }
+    } else {
+        Uint8 buf[64];
+        SDL_zero(buf);
+        buf[0] = 0xA2;
+        buf[1] = 0x03;
+        buf[2] = (Uint8)(low_frequency_rumble >> 8);
+        buf[3] = (Uint8)(high_frequency_rumble >> 8);
+
+        SDL_hid_device *handle = HIDAPI_DriverGameSir_GetOutputHandle(device);
+        if (handle == NULL) {
+            return false;
+        }
+
+        if (SDL_hid_write(handle, buf, sizeof(buf)) < 0) {
+            return false;
+        }
     }
     return true;
 }
@@ -480,7 +513,10 @@ static bool HIDAPI_DriverGameSir_RumbleJoystick(SDL_HIDAPI_Device *device, SDL_J
 static Uint32 HIDAPI_DriverGameSir_GetJoystickCapabilities(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
 {
     SDL_DriverGamesir_Context *ctx = (SDL_DriverGamesir_Context *)device->context;
-    Uint32 caps = SDL_JOYSTICK_CAP_RUMBLE;
+    Uint32 caps = 0;
+    if (ctx->rumble_supported) {
+        caps |= SDL_JOYSTICK_CAP_RUMBLE;
+    }
     if (ctx->led_supported) {
         caps |= SDL_JOYSTICK_CAP_RGB_LED;
     }
@@ -804,7 +840,9 @@ static void HIDAPI_DriverGameSir_HandleSimpleStatePacketBluetooth(SDL_Joystick *
         // Only handle the other buttons here; trigger analog values are processed later in the code.
         SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_BACK, buttons & BTN_SELECT);
         SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_START, buttons & BTN_START);
-        SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_GUIDE, buttons & BTN_HOME);
+        if (!ctx->separate_guide_button) {
+            SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_GUIDE, buttons & BTN_HOME);
+        }
         SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_LEFT_STICK, buttons & BTN_L3);
         SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_RIGHT_STICK, buttons & BTN_R3);
     }
@@ -960,6 +998,11 @@ static void HIDAPI_DriverGameSir_HandleSimpleStatePacketUSB(SDL_Joystick *joysti
     SDL_memcpy(ctx->last_state, data, SDL_min(size, sizeof(ctx->last_state)));
 }
 
+static void HIDAPI_DriverGameSir_HandleConsumerControlPacket(SDL_Joystick *joystick, Uint8 *data, int size)
+{
+    SDL_SendJoystickButton(SDL_GetTicksNS(), joystick, SDL_GAMEPAD_BUTTON_GUIDE, (data[0] & 0x80) != 0);
+}
+
 static bool HIDAPI_DriverGameSir_UpdateDevice(SDL_HIDAPI_Device *device)
 {
     SDL_DriverGamesir_Context *ctx = (SDL_DriverGamesir_Context *)device->context;
@@ -989,7 +1032,15 @@ static bool HIDAPI_DriverGameSir_UpdateDevice(SDL_HIDAPI_Device *device)
         // If the first byte is 0x43, the second is 0xA1 and the third is 0xC8, skip the report ID
         Uint8 *payload = NULL;
         int payload_size = 0;
-        if (size >= 3 && data[0] == 0x43 && data[1] == GAMESIR_PACKET_HEADER_0 && data[2] == GAMESIR_PACKET_HEADER_1_GAMEPAD) {
+        if (device->product_id == USB_PRODUCT_GAMESIR_GAMEPAD_G7_PRO) {
+            payload = data + 1;
+            payload_size = size - 1;
+            if (size >= 10 && data[0] == 0x07) {
+                HIDAPI_DriverGameSir_HandleSimpleStatePacketBluetooth(joystick, ctx, payload, payload_size);
+            } else if (size >= 2 && data[0] == 0x02) {
+                HIDAPI_DriverGameSir_HandleConsumerControlPacket(joystick, payload, payload_size);
+            }
+        } else if (size >= 3 && data[0] == 0x43 && data[1] == GAMESIR_PACKET_HEADER_0 && data[2] == GAMESIR_PACKET_HEADER_1_GAMEPAD) {
             payload = data + 3;
             payload_size = size - 3;
             HIDAPI_DriverGameSir_HandleStatePacket(joystick, ctx, payload, payload_size);
