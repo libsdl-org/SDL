@@ -197,6 +197,12 @@ static DWORD WINAPI WIN_RawInputThread(LPVOID param)
 
             WIN_PollRawInput(_this, poll_start);
 
+            // Windows queues internal work for this thread (e.g. keyboard state updates) that is
+            // only processed inside PeekMessage. If it's left to build up, the queue eventually
+            // fills and raw input starts getting dropped.
+            MSG msg;
+            PeekMessage(&msg, NULL, 0, 0, PM_NOREMOVE);
+
             // Reset idle_begin for the next go-around
             idle_begin = SDL_GetTicksNS();
         } break;
