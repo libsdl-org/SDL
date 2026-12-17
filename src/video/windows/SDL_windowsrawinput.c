@@ -58,13 +58,27 @@ typedef enum
 
 static RawInputIterateResult IterateRawInputThread(void)
 {
-    // The high-order word of GetQueueStatus() will let us know if there's immediate raw input to be processed.
+    // Handle everything except WM_INPUT, which stays queued for GetRawInputBuffer.
+    // Sent messages, posted messages and Windows' own queue maintenance (e.g. keyboard state updates)
+    // are only processed inside PeekMessage/GetMessage, and raw input gets dropped if they build up.
+    MSG msg;
+    while (PeekMessage(&msg, NULL, 0, WM_INPUT - 1, PM_REMOVE) ||
+           PeekMessage(&msg, NULL, WM_INPUT + 1, 0xFFFF, PM_REMOVE)) {
+        DispatchMessage(&msg);
+    }
+
+    // Everything the raw input thread services. QS_ALLPOSTMESSAGE rather than QS_POSTMESSAGE, because
+    // a filtered PeekMessage marks QS_POSTMESSAGE as stale even for posted messages outside its range.
+    static const DWORD RAW_INPUT_QUEUE_MASK = (QS_RAWINPUT | QS_SENDMESSAGE | QS_ALLPOSTMESSAGE);
+
+    // The high-order word of GetQueueStatus() will let us know if there's anything to be processed right now.
     // A (necessary!) side effect is that it also marks the message queue bits as stale,
     // so MsgWaitForMultipleObjects will block.
 
     // Any pending flag update won't be processed until the queue drains, but this is
     // at most one poll cycle since GetQueueStatus clears the wake bits.
-    if (HIWORD(GetQueueStatus(QS_RAWINPUT)) & QS_RAWINPUT) {
+    if (HIWORD(GetQueueStatus(RAW_INPUT_QUEUE_MASK)) & RAW_INPUT_QUEUE_MASK) {
+        // Raw input, or a message that arrived after the loop above, which the next pass will handle.
         return thread_data.done ? RINP_QUIT : RINP_CONTINUE;
     }
 
@@ -72,7 +86,7 @@ static RawInputIterateResult IterateRawInputThread(void)
     static const DWORD WAIT_INPUT = WAIT_OBJECT_0 + 1;
 
     // There wasn't anything, so we'll wait until new data (or signal_event) wakes us up.
-    DWORD wait_status = MsgWaitForMultipleObjects(1, &thread_data.signal_event, FALSE, INFINITE, QS_RAWINPUT);
+    const DWORD wait_status = MsgWaitForMultipleObjects(1, &thread_data.signal_event, FALSE, INFINITE, RAW_INPUT_QUEUE_MASK);
     if (wait_status == WAIT_SIGNAL) {
         // signal_event can only be set if we need to update or quit.
         return thread_data.done ? RINP_QUIT : RINP_UPDATE;
@@ -196,12 +210,6 @@ static DWORD WINAPI WIN_RawInputThread(LPVOID param)
             Uint64 poll_start = idle_time < usb_8khz_interval ? _this->internal->last_rawinput_poll : idle_end;
 
             WIN_PollRawInput(_this, poll_start);
-
-            // Windows queues internal work for this thread (e.g. keyboard state updates) that is
-            // only processed inside PeekMessage. If it's left to build up, the queue eventually
-            // fills and raw input starts getting dropped.
-            MSG msg;
-            PeekMessage(&msg, NULL, 0, 0, PM_NOREMOVE);
 
             // Reset idle_begin for the next go-around
             idle_begin = SDL_GetTicksNS();
