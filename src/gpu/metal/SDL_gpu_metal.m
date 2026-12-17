@@ -1910,7 +1910,7 @@ static void METAL_BeginCopyPass(
                         passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
                     }
                 } else if (!renderer->timestampSupportWarned) {
-                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
+                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamps not available!");
                     renderer->timestampSupportWarned = true;
                 }
             }
@@ -2713,7 +2713,7 @@ static void METAL_BeginRenderPass(
                     }
                 } else {
                     if (!renderer->timestampSupportWarned) {
-                        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp counter sample buffer not available!");
+                        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamps not available!");
                         renderer->timestampSupportWarned = true;
                     }
                 }
@@ -3616,8 +3616,9 @@ static void METAL_BeginComputePass(
                         passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
                         passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
                     }
-                } else {
-                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
+                } else if (!renderer->timestampSupportWarned) {
+                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamps not available!");
+                    renderer->timestampSupportWarned = true;
                 }
             }
 
@@ -3990,6 +3991,8 @@ static void METAL_INTERNAL_CleanCommandBuffer(
     commandBuffer->usedCounterSampleBufferIndicesCount = 0;
 
     SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
+
+    commandBuffer->timestampBuffer = NULL;
 
     // Reference Counting
 
