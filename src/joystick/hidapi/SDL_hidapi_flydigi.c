@@ -63,11 +63,11 @@ enum
 #define SENSOR_INTERVAL_VADER5_PRO_RATE_HZ        500
 #define SENSOR_INTERVAL_VADER5_PRO_NS            (SDL_NS_PER_SECOND / SENSOR_INTERVAL_VADER5_PRO_RATE_HZ)
 
-#define SENSOR_INTERVAL_DIREWOLF4_DONGLE_RATE_HZ 1000
-#define SENSOR_INTERVAL_DIREWOLF4_DONGLE_NS    (SDL_NS_PER_SECOND / SENSOR_INTERVAL_DIREWOLF4_DONGLE_RATE_HZ)
+#define SENSOR_INTERVAL_DIREWOLF_DONGLE_RATE_HZ  1000
+#define SENSOR_INTERVAL_DIREWOLF_DONGLE_NS       (SDL_NS_PER_SECOND / SENSOR_INTERVAL_DIREWOLF_DONGLE_RATE_HZ)
 
-#define SENSOR_INTERVAL_DIREWOLF4_WIRED_RATE_HZ  500
-#define SENSOR_INTERVAL_DIREWOLF4_WIRED_NS      (SDL_NS_PER_SECOND / SENSOR_INTERVAL_DIREWOLF4_WIRED_RATE_HZ)
+#define SENSOR_INTERVAL_DIREWOLF_WIRED_RATE_HZ   500
+#define SENSOR_INTERVAL_DIREWOLF_WIRED_NS        (SDL_NS_PER_SECOND / SENSOR_INTERVAL_DIREWOLF_WIRED_RATE_HZ)
 
 /* Rate of IMU Sensor Packets over wireless dongle observed in testcontroller at 295hz */
 #define SENSOR_INTERVAL_APEX5_DONGLE_RATE_HZ     295
@@ -196,6 +196,9 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
     case 91:
     case 105:
         controller_type = SDL_FLYDIGI_VADER4_PRO;
+        break;
+    case 95:
+        controller_type = SDL_FLYDIGI_DIREWOLF_3;
         break;
     case 128:
     case 129:
@@ -326,6 +329,16 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->gyroScale[0] = DEG2RAD(2000.0f); // Scale is the same for all axis.
         ctx->sensor_timestamp_step_ns = SENSOR_INTERVAL_VADER5_PRO_NS;
         break;
+    case SDL_FLYDIGI_DIREWOLF_3:
+        HIDAPI_SetDeviceName(device, "Flydigi Direwolf 3");
+        ctx->has_single_paddles = true;
+        ctx->sensors_supported = true;
+        ctx->accelScale = SDL_STANDARD_GRAVITY / 256.0f;
+        ctx->gyroScale[0] = -DEG2RAD(132000.0f);
+        ctx->gyroScale[1] = -DEG2RAD(130000.0f);
+        ctx->gyroScale[2] = -DEG2RAD(2000.0f);
+        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_DIREWOLF_DONGLE_NS : SENSOR_INTERVAL_DIREWOLF_WIRED_NS;
+        break;
     case SDL_FLYDIGI_DIREWOLF_4:
         HIDAPI_SetDeviceName(device, "Flydigi Direwolf 4");
         ctx->has_single_paddles = true;
@@ -334,7 +347,7 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->gyroScale[0] = -DEG2RAD(132000.0f);
         ctx->gyroScale[1] = -DEG2RAD(130000.0f);
         ctx->gyroScale[2] = -DEG2RAD(2000.0f);
-        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_DIREWOLF4_DONGLE_NS : SENSOR_INTERVAL_DIREWOLF4_WIRED_NS;
+        ctx->sensor_timestamp_step_ns = ctx->wireless ? SENSOR_INTERVAL_DIREWOLF_DONGLE_NS : SENSOR_INTERVAL_DIREWOLF_WIRED_NS;
         break;
     default:
         SDL_LogDebug(SDL_LOG_CATEGORY_INPUT, "Unknown FlyDigi controller with ID %d, name '%s'", ctx->deviceID, device->name);
