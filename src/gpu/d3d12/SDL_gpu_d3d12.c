@@ -9346,7 +9346,7 @@ static float D3D12_GetTimestampFrequency(SDL_GPURenderer *driverData)
 
     HRESULT res = ID3D12CommandQueue_GetTimestampFrequency(
         renderer->commandQueue,
-        &ticksPerSecond);
+        (UINT64 *)&ticksPerSecond);
 
     if (FAILED(res)) {
         return 0;
