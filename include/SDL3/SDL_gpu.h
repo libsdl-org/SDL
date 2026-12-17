@@ -2339,7 +2339,8 @@ typedef struct SDL_GPUStorageTextureReadWriteBinding
 /**
  * A structure specifying parameters related to timestamp queries.
  *
- * Note that you must be prepared to handle the case where the timestamp queries return 0.
+ * Note that you must be prepared to handle the case where the timestamp
+ * queries return 0.
  *
  * \since This struct is available since SDL 3.6.0.
  *
@@ -2517,11 +2518,11 @@ extern SDL_DECLSPEC SDL_GPUDevice * SDLCALL SDL_CreateGPUDevice(
  *   SDL_GPUSamplerCreateInfo must be set to false. Disabling optional
  *   features allows the application to run on some older Android devices.
  *   Defaults to true.
- * - `SDL_PROP_GPU_DEVICE_CREATE_FEATURE_VERTEX_STAGE_STORAGE_WRITE_BOOLEAN`: Enable
- *   Vulkan device feature vertexPipelineStoresAndAtomics. If disabled, read-write vertex
- *   storage bindings and textures must not be used in SDL_BeginGPURenderPass2.
- *   Disabling optional features allows the application to run on some older Android
- *   devices. Defaults to true.
+ * - `SDL_PROP_GPU_DEVICE_CREATE_FEATURE_VERTEX_STAGE_STORAGE_WRITE_BOOLEAN`:
+ *   Enable Vulkan device feature vertexPipelineStoresAndAtomics. If disabled,
+ *   read-write vertex storage bindings and textures must not be used in
+ *   SDL_BeginGPURenderPass2. Disabling optional features allows the
+ *   application to run on some older Android devices. Defaults to true.
  *
  * These are the current shader format properties:
  *
@@ -3622,9 +3623,10 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
  *
  * **Example**
  *
- * If a vertex shader binds 2 samplers, 2 readonly storage textures, 2 readonly storage buffers,
- * 2 read-write storage textures, 2 read-write storage buffers, and 2 uniform buffers,
- * its binding layout should look like this:
+ * If a vertex shader binds 2 samplers, 2 readonly storage textures, 2
+ * readonly storage buffers, 2 read-write storage textures, 2 read-write
+ * storage buffers, and 2 uniform buffers, its binding layout should look like
+ * this:
  *
  * ```wgsl
  *     // Sampled textures come first, followed by the sampler, in SDL slot order.
@@ -4219,12 +4221,12 @@ extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass(
  *
  * A render pass consists of a set of texture subresources (or depth slices in
  * the 3D texture case) which will be rendered to during the render pass,
- * along with corresponding clear values and load/store operations. The render pass
- * can also define storage resources that may be written to in a shader. All
- * operations related to graphics pipelines must take place inside of a render
- * pass. A default viewport and scissor state are automatically set when this
- * is called. You cannot begin another render pass, or begin a compute pass or
- * copy pass until you have ended the render pass.
+ * along with corresponding clear values and load/store operations. The render
+ * pass can also define storage resources that may be written to in a shader.
+ * All operations related to graphics pipelines must take place inside of a
+ * render pass. A default viewport and scissor state are automatically set
+ * when this is called. You cannot begin another render pass, or begin a
+ * compute pass or copy pass until you have ended the render pass.
  *
  * Using SDL_GPU_LOADOP_LOAD before any contents have been written to the
  * texture subresource will result in undefined behavior. SDL_GPU_LOADOP_CLEAR
@@ -4234,20 +4236,18 @@ extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass(
  * think of clearing not as an independent operation but as something that's
  * done as the beginning of a render pass.
  *
- * This function has the following advantages over SDL_BeginGPURenderPass:
- * - Supports storage buffer and storage texture writes
- * - Allows depth layer higher than 255
- * - Supports occlusion queries
- * - Supports timestamp queries
+ * This function has the following advantages over SDL_BeginGPURenderPass: -
+ * Supports storage buffer and storage texture writes - Allows depth layer
+ * higher than 255 - Supports occlusion queries - Supports timestamp queries
  *
- * If you don't need these features, SDL_BeginGPURenderPass will continue to work just fine.
+ * If you don't need these features, SDL_BeginGPURenderPass will continue to
+ * work just fine.
  *
- * Note that atomic writes to textures in fragment shaders are not supported on Apple devices.
- * Use these at your own risk.
+ * Note that atomic writes to textures in fragment shaders are not supported
+ * on Apple devices. Use these at your own risk.
  *
  * \param command_buffer a command buffer.
  * \param render_pass_info a struct describing the state of the render pass.
- *
  * \returns a render pass handle.
  *
  * \since This function is available since SDL 3.6.0.
@@ -4622,14 +4622,15 @@ extern SDL_DECLSPEC void SDLCALL SDL_DrawGPUIndexedPrimitivesIndirect(
 /**
  * Begins an occlusion query during a render pass.
  *
- * Note that occlusion queries should be considered a legacy feature.
- * There are often much more performant ways to accomplish the task of an occlusion query,
- * particularly with compute passes.
+ * Note that occlusion queries should be considered a legacy feature. There
+ * are often much more performant ways to accomplish the task of an occlusion
+ * query, particularly with compute passes.
  *
  * \param render_pass a render pass handle.
  * \param type the type of occlusion query to perform.
- * \param offset a location in bytes relative to the start of the render pass's occlusion buffer.
- *               The result will be stored at this location. Must be a multiple of 8.
+ * \param offset a location in bytes relative to the start of the render
+ *               pass's occlusion buffer. The result will be stored at this
+ *               location. Must be a multiple of 8.
  *
  * \since This function is available since SDL 3.6.0.
  *
@@ -4644,8 +4645,9 @@ extern SDL_DECLSPEC void SDLCALL SDL_BeginGPUOcclusionQuery(
  * Ends an occlusion query.
  *
  * \param render_pass a render pass handle.
- * \param offset a location in bytes relative to the start of the render pass's occlusion buffer.
- *               This offset must have been previously provided to SDL_BeginGPUOcclusionQuery.
+ * \param offset a location in bytes relative to the start of the render
+ *               pass's occlusion buffer. This offset must have been
+ *               previously provided to SDL_BeginGPUOcclusionQuery.
  *
  * \since This function is available since SDL 3.6.0.
  *
@@ -4738,7 +4740,6 @@ extern SDL_DECLSPEC SDL_GPUComputePass * SDLCALL SDL_BeginGPUComputePass(
  *
  * \param command_buffer a command buffer.
  * \param compute_pass_info a struct describing the state of the compute pass.
- *
  * \returns a compute pass handle.
  *
  * \since This function is available since SDL 3.6.0.
@@ -4966,7 +4967,6 @@ extern SDL_DECLSPEC SDL_GPUCopyPass * SDLCALL SDL_BeginGPUCopyPass(
  *
  * \param command_buffer a command buffer.
  * \param copy_pass_info a struct describing the state of the copy pass.
- *
  * \returns a copy pass handle.
  *
  * \since This function is available since SDL 3.6.0.
@@ -5605,9 +5605,9 @@ extern SDL_DECLSPEC void SDLCALL SDL_ReleaseGPUFence(
  * Use this to compute wall clock times from timestamps.
  *
  * \param device a GPU context.
- * \returns the number of nanoseconds required for a timestamp query to be incremented by 1.
- *          In other words, nanoseconds per tick.
- *          If timestamps are not supported by the hardware, 0 will be returned.
+ * \returns the number of nanoseconds required for a timestamp query to be
+ *          incremented by 1. In other words, nanoseconds per tick. If
+ *          timestamps are not supported by the hardware, 0 will be returned.
  *
  * \since This function is available since SDL 3.6.0.
  */
