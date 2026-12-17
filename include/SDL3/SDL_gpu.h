@@ -3694,6 +3694,8 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader2(
  * Note that certain combinations of usage flags are invalid. For example, a
  * texture cannot have both the SAMPLER and GRAPHICS_STORAGE_READ flags.
  *
+ * Also note that WebGPU does not support atomic functions in the vertex stage.
+ *
  * If you request a sample count higher than the hardware supports, the
  * implementation will automatically fall back to the highest available sample
  * count.
