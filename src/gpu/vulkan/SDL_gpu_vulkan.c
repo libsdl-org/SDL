@@ -10998,6 +10998,7 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
     renderer->defragInProgress = 1;
     commandBuffer->isDefrag = 1;
 
+    SDL_LockMutex(renderer->disposeLock);
     SDL_LockMutex(renderer->allocatorLock);
 
     // Find an allocation that doesn't have any pending transfer operations
@@ -11012,6 +11013,7 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
     if (indexToDefrag == -1) {
         // Nothing is available to defrag, but it's not an error
         SDL_UnlockMutex(renderer->allocatorLock);
+        SDL_UnlockMutex(renderer->disposeLock);
         return true;
     }
 
@@ -11041,6 +11043,7 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
 
             if (newBuffer == NULL) {
                 SDL_UnlockMutex(renderer->allocatorLock);
+                SDL_UnlockMutex(renderer->disposeLock);
                 SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", "Failed to allocate defrag buffer!");
                 return false;
             }
@@ -11113,6 +11116,7 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
 
             if (newTexture == NULL) {
                 SDL_UnlockMutex(renderer->allocatorLock);
+                SDL_UnlockMutex(renderer->disposeLock);
                 SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", "Failed to allocate defrag buffer!");
                 return false;
             }
@@ -11196,6 +11200,7 @@ static bool VULKAN_INTERNAL_DefragmentMemory(
     }
 
     SDL_UnlockMutex(renderer->allocatorLock);
+    SDL_UnlockMutex(renderer->disposeLock);
 
     return true;
 }
