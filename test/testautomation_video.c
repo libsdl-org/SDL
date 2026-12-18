@@ -2601,6 +2601,10 @@ static int SDLCALL video_getWindowSurfaceRetry(void *arg)
         SDLTest_Log("Skipping test: dummy driver has no accelerated renderers");
         return TEST_SKIPPED;
     }
+    if (SDL_strcmp(SDL_GetCurrentVideoDriver(), "emscripten") == 0) {
+        SDLTest_Log("Skipping test: emscripten canvas can't switch between WebGL and 2D contexts");
+        return TEST_SKIPPED;
+    }
 
     window = SDL_CreateWindow(title, 320, 320, 0);
     SDLTest_AssertPass("Call to SDL_CreateWindow('Title',320,320,0)");
