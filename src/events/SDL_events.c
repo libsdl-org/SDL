@@ -844,7 +844,7 @@ int SDL_GetEventDescription(const SDL_Event *event, char *buf, int buflen)
 
 #define PRINT_HOLD_EVENT(event)                                                                                                                      \
     (void)SDL_snprintf(details, sizeof(details), " (timestamp=%" SDL_PRIu64 " fingers=%u)", \
-                       event->hold.timestamp, event->hold.fingers)
+                       event->hold.timestamp, (uint)event->hold.fingers)
         SDL_EVENT_CASE(SDL_EVENT_HOLD_BEGIN)
         PRINT_HOLD_EVENT(event);
         break;
