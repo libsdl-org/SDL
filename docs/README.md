@@ -28,6 +28,7 @@ More documentation and FAQs are available online at the [wiki](http://wiki.libsd
 - [Migrating from SDL 2.0](README-migration.md)
 - [main()](README-main-functions.md)
 - [High DPI Support](README-highdpi.md)
+- [OpenXR Support](README-xr.md)
 - [Touch](README-touch.md)
 - [Supported platforms](README-platforms.md)
 - [Porting information](README-porting.md)
