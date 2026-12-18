@@ -26,6 +26,15 @@ invalid_controllers = (
     ('16c0', '05e1', '0000'), # Xinmotek Controller
 )
 
+# The valid values for the type: and face: fields from SDL_gamepad.c
+gamepad_source = open("SDL_gamepad.c").read()
+type_table = gamepad_source[gamepad_source.index("map_StringForGamepadType[]"):]
+type_table = type_table[:type_table.index("};")]
+valid_types = set(re.findall(r'"(\w+)"', type_table))
+valid_types.discard("unknown")
+valid_types.update(re.findall(r'\{"(\w+)", SDL_GAMEPAD_TYPE_\w+\}', gamepad_source))
+valid_faces = ("abxy", "axby", "bayx", "sony")
+
 def find_element(prefix, bindings):
     i=0
     for element in bindings:
@@ -83,10 +92,14 @@ def save_controller(line):
 
     pos = find_element("face", bindings)
     if pos >= 0:
+        if bindings[pos][5:] not in valid_faces:
+            print("Controller '%s' has unknown face '%s'" % (name, bindings[pos][5:]))
         bindings.insert(0, bindings.pop(pos))
 
     pos = find_element("type", bindings)
     if pos >= 0:
+        if bindings[pos][5:] not in valid_types:
+            print("Controller '%s' has unknown type '%s'" % (name, bindings[pos][5:]))
         bindings.insert(0, bindings.pop(pos))
 
     pos = find_element("platform", bindings)
