@@ -756,7 +756,7 @@ static void BlitBtoNAlpha(SDL_BlitInfo *info)
 
     width += info->leading_skip;
 
-    srcbpp = srcfmt->bytes_per_pixel;
+    srcbpp = srcfmt->bits_per_pixel;
     dstbpp = dstfmt->bytes_per_pixel;
     if (srcbpp == 4)
         srcskip += width - (width + 1) / 2;
@@ -847,7 +847,7 @@ static void BlitBtoNAlphaKey(SDL_BlitInfo *info)
 
     width += info->leading_skip;
 
-    srcbpp = srcfmt->bytes_per_pixel;
+    srcbpp = srcfmt->bits_per_pixel;
     dstbpp = dstfmt->bytes_per_pixel;
     if (srcbpp == 4)
         srcskip += width - (width + 1) / 2;

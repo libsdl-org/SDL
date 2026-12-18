@@ -1257,8 +1257,20 @@ static int SDLCALL surface_testBlitBitmap(void *arg)
         SDL_PIXELFORMAT_INDEX4LSB,
         SDL_PIXELFORMAT_INDEX4MSB
     };
+    const struct
+    {
+        const char *name;
+        SDL_BlendMode blend;
+        Uint8 alpha;
+        bool colorkey;
+        Uint32 expected;
+    } modes[] = {
+        { "copy", SDL_BLENDMODE_NONE, 0xFF, false, 0xFFFFFFFF },
+        { "blend alpha mod", SDL_BLENDMODE_BLEND, 0x80, false, 0x80808080 },
+        { "blend alpha mod colorkey", SDL_BLENDMODE_BLEND, 0x80, true, 0x80808080 }
+    };
     Uint8 pixel;
-    int i, j;
+    int i, j, k;
     bool result;
     SDL_Surface *dst = SDL_CreateSurface(1, 1, SDL_PIXELFORMAT_ARGB8888);
     SDL_Color colors[] = {
@@ -1266,7 +1278,7 @@ static int SDLCALL surface_testBlitBitmap(void *arg)
         { 0xFF, 0xFF, 0xFF, 0xFF }
     };
     SDL_Palette *palette;
-    Uint32 value, expected = 0xFFFFFFFF;
+    Uint32 value;
 
     palette = SDL_CreatePalette(SDL_arraysize(colors));
     SDLTest_AssertCheck(palette != NULL, "SDL_CreatePalette() != NULL, result = %p", palette);
@@ -1301,11 +1313,16 @@ static int SDLCALL surface_testBlitBitmap(void *arg)
             SDL_Rect rect = { j, 0, 1, 1 };
             SDL_Surface *src = SDL_CreateSurfaceFrom(width, 1, format, &pixel, 1);
             SDL_SetSurfacePalette(src, palette);
-            *(Uint32 *)dst->pixels = 0;
-            result = SDL_BlitSurface(src, &rect, dst, NULL);
-            SDLTest_AssertCheck(result, "SDL_BlitSurface(%s pixel %d), result = %s", SDL_GetPixelFormatName(format), j, result ? "true" : "false");
-            value = *(Uint32 *)dst->pixels;
-            SDLTest_AssertCheck(value == expected, "Expected value == 0x%" SDL_PRIx32 ", actually = 0x%" SDL_PRIx32, expected, value);
+            for (k = 0; k < SDL_arraysize(modes); ++k) {
+                SDL_SetSurfaceBlendMode(src, modes[k].blend);
+                SDL_SetSurfaceAlphaMod(src, modes[k].alpha);
+                SDL_SetSurfaceColorKey(src, modes[k].colorkey, 0);
+                *(Uint32 *)dst->pixels = 0;
+                result = SDL_BlitSurface(src, &rect, dst, NULL);
+                SDLTest_AssertCheck(result, "SDL_BlitSurface(%s pixel %d, %s), result = %s", SDL_GetPixelFormatName(format), j, modes[k].name, result ? "true" : "false");
+                value = *(Uint32 *)dst->pixels;
+                SDLTest_AssertCheck(value == modes[k].expected, "Expected value == 0x%" SDL_PRIx32 ", actually = 0x%" SDL_PRIx32, modes[k].expected, value);
+            }
             SDL_DestroySurface(src);
 
             if (SDL_PIXELORDER(format) == SDL_BITMAPORDER_1234) {
