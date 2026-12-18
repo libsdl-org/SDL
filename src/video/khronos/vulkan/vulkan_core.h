@@ -65,7 +65,7 @@ extern "C" {
 
 //#define VK_API_VERSION VK_MAKE_API_VERSION(0, 1, 0, 0) // Patch version should always be set to 0
 // Version of this file
-#define VK_HEADER_VERSION 370
+#define VK_HEADER_VERSION 372
 // Complete version of this file
 #define VK_HEADER_VERSION_COMPLETE VK_MAKE_API_VERSION(0, 1, 4, VK_HEADER_VERSION)
 
@@ -180,6 +180,7 @@ typedef enum VKAPI_NODISCARD VkResult {
     VK_OPERATION_NOT_DEFERRED_KHR = 1000268003,
     VK_ERROR_INVALID_VIDEO_STD_PARAMETERS_KHR = -1000299000,
     VK_ERROR_COMPRESSION_EXHAUSTED_EXT = -1000338000,
+    VK_ERROR_INCOMPATIBLE_APPLICATION_DRIVER_STATE_NV = -1000432000,
     VK_INCOMPATIBLE_SHADER_BINARY_EXT = 1000482000,
     VK_PIPELINE_BINARY_MISSING_KHR = 1000483000,
     VK_ERROR_NOT_ENOUGH_SPACE_KHR = -1000483000,
@@ -1084,6 +1085,9 @@ typedef enum VkStructureType {
     VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_LINEAR_SWEPT_SPHERES_DATA_NV = 1000429009,
     VK_STRUCTURE_TYPE_ACCELERATION_STRUCTURE_GEOMETRY_SPHERES_DATA_NV = 1000429010,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_LINEAR_COLOR_ATTACHMENT_FEATURES_NV = 1000430000,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_APPLICATION_DRIVER_STATE_FEATURES_NV = 1000432000,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_APPLICATION_DRIVER_STATE_PROPERTIES_NV = 1000432001,
+    VK_STRUCTURE_TYPE_APPLICATION_DRIVER_STATE_RESTORE_INFO_NV = 1000432002,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_MAXIMAL_RECONVERGENCE_FEATURES_KHR = 1000434000,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_COMPRESSION_CONTROL_SWAPCHAIN_FEATURES_EXT = 1000437000,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_IMAGE_PROCESSING_FEATURES_QCOM = 1000440000,
@@ -1499,6 +1503,15 @@ typedef enum VkStructureType {
     VK_STRUCTURE_TYPE_BUFFER_DEVICE_ADDRESS_ALIGNMENT_ALLOCATE_INFO_VALVE = 1000709002,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_YCBCR_IMAGE_MIPMAPS_FEATURES_NV = 1000714000,
     VK_STRUCTURE_TYPE_YCBCR_IMAGE_MIPMAPS_IMAGE_FORMAT_PROPERTIES_NV = 1000714001,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_FEATURES_NV = 1000715000,
+    VK_STRUCTURE_TYPE_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_CAPABILITIES_NV = 1000715001,
+    VK_STRUCTURE_TYPE_VIDEO_ENCODE_QUALITY_LEVEL_DOWNSAMPLED_PICTURES_PROPERTIES_NV = 1000715002,
+    VK_STRUCTURE_TYPE_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_INFO_NV = 1000715003,
+    VK_STRUCTURE_TYPE_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_SESSION_CREATE_INFO_NV = 1000715005,
+    VK_STRUCTURE_TYPE_VIDEO_ENCODE_DOWNSAMPLED_PICTURE_IMAGE_CREATE_INFO_NV = 1000715006,
+    VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VIDEO_ENCODE_RATE_LIMITED_QUANTIZATION_MAP_FEATURES_NV = 1000717000,
+    VK_STRUCTURE_TYPE_VIDEO_ENCODE_RATE_LIMITED_QUANTIZATION_MAP_CAPABILITIES_NV = 1000717001,
+    VK_STRUCTURE_TYPE_VIDEO_ENCODE_RATE_LIMITED_QUANTIZATION_MAP_INFO_NV = 1000717002,
     VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_HDR_SMPTE_ST_209450_FEATURES_GOOGLE = 1000718000,
     VK_STRUCTURE_TYPE_HDR_SMPTE_ST_209450_GOOGLE = 1000718001,
     VK_STRUCTURE_TYPE_SURFACE_CAPABILITIES_HDR_SMPTE_ST_209450_GOOGLE = 1000718002,
@@ -6237,6 +6250,8 @@ typedef enum VkDriverId {
     VK_DRIVER_ID_NIKKI = 33,
     VK_DRIVER_ID_MOMOTEN = 34,
     VK_DRIVER_ID_AURORA_BOREALIS = 35,
+    VK_DRIVER_ID_MESA_DORAJI = 36,
+    VK_DRIVER_ID_MESA_ETNAVK = 37,
     VK_DRIVER_ID_AMD_PROPRIETARY_KHR = VK_DRIVER_ID_AMD_PROPRIETARY,
     VK_DRIVER_ID_AMD_OPEN_SOURCE_KHR = VK_DRIVER_ID_AMD_OPEN_SOURCE,
     VK_DRIVER_ID_MESA_RADV_KHR = VK_DRIVER_ID_MESA_RADV,
@@ -9285,6 +9300,7 @@ typedef enum VkVideoSessionCreateFlagBitsKHR {
     VK_VIDEO_SESSION_CREATE_ALLOW_ENCODE_QUANTIZATION_DELTA_MAP_BIT_KHR = 0x00000008,
     VK_VIDEO_SESSION_CREATE_ALLOW_ENCODE_EMPHASIS_MAP_BIT_KHR = 0x00000010,
     VK_VIDEO_SESSION_CREATE_INLINE_SESSION_PARAMETERS_BIT_KHR = 0x00000020,
+    VK_VIDEO_SESSION_CREATE_ALLOW_ENCODE_DOWNSAMPLED_PICTURES_BIT_NV = 0x00000080,
     VK_VIDEO_SESSION_CREATE_FLAG_BITS_MAX_ENUM_KHR = 0x7FFFFFFF
 } VkVideoSessionCreateFlagBitsKHR;
 typedef VkFlags VkVideoSessionCreateFlagsKHR;
@@ -22931,6 +22947,51 @@ typedef struct VkPhysicalDeviceLinearColorAttachmentFeaturesNV {
 
 
 
+// VK_NV_application_driver_state is a preprocessor guard. Do not pass it to API calls.
+#define VK_NV_application_driver_state 1
+
+#define VK_NV_APPLICATION_DRIVER_STATE_SPEC_VERSION 1
+#define VK_NV_APPLICATION_DRIVER_STATE_EXTENSION_NAME "VK_NV_application_driver_state"
+
+typedef struct VkPhysicalDeviceApplicationDriverStateFeaturesNV {
+    VkStructureType    sType;
+    void*              pNext;
+    VkBool32           applicationDriverState;
+} VkPhysicalDeviceApplicationDriverStateFeaturesNV;
+
+typedef struct VkPhysicalDeviceApplicationDriverStatePropertiesNV {
+    VkStructureType    sType;
+    void*              pNext;
+    uint8_t            driverStateCompatUUID[VK_UUID_SIZE];
+} VkPhysicalDeviceApplicationDriverStatePropertiesNV;
+
+typedef struct VkApplicationDriverStateRestoreInfoNV {
+    VkStructureType    sType;
+    const void*        pNext;
+    size_t             restoreDataSize;
+    const void*        pRestoreData;
+} VkApplicationDriverStateRestoreInfoNV;
+
+
+typedef VkResult (VKAPI_PTR *PFN_vkGetApplicationDriverStateDataNV)(VkPhysicalDevice physicalDevice, size_t* pDataSize, void* pData);
+typedef VkResult (VKAPI_PTR *PFN_vkRestoreApplicationDriverStateNV)(VkPhysicalDevice physicalDevice, const VkApplicationDriverStateRestoreInfoNV* pRestoreInfo);
+
+#ifndef VK_NO_PROTOTYPES
+
+#ifndef VK_ONLY_EXPORTED_PROTOTYPES
+VKAPI_ATTR VkResult VKAPI_CALL vkGetApplicationDriverStateDataNV(
+    VkPhysicalDevice                            physicalDevice,
+    size_t*                                     pDataSize,
+    void*                                       pData);
+#endif
+#ifndef VK_ONLY_EXPORTED_PROTOTYPES
+VKAPI_ATTR VkResult VKAPI_CALL vkRestoreApplicationDriverStateNV(
+    VkPhysicalDevice                            physicalDevice,
+    const VkApplicationDriverStateRestoreInfoNV* pRestoreInfo);
+#endif
+#endif
+
+
 // VK_GOOGLE_surfaceless_query is a preprocessor guard. Do not pass it to API calls.
 #define VK_GOOGLE_surfaceless_query 1
 
@@ -27377,6 +27438,133 @@ typedef struct VkYcbcrImageMipmapsImageFormatPropertiesNV {
     VkBool32           multiLevelYcbcrConversion;
     VkBool32           preciseLevelDimensions;
 } VkYcbcrImageMipmapsImageFormatPropertiesNV;
+
+
+
+// VK_NV_video_encode_downsampled_pictures is a preprocessor guard. Do not pass it to API calls.
+#define VK_NV_video_encode_downsampled_pictures 1
+
+#define VK_NV_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_SPEC_VERSION 1
+#define VK_NV_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_EXTENSION_NAME "VK_NV_video_encode_downsampled_pictures"
+
+typedef enum VkVideoEncodeDownsamplingFilterClassNV {
+    VK_VIDEO_ENCODE_DOWNSAMPLING_FILTER_CLASS_LOW_PASS_NV = 0,
+    VK_VIDEO_ENCODE_DOWNSAMPLING_FILTER_CLASS_POINT_SAMPLED_NV = 1,
+    VK_VIDEO_ENCODE_DOWNSAMPLING_FILTER_CLASS_MAX_ENUM_NV = 0x7FFFFFFF
+} VkVideoEncodeDownsamplingFilterClassNV;
+
+typedef enum VkVideoEncodeDownsampledPicturesCapabilityFlagBitsNV {
+    VK_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_CAPABILITY_DOWNSAMPLED_INPUT_BIT_NV = 0x00000001,
+    VK_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_CAPABILITY_IMPLEMENTATION_DOWNSAMPLING_BIT_NV = 0x00000002,
+    VK_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_CAPABILITY_ENCODE_INPUT_MARGIN_READ_BIT_NV = 0x00000004,
+    VK_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_CAPABILITY_DOWNSAMPLED_MARGIN_READ_BIT_NV = 0x00000008,
+    VK_VIDEO_ENCODE_DOWNSAMPLED_PICTURES_CAPABILITY_FLAG_BITS_MAX_ENUM_NV = 0x7FFFFFFF
+} VkVideoEncodeDownsampledPicturesCapabilityFlagBitsNV;
+typedef VkFlags VkVideoEncodeDownsampledPicturesCapabilityFlagsNV;
+
+typedef enum VkVideoEncodeDownsampledReferenceSourceFlagBitsNV {
+    VK_VIDEO_ENCODE_DOWNSAMPLED_REFERENCE_SOURCE_NONE_NV = 0,
+    VK_VIDEO_ENCODE_DOWNSAMPLED_REFERENCE_SOURCE_IMPLEMENTATION_BIT_NV = 0x00000004,
+    VK_VIDEO_ENCODE_DOWNSAMPLED_REFERENCE_SOURCE_FLAG_BITS_MAX_ENUM_NV = 0x7FFFFFFF
+} VkVideoEncodeDownsampledReferenceSourceFlagBitsNV;
+typedef VkFlags VkVideoEncodeDownsampledReferenceSourceFlagsNV;
+
+typedef enum VkVideoEncodeDownsampleFactorFlagBitsNV {
+    VK_VIDEO_ENCODE_DOWNSAMPLE_FACTOR_2X2_BIT_NV = 0x00000001,
+    VK_VIDEO_ENCODE_DOWNSAMPLE_FACTOR_4X4_BIT_NV = 0x00000002,
+    VK_VIDEO_ENCODE_DOWNSAMPLE_FACTOR_8X8_BIT_NV = 0x00000004,
+    VK_VIDEO_ENCODE_DOWNSAMPLE_FACTOR_16X16_BIT_NV = 0x00000008,
+    VK_VIDEO_ENCODE_DOWNSAMPLE_FACTOR_FLAG_BITS_MAX_ENUM_NV = 0x7FFFFFFF
+} VkVideoEncodeDownsampleFactorFlagBitsNV;
+typedef VkFlags VkVideoEncodeDownsampleFactorFlagsNV;
+
+typedef enum VkVideoEncodeDownsampledPictureComponentFlagBitsNV {
+    VK_VIDEO_ENCODE_DOWNSAMPLED_PICTURE_COMPONENT_LUMA_BIT_NV = 0x00000001,
+    VK_VIDEO_ENCODE_DOWNSAMPLED_PICTURE_COMPONENT_CHROMA_BIT_NV = 0x00000002,
+    VK_VIDEO_ENCODE_DOWNSAMPLED_PICTURE_COMPONENT_FLAG_BITS_MAX_ENUM_NV = 0x7FFFFFFF
+} VkVideoEncodeDownsampledPictureComponentFlagBitsNV;
+typedef VkFlags VkVideoEncodeDownsampledPictureComponentFlagsNV;
+
+typedef struct VkPhysicalDeviceVideoEncodeDownsampledPicturesFeaturesNV {
+    VkStructureType    sType;
+    void*              pNext;
+    VkBool32           videoEncodeDownsampledPictures;
+} VkPhysicalDeviceVideoEncodeDownsampledPicturesFeaturesNV;
+
+typedef struct VkVideoEncodeDownsampledPicturesCapabilitiesNV {
+    VkStructureType                                      sType;
+    void*                                                pNext;
+    VkVideoEncodeDownsampledPicturesCapabilityFlagsNV    flags;
+    VkVideoEncodeDownsampledReferenceSourceFlagsNV       supportedReferenceSources;
+    VkExtent2D                                           minEncodeInputCodedExtent;
+    VkVideoEncodeDownsampleFactorFlagsNV                 supportedDownsampleFactors;
+    VkVideoEncodeDownsampledPictureComponentFlagsNV      requiredComponents;
+    VkExtent2D                                           downsampledPictureGranularity;
+} VkVideoEncodeDownsampledPicturesCapabilitiesNV;
+
+typedef struct VkVideoEncodeQualityLevelDownsampledPicturesPropertiesNV {
+    VkStructureType                                      sType;
+    void*                                                pNext;
+    VkBool32                                             prefersDownsampledPictures;
+    VkVideoEncodeDownsampledReferenceSourceFlagBitsNV    preferredReferenceSource;
+    VkVideoEncodeDownsampleFactorFlagsNV                 usedDownsampleFactors;
+} VkVideoEncodeQualityLevelDownsampledPicturesPropertiesNV;
+
+typedef struct VkVideoEncodeDownsampledPicturesInfoNV {
+    VkStructureType                                      sType;
+    const void*                                          pNext;
+    VkVideoEncodeDownsampleFactorFlagsNV                 downsampleFactors;
+    uint32_t                                             downsampledInputPictureCount;
+    const VkVideoPictureResourceInfoKHR*                 pDownsampledInputPictures;
+    VkVideoEncodeDownsamplingFilterClassNV               filterClass;
+    VkVideoEncodeDownsampledReferenceSourceFlagBitsNV    referenceSource;
+    VkVideoEncodeDownsampledPictureComponentFlagsNV      components;
+} VkVideoEncodeDownsampledPicturesInfoNV;
+
+typedef struct VkVideoEncodeDownsampledPicturesSessionCreateInfoNV {
+    VkStructureType                         sType;
+    const void*                             pNext;
+    VkVideoEncodeDownsampleFactorFlagsNV    downsampleFactors;
+} VkVideoEncodeDownsampledPicturesSessionCreateInfoNV;
+
+typedef struct VkVideoEncodeDownsampledPictureImageCreateInfoNV {
+    VkStructureType                         sType;
+    const void*                             pNext;
+    VkVideoEncodeDownsampleFactorFlagsNV    downsampleFactors;
+} VkVideoEncodeDownsampledPictureImageCreateInfoNV;
+
+
+
+// VK_NV_video_encode_rate_limited_quantization_map is a preprocessor guard. Do not pass it to API calls.
+#define VK_NV_video_encode_rate_limited_quantization_map 1
+
+#define VK_NV_VIDEO_ENCODE_RATE_LIMITED_QUANTIZATION_MAP_SPEC_VERSION 1
+#define VK_NV_VIDEO_ENCODE_RATE_LIMITED_QUANTIZATION_MAP_EXTENSION_NAME "VK_NV_video_encode_rate_limited_quantization_map"
+
+typedef enum VkVideoEncodeRateLimitedQuantizationMapFlagBitsNV {
+    VK_VIDEO_ENCODE_RATE_LIMITED_QUANTIZATION_MAP_LIMIT_NEGATIVE_DELTAS_BIT_NV = 0x00000001,
+    VK_VIDEO_ENCODE_RATE_LIMITED_QUANTIZATION_MAP_LIMIT_POSITIVE_DELTAS_BIT_NV = 0x00000002,
+    VK_VIDEO_ENCODE_RATE_LIMITED_QUANTIZATION_MAP_FLAG_BITS_MAX_ENUM_NV = 0x7FFFFFFF
+} VkVideoEncodeRateLimitedQuantizationMapFlagBitsNV;
+typedef VkFlags VkVideoEncodeRateLimitedQuantizationMapFlagsNV;
+
+typedef struct VkPhysicalDeviceVideoEncodeRateLimitedQuantizationMapFeaturesNV {
+    VkStructureType    sType;
+    void*              pNext;
+    VkBool32           videoEncodeRateLimitedQuantizationMap;
+} VkPhysicalDeviceVideoEncodeRateLimitedQuantizationMapFeaturesNV;
+
+typedef struct VkVideoEncodeRateLimitedQuantizationMapCapabilitiesNV {
+    VkStructureType                                   sType;
+    void*                                             pNext;
+    VkVideoEncodeRateLimitedQuantizationMapFlagsNV    rateLimitedDeltaFlags;
+} VkVideoEncodeRateLimitedQuantizationMapCapabilitiesNV;
+
+typedef struct VkVideoEncodeRateLimitedQuantizationMapInfoNV {
+    VkStructureType    sType;
+    const void*        pNext;
+    VkBool32           rateLimited;
+} VkVideoEncodeRateLimitedQuantizationMapInfoNV;
 
 
 
