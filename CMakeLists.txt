@@ -1491,6 +1491,7 @@ endif()
 
 # Platform-specific options and settings
 if(ANDROID)
+  set(SDL_LINKER_LANGUAGE_CXX TRUE)
   list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}/cmake/android")
 
   sdl_glob_sources(
@@ -4661,7 +4662,6 @@ if(SDL_INSTALL)
   endif()
 
   if(ANDROID)
-    set(SDL_LINKER_LANGUAGE_CXX TRUE)
     if(TARGET SDL3-jar)
       set(SDL_INSTALL_JAVADIR "${CMAKE_INSTALL_DATAROOTDIR}/java" CACHE PATH "Path where to install java classes + java sources")
       set(PROGUARD_RULES_PATH "${CMAKE_CURRENT_SOURCE_DIR}/android-project/app/proguard-rules.pro")
