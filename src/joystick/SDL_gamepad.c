@@ -1726,10 +1726,6 @@ SDL_GamepadType SDL_GetGamepadTypeFromString(const char *str)
         return SDL_GAMEPAD_TYPE_UNKNOWN;
     }
 
-    if (*str == '+' || *str == '-') {
-        ++str;
-    }
-
     // check aliases
     for (i = 0; i < SDL_arraysize(gamepad_type_aliases); ++i) {
         if (SDL_strcasecmp(str, gamepad_type_aliases[i].alias) == 0) {
