@@ -962,6 +962,7 @@ macro(CheckWebGPU)
       # https://github.com/emscripten-core/emscripten/blob/main/tools/ports/emdawnwebgpu.py
       sdl_compile_options(PRIVATE "--use-port=emdawnwebgpu")
       sdl_link_dependency(sdlgpu-emdawnwebgpu LINK_OPTIONS "--use-port=emdawnwebgpu")
+      set(SDL_LINKER_LANGUAGE_CXX TRUE)
       set(HAVE_WEBGPU_EMSCRIPTEN TRUE)
       set(HAVE_WEBGPU TRUE)
     else()
