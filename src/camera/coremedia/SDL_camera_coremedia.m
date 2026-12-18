@@ -304,6 +304,7 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
     const int h = spec->height;
     const float rate = (float)spec->framerate_numerator / spec->framerate_denominator;
     AVCaptureDeviceFormat *spec_format = nil;
+    AVFrameRateRange *spec_range = nil;
     NSArray<AVCaptureDeviceFormat *> *formats = [avdevice formats];
     for (AVCaptureDeviceFormat *format in formats) {
         CMFormatDescriptionRef formatDescription = [format formatDescription];
@@ -332,7 +333,7 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
                 if (spec_format == nil) {
                     should_select = true;
                 } else {
-                    AVFrameRateRange *current_range = spec_format.videoSupportedFrameRateRanges.firstObject;
+                    AVFrameRateRange *current_range = spec_range;
                     float current_range_width = current_range.maxFrameRate - current_range.minFrameRate;
                     float new_range_width = framerate.maxFrameRate - framerate.minFrameRate;
 
@@ -351,6 +352,7 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 
                 if (should_select) {
                     spec_format = format;
+                    spec_range = framerate;
                 }
             }
         }
@@ -432,7 +434,14 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 
     avdevice.activeFormat = spec_format;
 
-    const CMTime frameDuration = CMTimeMake(spec->framerate_denominator, spec->framerate_numerator);
+    // The frame rates we advertise are rounded, e.g. 24.000038 FPS is listed as 24/1, but the device
+    // only accepts durations inside the exact range, so snap to the range limits if we're outside it.
+    CMTime frameDuration = CMTimeMake(spec->framerate_denominator, spec->framerate_numerator);
+    if (CMTimeCompare(frameDuration, spec_range.minFrameDuration) < 0) {
+        frameDuration = spec_range.minFrameDuration;
+    } else if (CMTimeCompare(frameDuration, spec_range.maxFrameDuration) > 0) {
+        frameDuration = spec_range.maxFrameDuration;
+    }
     @try {
         avdevice.activeVideoMinFrameDuration = frameDuration;
         avdevice.activeVideoMaxFrameDuration = frameDuration;
