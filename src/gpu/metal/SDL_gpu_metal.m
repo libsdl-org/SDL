@@ -1856,7 +1856,7 @@ static bool METAL_INTERNAL_AcquireCounterSampleBufferIndex(MetalCommandBuffer *c
 
     SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
 
-    if (renderer->acquireCounterSampleIndexLock == 0) {
+    if (renderer->availableCounterSampleIndicesCount == 0) {
         SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
         return false;
     }
