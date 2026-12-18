@@ -628,13 +628,14 @@ typedef struct MetalCommandBuffer
     Uint32 usedTextureCapacity;
 
     // Timestamps
-
-    // This is only created if the OS version is high enough
-    id<MTLCounterSampleBuffer> timestampCounterSampleBuffer API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0));
-
     MetalBuffer *timestampBuffer;
+    Uint32 counterSampleBufferIndex;
     Uint32 passStartTimestampOffset;
     Uint32 passEndTimestampOffset;
+
+    Uint32 *usedCounterSampleBufferIndices;
+    Uint32 usedCounterSampleBufferIndicesCount;
+    Uint32 usedCounterSampleBufferIndicesCapacity;
 } MetalCommandBuffer;
 
 typedef struct MetalSampler
@@ -707,6 +708,7 @@ struct MetalRenderer
     SDL_Mutex *submitLock;
     SDL_Mutex *acquireCommandBufferLock;
     SDL_Mutex *acquireUniformBufferLock;
+    SDL_Mutex *acquireCounterSampleIndexLock;
     SDL_Mutex *disposeLock;
     SDL_Mutex *fenceLock;
     SDL_Mutex *windowLock;
@@ -715,6 +717,13 @@ struct MetalRenderer
     id<MTLCounterSet> timestampCounterSet API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0));
     double cpuStartTimestamp;
     double gpuStartTimestamp;
+
+    // Apple drivers only provide 32 counter sample buffers, shared across ALL applications.
+    // To avoid oversubscribing, let's just create one counter sample buffer
+    // and hand out indices to command buffers when they are needed.
+    id<MTLCounterSampleBuffer> timestampCounterSampleBuffer API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0));
+    Uint32 availableCounterSampleIndices[MAX_TIMESTAMP_QUERIES];
+    Uint32 availableCounterSampleIndicesCount;
 
     float timestampPeriod;
     id<MTLSharedEvent> resolveTimestampHackSharedEvent API_AVAILABLE(macos(11.0), ios(14.0), tvos(14.0)); // hack because Apple broke timestamp resolve synchronization.
@@ -749,6 +758,11 @@ static void METAL_DestroyDevice(SDL_GPUDevice *device)
     // Release the blit resources
     METAL_INTERNAL_DestroyBlitResources(device->driverData);
 
+    // Release timestamp counter sample buffer
+    if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
+        renderer->timestampCounterSampleBuffer = nil;
+    }
+
     // Release uniform buffers
     for (Uint32 i = 0; i < renderer->uniformBufferPoolCount; i += 1) {
         renderer->uniformBufferPool[i]->handle = nil;
@@ -764,13 +778,10 @@ static void METAL_DestroyDevice(SDL_GPUDevice *device)
     for (Uint32 i = 0; i < renderer->availableCommandBufferCount; i += 1) {
         MetalCommandBuffer *commandBuffer = renderer->availableCommandBuffers[i];
 
-        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
-            commandBuffer->timestampCounterSampleBuffer = nil;
-        }
-
         SDL_free(commandBuffer->usedBuffers);
         SDL_free(commandBuffer->usedTextures);
         SDL_free(commandBuffer->usedUniformBuffers);
+        SDL_free(commandBuffer->usedCounterSampleBufferIndices);
         SDL_free(commandBuffer->windowDatas);
         SDL_free(commandBuffer);
     }
@@ -787,6 +798,7 @@ static void METAL_DestroyDevice(SDL_GPUDevice *device)
     SDL_DestroyMutex(renderer->submitLock);
     SDL_DestroyMutex(renderer->acquireCommandBufferLock);
     SDL_DestroyMutex(renderer->acquireUniformBufferLock);
+    SDL_DestroyMutex(renderer->acquireCounterSampleIndexLock);
     SDL_DestroyMutex(renderer->disposeLock);
     SDL_DestroyMutex(renderer->fenceLock);
     SDL_DestroyMutex(renderer->windowLock);
@@ -1838,6 +1850,34 @@ static void METAL_INTERNAL_ResolveTimestampSynchronizationHack(MetalCommandBuffe
     [commandBuffer->handle encodeWaitForEvent:commandBuffer->renderer->resolveTimestampHackSharedEvent value:1];
 }
 
+static bool METAL_INTERNAL_AcquireCounterSampleBufferIndex(MetalCommandBuffer *commandBuffer)
+{
+    MetalRenderer *renderer = commandBuffer->renderer;
+
+    SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
+
+    if (renderer->availableCounterSampleIndicesCount == 0) {
+        SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
+        return false;
+    }
+
+    commandBuffer->counterSampleBufferIndex = renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount - 1];
+    renderer->availableCounterSampleIndicesCount -= 1;
+    SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
+
+    if (commandBuffer->usedCounterSampleBufferIndicesCount == commandBuffer->usedCounterSampleBufferIndicesCapacity) {
+        commandBuffer->usedCounterSampleBufferIndicesCapacity += 1;
+        commandBuffer->usedCounterSampleBufferIndices = SDL_realloc(
+            commandBuffer->usedCounterSampleBufferIndices,
+            commandBuffer->usedCounterSampleBufferIndicesCapacity * sizeof(Uint32));
+    }
+
+    commandBuffer->usedCounterSampleBufferIndices[commandBuffer->usedCounterSampleBufferIndicesCount] = commandBuffer->counterSampleBufferIndex;
+    commandBuffer->usedCounterSampleBufferIndicesCount += 1;
+
+    return true;
+}
+
 // Copy Pass
 
 static void METAL_BeginCopyPass(
@@ -1846,28 +1886,32 @@ static void METAL_BeginCopyPass(
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
+        MetalRenderer *renderer = metalCommandBuffer->renderer;
 
         if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
             MTLBlitPassDescriptor *passDescriptor = [MTLBlitPassDescriptor blitPassDescriptor];
 
             if (copyPassInfo->timestamp_info != NULL) {
-                if (metalCommandBuffer->timestampCounterSampleBuffer != nil) {
-                    MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-                        metalCommandBuffer->renderer,
-                        (MetalBufferContainer*)copyPassInfo->timestamp_info->timestamp_buffer,
-                        false);
+                if (renderer->timestampCounterSampleBuffer != nil) {
+                    if (METAL_INTERNAL_AcquireCounterSampleBufferIndex(metalCommandBuffer)) {
+                        MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                            metalCommandBuffer->renderer,
+                            (MetalBufferContainer*)copyPassInfo->timestamp_info->timestamp_buffer,
+                            false);
 
-                    METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
+                        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
 
-                    metalCommandBuffer->timestampBuffer = timestampBuffer;
-                    metalCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
-                    metalCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
+                        metalCommandBuffer->timestampBuffer = timestampBuffer;
+                        metalCommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
+                        metalCommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
 
-                    passDescriptor.sampleBufferAttachments[0].sampleBuffer = metalCommandBuffer->timestampCounterSampleBuffer;
-                    passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = 0;
-                    passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = 1;
-                } else {
-                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
+                        passDescriptor.sampleBufferAttachments[0].sampleBuffer = renderer->timestampCounterSampleBuffer;
+                        passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
+                        passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
+                    }
+                } else if (!renderer->timestampSupportWarned) {
+                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamps not available!");
+                    renderer->timestampSupportWarned = true;
                 }
             }
 
@@ -2176,6 +2220,8 @@ static void METAL_EndCopyPass(
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
+        MetalRenderer *renderer = metalCommandBuffer->renderer;
+
         [metalCommandBuffer->blitEncoder endEncoding];
         metalCommandBuffer->blitEncoder = nil;
 
@@ -2185,13 +2231,13 @@ static void METAL_EndCopyPass(
 
                 id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
-                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                            inRange:NSMakeRange(0, 1)
+                [blitEncoder resolveCounters:renderer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(metalCommandBuffer->counterSampleBufferIndex, 1)
                                                 destinationBuffer:metalCommandBuffer->timestampBuffer->handle
                                                 destinationOffset:metalCommandBuffer->passStartTimestampOffset];
 
-                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                            inRange:NSMakeRange(1, 1)
+                [blitEncoder resolveCounters:renderer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(metalCommandBuffer->counterSampleBufferIndex + 1, 1)
                                                 destinationBuffer:metalCommandBuffer->timestampBuffer->handle
                                                 destinationOffset:metalCommandBuffer->passEndTimestampOffset];
 
@@ -2281,30 +2327,6 @@ static void METAL_INTERNAL_AllocateCommandBuffers(
 
         renderer->availableCommandBuffers[renderer->availableCommandBufferCount] = commandBuffer;
         renderer->availableCommandBufferCount += 1;
-
-        if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
-            if (renderer->timestampCounterSet != nil) {
-                MTLCounterSampleBufferDescriptor *descriptor;
-                descriptor = [[MTLCounterSampleBufferDescriptor alloc] init];
-                descriptor.counterSet = renderer->timestampCounterSet;
-                descriptor.storageMode = MTLStorageModePrivate;
-                descriptor.sampleCount = 2;
-
-                // FIXME: The counter heap is global and seems to have a limit of 32 counter buffers.
-                // In the future we should pool these and only assign them when timestamps are actually used by a command buffer
-                // so that we can minimize the number of counter buffers we create.
-                id<MTLCounterSampleBuffer> timestampCounterSampleBuffer;
-                NSError *error = nil;
-                timestampCounterSampleBuffer = [renderer->device newCounterSampleBufferWithDescriptor:descriptor
-                                                                                    error:&error];
-
-                if (error == nil) {
-                    commandBuffer->timestampCounterSampleBuffer = timestampCounterSampleBuffer;
-                } else {
-                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create counter sample buffer!");
-                }
-            }
-        }
     }
 }
 
@@ -2670,26 +2692,28 @@ static void METAL_BeginRenderPass(
         // Set up timestamp buffer
         if (renderPassInfo->timestamp_info != NULL) {
             if (@available(macOS 11.0, iOS 14, tvOS 14, *)) {
-                if (metalCommandBuffer->timestampCounterSampleBuffer != nil) {
-                    MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-                        metalCommandBuffer->renderer,
-                        (MetalBufferContainer*)renderPassInfo->timestamp_info->timestamp_buffer,
-                        false);
+                if (renderer->timestampCounterSampleBuffer != nil) {
+                    if (METAL_INTERNAL_AcquireCounterSampleBufferIndex(metalCommandBuffer)) {
+                        MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                            metalCommandBuffer->renderer,
+                            (MetalBufferContainer*)renderPassInfo->timestamp_info->timestamp_buffer,
+                            false);
 
-                    METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
+                        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
 
-                    metalCommandBuffer->timestampBuffer = timestampBuffer;
-                    metalCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
-                    metalCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
+                        metalCommandBuffer->timestampBuffer = timestampBuffer;
+                        metalCommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
+                        metalCommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
 
-                    passDescriptor.sampleBufferAttachments[0].sampleBuffer = metalCommandBuffer->timestampCounterSampleBuffer;
-                    passDescriptor.sampleBufferAttachments[0].startOfVertexSampleIndex = 0;
-                    passDescriptor.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
-                    passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
-                    passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = 1;
+                        passDescriptor.sampleBufferAttachments[0].sampleBuffer = renderer->timestampCounterSampleBuffer;
+                        passDescriptor.sampleBufferAttachments[0].startOfVertexSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
+                        passDescriptor.sampleBufferAttachments[0].endOfVertexSampleIndex = MTLCounterDontSample;
+                        passDescriptor.sampleBufferAttachments[0].startOfFragmentSampleIndex = MTLCounterDontSample;
+                        passDescriptor.sampleBufferAttachments[0].endOfFragmentSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
+                    }
                 } else {
                     if (!renderer->timestampSupportWarned) {
-                        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp counter sample buffer not available!");
+                        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamps not available!");
                         renderer->timestampSupportWarned = true;
                     }
                 }
@@ -3359,6 +3383,8 @@ static void METAL_EndRenderPass(
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
+        MetalRenderer *renderer = metalCommandBuffer->renderer;
+
         [metalCommandBuffer->renderEncoder endEncoding];
         metalCommandBuffer->renderEncoder = nil;
 
@@ -3396,13 +3422,13 @@ static void METAL_EndRenderPass(
 
                 id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
-                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                          inRange:NSMakeRange(0, 1)
+                [blitEncoder resolveCounters:renderer->timestampCounterSampleBuffer
+                                                          inRange:NSMakeRange(metalCommandBuffer->counterSampleBufferIndex, 1)
                                                 destinationBuffer:metalCommandBuffer->timestampBuffer->handle
                                                 destinationOffset:metalCommandBuffer->passStartTimestampOffset];
 
-                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                          inRange:NSMakeRange(1, 1)
+                [blitEncoder resolveCounters:renderer->timestampCounterSampleBuffer
+                                                          inRange:NSMakeRange(metalCommandBuffer->counterSampleBufferIndex + 1, 1)
                                                 destinationBuffer:metalCommandBuffer->timestampBuffer->handle
                                                 destinationOffset:metalCommandBuffer->passEndTimestampOffset];
 
@@ -3555,6 +3581,8 @@ static void METAL_BeginComputePass(
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
+        MetalRenderer *renderer = metalCommandBuffer->renderer;
+
         MetalTextureContainer *textureContainer;
         MetalTexture *texture;
         id<MTLTexture> textureView;
@@ -3571,23 +3599,26 @@ static void METAL_BeginComputePass(
 
             // Set up timestamp buffer
             if (computePassInfo->timestamp_info != NULL) {
-                if (metalCommandBuffer->timestampCounterSampleBuffer != nil) {
-                    MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
-                        metalCommandBuffer->renderer,
-                        (MetalBufferContainer*)computePassInfo->timestamp_info->timestamp_buffer,
-                        false);
+                if (renderer->timestampCounterSampleBuffer != nil) {
+                    if (METAL_INTERNAL_AcquireCounterSampleBufferIndex(metalCommandBuffer)) {
+                        MetalBuffer *timestampBuffer = METAL_INTERNAL_PrepareBufferForWrite(
+                            metalCommandBuffer->renderer,
+                            (MetalBufferContainer*)computePassInfo->timestamp_info->timestamp_buffer,
+                            false);
 
-                    METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
+                        METAL_INTERNAL_TrackBuffer(metalCommandBuffer, timestampBuffer);
 
-                    metalCommandBuffer->timestampBuffer = timestampBuffer;
-                    metalCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
-                    metalCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
+                        metalCommandBuffer->timestampBuffer = timestampBuffer;
+                        metalCommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
+                        metalCommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
 
-                    passDescriptor.sampleBufferAttachments[0].sampleBuffer = metalCommandBuffer->timestampCounterSampleBuffer;
-                    passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = 0;
-                    passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = 1;
-                } else {
-                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamp buffer not available!");
+                        passDescriptor.sampleBufferAttachments[0].sampleBuffer = renderer->timestampCounterSampleBuffer;
+                        passDescriptor.sampleBufferAttachments[0].startOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex;
+                        passDescriptor.sampleBufferAttachments[0].endOfEncoderSampleIndex = metalCommandBuffer->counterSampleBufferIndex + 1;
+                    }
+                } else if (!renderer->timestampSupportWarned) {
+                    SDL_LogError(SDL_LOG_CATEGORY_GPU, "Timestamps not available!");
+                    renderer->timestampSupportWarned = true;
                 }
             }
 
@@ -3833,6 +3864,8 @@ static void METAL_EndComputePass(
 {
     @autoreleasepool {
         MetalCommandBuffer *metalCommandBuffer = (MetalCommandBuffer *)commandBuffer;
+        MetalRenderer *renderer = metalCommandBuffer->renderer;
+
         [metalCommandBuffer->computeEncoder endEncoding];
         metalCommandBuffer->computeEncoder = nil;
 
@@ -3859,13 +3892,13 @@ static void METAL_EndComputePass(
 
                 id<MTLBlitCommandEncoder> blitEncoder = [metalCommandBuffer->handle blitCommandEncoder];
 
-                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                            inRange:NSMakeRange(0, 1)
+                [blitEncoder resolveCounters:renderer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(metalCommandBuffer->counterSampleBufferIndex, 1)
                                                 destinationBuffer:metalCommandBuffer->timestampBuffer->handle
                                                 destinationOffset:metalCommandBuffer->passStartTimestampOffset];
 
-                [blitEncoder resolveCounters:metalCommandBuffer->timestampCounterSampleBuffer
-                                                            inRange:NSMakeRange(1, 1)
+                [blitEncoder resolveCounters:renderer->timestampCounterSampleBuffer
+                                                            inRange:NSMakeRange(metalCommandBuffer->counterSampleBufferIndex + 1, 1)
                                                 destinationBuffer:metalCommandBuffer->timestampBuffer->handle
                                                 destinationOffset:metalCommandBuffer->passEndTimestampOffset];
 
@@ -3946,6 +3979,20 @@ static void METAL_INTERNAL_CleanCommandBuffer(
     commandBuffer->usedUniformBufferCount = 0;
 
     SDL_UnlockMutex(renderer->acquireUniformBufferLock);
+
+    // Sample indices are now available
+
+    SDL_LockMutex(renderer->acquireCounterSampleIndexLock);
+
+    for (i = 0; i < commandBuffer->usedCounterSampleBufferIndicesCount; i += 1) {
+        renderer->availableCounterSampleIndices[renderer->availableCounterSampleIndicesCount] = commandBuffer->usedCounterSampleBufferIndices[i];
+        renderer->availableCounterSampleIndicesCount += 1;
+    }
+    commandBuffer->usedCounterSampleBufferIndicesCount = 0;
+
+    SDL_UnlockMutex(renderer->acquireCounterSampleIndexLock);
+
+    commandBuffer->timestampBuffer = NULL;
 
     // Reference Counting
 
@@ -5216,6 +5263,7 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
         renderer->submitLock = SDL_CreateMutex();
         renderer->acquireCommandBufferLock = SDL_CreateMutex();
         renderer->acquireUniformBufferLock = SDL_CreateMutex();
+        renderer->acquireCounterSampleIndexLock = SDL_CreateMutex();
         renderer->disposeLock = SDL_CreateMutex();
         renderer->fenceLock = SDL_CreateMutex();
         renderer->windowLock = SDL_CreateMutex();
@@ -5270,35 +5318,57 @@ static SDL_GPUDevice *METAL_CreateDevice(bool debugMode, bool preferLowPower, SD
                 if (CounterSetContainsCounter(timestampCounterSet, MTLCommonCounterTimestamp)) {
                     renderer->timestampCounterSet = timestampCounterSet;
 
-                    // Set up timestamp sample
-                    MTLTimestamp cpuStartTimestamp = 0;
-                    MTLTimestamp gpuStartTimestamp = 0;
+                    MTLCounterSampleBufferDescriptor *descriptor;
+                    descriptor = [[MTLCounterSampleBufferDescriptor alloc] init];
+                    descriptor.counterSet = renderer->timestampCounterSet;
+                    descriptor.storageMode = MTLStorageModePrivate;
+                    descriptor.sampleCount = MAX_TIMESTAMP_QUERIES * 2;
 
-                    [device sampleTimestamps:&cpuStartTimestamp
-                                gpuTimestamp:&gpuStartTimestamp];
+                    id<MTLCounterSampleBuffer> timestampCounterSampleBuffer;
+                    NSError *error = nil;
+                    timestampCounterSampleBuffer = [device newCounterSampleBufferWithDescriptor:descriptor error:&error];
+
+                    if (error != nil) {
+                        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create counter sample buffer! Timestamp queries will not be available.");
+                    } else {
+                        renderer->timestampCounterSampleBuffer = timestampCounterSampleBuffer;
+
+                        // Fill back-to-front going by 2 since each timestamp query requires 2 indices
+                        for (Sint32 i = MAX_TIMESTAMP_QUERIES - 1; i >= 0; i -= 1) {
+                            renderer->availableCounterSampleIndices[i] = i * 2;
+                        }
+                        renderer->availableCounterSampleIndicesCount = MAX_TIMESTAMP_QUERIES;
+
+                        // Set up timestamp sample
+                        MTLTimestamp cpuStartTimestamp = 0;
+                        MTLTimestamp gpuStartTimestamp = 0;
+
+                        [device sampleTimestamps:&cpuStartTimestamp
+                                    gpuTimestamp:&gpuStartTimestamp];
 
 
-                    renderer->cpuStartTimestamp = (double)cpuStartTimestamp;
-                    renderer->gpuStartTimestamp = (double)gpuStartTimestamp;
+                        renderer->cpuStartTimestamp = (double)cpuStartTimestamp;
+                        renderer->gpuStartTimestamp = (double)gpuStartTimestamp;
 
-                    id<MTLCommandBuffer> timestampCommandBuffer = [renderer->queue commandBuffer];
+                        id<MTLCommandBuffer> timestampCommandBuffer = [renderer->queue commandBuffer];
 
-                    [timestampCommandBuffer addCompletedHandler:^(id<MTLCommandBuffer> _Nonnull commandBuffer) {
-                        MTLTimestamp cpuFinalTimestamp = 0;
-                        MTLTimestamp gpuFinalTimestamp = 0;
+                        [timestampCommandBuffer addCompletedHandler:^(id<MTLCommandBuffer> _Nonnull commandBuffer) {
+                            MTLTimestamp cpuFinalTimestamp = 0;
+                            MTLTimestamp gpuFinalTimestamp = 0;
 
-                        [device sampleTimestamps:&cpuFinalTimestamp
-                                    gpuTimestamp:&gpuFinalTimestamp];
+                            [device sampleTimestamps:&cpuFinalTimestamp
+                                        gpuTimestamp:&gpuFinalTimestamp];
 
-                        double cpuTimeSpan = (double)cpuFinalTimestamp - renderer->cpuStartTimestamp;
-                        double gpuTimeSpan = (double)gpuFinalTimestamp - renderer->gpuStartTimestamp;
-                        renderer->timestampPeriod = cpuTimeSpan / gpuTimeSpan;
-                    }];
+                            double cpuTimeSpan = (double)cpuFinalTimestamp - renderer->cpuStartTimestamp;
+                            double gpuTimeSpan = (double)gpuFinalTimestamp - renderer->gpuStartTimestamp;
+                            renderer->timestampPeriod = cpuTimeSpan / gpuTimeSpan;
+                        }];
 
-                    [timestampCommandBuffer commit];
-                    [timestampCommandBuffer waitUntilCompleted];
+                        [timestampCommandBuffer commit];
+                        [timestampCommandBuffer waitUntilCompleted];
 
-                    renderer->resolveTimestampHackSharedEvent = [device newSharedEvent];
+                        renderer->resolveTimestampHackSharedEvent = [device newSharedEvent];
+                    }
                 }
             }
         }
