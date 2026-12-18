@@ -2,6 +2,190 @@
 This is a list of major changes in SDL's version history.
 
 ---------------------------------------------------------------------------
+3.6.0:
+---------------------------------------------------------------------------
+
+General:
+* Added SDL_BeginGPURenderPass2(), SDL_BeginGPUComputePass2(), SDL_BeginGPUCopyPass2(), and SDL_CreateGPUShader2() to support occlusion queries, timestamp queries, and storage writes in the vertex and fragment shaders (see docs/README-GPU-3.6.md for details)
+* Added SDL_CopyGPUBufferToTexture() and SDL_CopyGPUTextureToBuffer() to copy between textures and buffers on the GPU
+* Added SDL_GPU_VERTEXELEMENTFORMAT_R10G10B10A2_UNORM, a 10-bit vertex element format
+* Added support for WebGPU to the GPU API
+* Added SDL_WGPU_CreateSurface() and SDL_WGPU_DestroySurface() to work with WebGPU surfaces separately (not needed for the GPU API)
+* Added support for OpenXR to the GPU API in SDL3/SDL_openxr.h (see docs/README-xr.md for details):
+  - SDL_CreateGPUXRSession()
+  - SDL_GetGPUXRSwapchainFormats()
+  - SDL_CreateGPUXRSwapchain()
+  - SDL_DestroyGPUXRSwapchain()
+  - SDL_OpenXR_LoadLibrary()
+  - SDL_OpenXR_UnloadLibrary()
+  - SDL_OpenXR_GetXrGetInstanceProcAddr()
+  - SDL_HINT_OPENXR_LIBRARY
+* Added SDL_LoadJPG() and SDL_LoadJPG_IO() to load JPEG images as surfaces
+* Added SDL_LoadTexture() and SDL_LoadTexture_IO() to load 2D rendering textures from BMP, PNG, or JPEG images
+* Added support for additional YUV texture formats in the 2D renderer:
+  - SDL_PIXELFORMAT_I444 (YUV 4:4:4 8-bit planar mode)
+  - SDL_PIXELFORMAT_I0FL (YUV 4:2:0 16-bit planar mode)
+  - SDL_PIXELFORMAT_I4FL (YUV 4:4:4 16-bit planar mode)
+* Added SDL_SetRenderLogicalPresentationRect() to set a specific rectangle for logical presentation
+* Added SDL_SetRenderViewportFloat() to set the 2D rendering viewport using float coordinates
+* Added SDL_GetRenderViewportFloat() to get the 2D rendering viewport as float coordinates
+* Added SDL_SetRenderClipRectFloat() to set the 2D rendering clip area using float coordinates
+* Added SDL_GetRenderClipRectFloat() to get the 2D rendering clip area as float coordinates
+* Added SDL_SetRenderHDRHeadroom() to set the HDR headroom for 2D rendering output
+* Added SDL_GetRenderHDRHeadroom() to get the HDR headroom being used for 2D rendering output
+* Added SDL_SetSoftwareRendererWindow() to associate a software renderer with a window
+* Added SDL_SetSoftwareRendererSurface() to associate a software renderer with a new surface
+* Added functions to set additional state for custom GPU render state in 2D rendering:
+  - SDL_SetGPURenderStateSamplerBindings()
+  - SDL_SetGPURenderStateStorageTextures()
+  - SDL_SetGPURenderStateStorageBuffers()
+* Added SDL_PROP_RENDERER_CREATE_GPU_SHADERS_DXBC_BOOLEAN to indicate that the app is able to provide DXBC shaders to SDL_GPURenderState
+* Added SDL_PROP_RENDERER_CREATE_GPU_SHADERS_METALLIB_BOOLEAN to indicate that the app is able to provide metallib shaders to SDL_GPURenderState
+* Added properties to allow integration of SDL 2D rendering with external Metal rendering:
+  - SDL_PROP_RENDERER_CREATE_METAL_DEVICE_POINTER
+  - SDL_PROP_RENDERER_CREATE_METAL_COMMAND_QUEUE_POINTER
+  - SDL_PROP_RENDERER_METAL_DEVICE_POINTER
+  - SDL_PROP_RENDERER_METAL_COMMAND_QUEUE_POINTER
+  - SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_POINTER
+  - SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_UV_POINTER
+  - SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_U_POINTER
+  - SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_V_POINTER
+  - SDL_PROP_TEXTURE_CREATE_METAL_TEXTURE_USAGE_NUMBER
+  - SDL_PROP_TEXTURE_METAL_TEXTURE_POINTER
+  - SDL_PROP_TEXTURE_METAL_TEXTURE_UV_POINTER
+  - SDL_PROP_TEXTURE_METAL_TEXTURE_U_POINTER
+  - SDL_PROP_TEXTURE_METAL_TEXTURE_V_POINTER
+* Added more properties to allow integration of SDL 2D rendering with external Vulkan rendering:
+  - SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_UV_NUMBER
+  - SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_U_NUMBER
+  - SDL_PROP_TEXTURE_CREATE_VULKAN_TEXTURE_V_NUMBER
+  - SDL_PROP_TEXTURE_CREATE_VULKAN_USAGE_NUMBER
+  - SDL_PROP_TEXTURE_CREATE_VULKAN_ANDROID_HARDWARE_BUFFER_POINTER
+  - SDL_PROP_TEXTURE_VULKAN_TEXTURE_UV_NUMBER
+  - SDL_PROP_TEXTURE_VULKAN_TEXTURE_U_NUMBER
+  - SDL_PROP_TEXTURE_VULKAN_TEXTURE_V_NUMBER
+* Added SDL_Vulkan_GetVkFormatFromPixelFormat() and SDL_Vulkan_GetPixelFormatFromVkFormat() to convert between SDL and Vulkan pixel formats
+* Added SDL_HINT_VIDEO_EGL_SWAP_TEARING_HINT for more control over EGL swap behavior
+* Added SDL_SetWindowMousePassthrough() to set whether a window is transparent to mouse input
+* Added SDL_PROP_WINDOW_CREATE_MOUSE_PASSTHROUGH_BOOLEAN to create a window that is transparent to mouse input
+* Added an API for showing system notifications:
+  - SDL_RequestNotificationPermission()
+  - SDL_ShowNotification()
+  - SDL_ShowNotificationWithProperties()
+  - SDL_RemoveNotification()
+  - SDL_EVENT_NOTIFICATION_ACTION_INVOKED
+* Added SDL_CreateTrayWithProperties() to allow creating trays with click activation callbacks
+* Added SDL_GetTrayIconRect() to get the area of a tray icon in global screen coordinates
+* Added SDL_SetTrayMenuOpenCallback() to set a callback to be invoked when the menu is opened or closed
+* Added SDL_SetTrayVisible() to show and hide a tray
+* Added SDL_GetTrayVisible() to get whether a tray is visible
+* Added SDL_ShowTrayMenu() to show a tray menu, optionally at a specific position
+* Tray icons can have multiple image sizes added with SDL_AddSurfaceAlternateImage()
+* Added new system cursors:
+  - SDL_SYSTEM_CURSOR_CONTEXT_MENU
+  - SDL_SYSTEM_CURSOR_HELP
+  - SDL_SYSTEM_CURSOR_CELL
+  - SDL_SYSTEM_CURSOR_VERTICAL_TEXT
+  - SDL_SYSTEM_CURSOR_ALIAS
+  - SDL_SYSTEM_CURSOR_COPY
+  - SDL_SYSTEM_CURSOR_NO_DROP
+  - SDL_SYSTEM_CURSOR_GRAB
+  - SDL_SYSTEM_CURSOR_GRABBING
+  - SDL_SYSTEM_CURSOR_COL_RESIZE
+  - SDL_SYSTEM_CURSOR_ROW_RESIZE
+  - SDL_SYSTEM_CURSOR_ALL_SCROLL
+  - SDL_SYSTEM_CURSOR_ZOOM_IN
+  - SDL_SYSTEM_CURSOR_ZOOM_OUT
+* Added new properties to SDL_StartTextInputWithProperties():
+  - SDL_PROP_TEXTINPUT_TITLE_STRING
+  - SDL_PROP_TEXTINPUT_PLACEHOLDER_STRING
+  - SDL_PROP_TEXTINPUT_DEFAULT_TEXT_STRING
+  - SDL_PROP_TEXTINPUT_MAX_LENGTH_NUMBER
+  - SDL_PROP_TEXTINPUT_KEYBOARD_MARGIN_NUMBER
+* Added SDL_HINT_TEXTINPUT_KEYBOARD_MARGIN to control the spacing between the on-screen keyboard and text input areas
+* Added gesture hold events for client-side kinetic scrolling on Wayland and X11
+  - SDL_EVENT_HOLD_BEGIN
+  - SDL_EVENT_HOLD_END
+* Added SDL_GetAudioDeviceProperties() along with properties to identify system audio devices:
+  - SDL_PROP_AUDIO_DEVICE_CONTAINER_ID_STRING
+  - SDL_PROP_AUDIO_DEVICE_UNIQUE_ID_STRING
+* Added SDL_HINT_JOYSTICK_ASYNC to control whether a separate thread should be used for joystick detection and updates (default 0)
+* Added SDL_TryLockJoysticks() to do non-blocking attempts at locking joysticks
+* Added SDL_PROP_GAMEPAD_CONTAINER_ID_STRING to match a controller with its associated audio device, e.g. a DualSense controller connected over USB
+* Added SDL_PROP_GAMEPAD_SYSTEM_GUIDE_BUTTON_BOOLEAN to tell whether a controller's guide button might be co-opted by the system, e.g. by the Xbox Game Bar or the macOS controller overlay.
+* Added HIDAPI support for the GameSir G7 Pro, G7 Pro 8K, and Tarantula 8K controllers, and the hint SDL_HINT_JOYSTICK_HIDAPI_GAMESIR to disable it if needed
+* Added new gamepad types:
+  - SDL_GAMEPAD_TYPE_NES
+  - SDL_GAMEPAD_TYPE_SNES
+  - SDL_GAMEPAD_TYPE_N64
+  - SDL_GAMEPAD_TYPE_WII
+  - SDL_GAMEPAD_TYPE_SEGA_GENESIS
+* Added support for controller thumbstick capsense:
+  - SDL_GamepadHasCapSense()
+  - SDL_GetGamepadCapSense()
+  - SDL_EVENT_GAMEPAD_CAPSENSE_TOUCH
+  - SDL_EVENT_GAMEPAD_CAPSENSE_RELEASE
+* Added SDL_GetDeviceFormFactor() and SDL_GetDeviceFormFactorName() to return the form factor of the current device
+* Added SDL_GetCurrentThreadName() to get the name of the current thread
+* Added SDL_GetNumProperties() to get the number of properties in a set of properties
+* Added SDL_GetCachePath() to get a directory for temporary cached files
+* Added SDL_EncodeURL() to encode a URL with % character encoding
+* Added SDL_HasSVE2() to return whether the CPU has Scalable Vector Extension 2 support
+* Added SDL_wcstoul() to parse an unsigned long from a wide string
+* Added SDL_wcstoll() to parse a long long from a wide string
+* Added SDL_wcstoull() to parse an unsigned long long from a wide string
+* The waitevent option for SDL_HINT_MAIN_CALLBACK_RATE has been extended to allow a timeout instead of waiting for events indefinitely
+* Added SDL_HINT_DBUS_PREFER_PORTALS to control whether D-Bus portal interfaces are preferred over non-portal interfaces (default to auto-detect)
+
+Windows:
+* Removed the Windows raw input and Windows Gaming Input controllers drivers, which handled XInput controllers and were disabled by default. XInput and Microsoft Game Input support replace these drivers.
+* Removed SDL_HINT_JOYSTICK_THREAD, you may want to replace it with SDL_HINT_JOYSTICK_ASYNC
+
+Xbox:
+* Added SDL_GDKSuspendRenderer() and SDL_GDKResumeRenderer() to safely handle background state transitions on Xbox
+
+Apple:
+* Added SDL_HINT_AUDIO_DUCK_OTHERS to control whether this application audio stream should duck other audio on Apple platforms (default 0)
+
+tvOS:
+* Added SDL_HINT_APPLE_TV_REMOTE_SWIPE_GESTURES to control whether the Apple TV remote's touchpad swipe gesture recognizers are installed (default 1)
+
+Linux:
+* The hint SDL_HINT_VIDEO_WAYLAND_MODE_SCALING defaults to letterbox scaling instead of stretching to fill the display
+* Added SDL_PROP_GLOBAL_VIDEO_WAYLAND_SESSION_ID_STRING to save and restore window state across sessions
+* Added SDL_PROP_WINDOW_CREATE_WAYLAND_WINDOW_ID_STRING and SDL_PROP_WINDOW_WAYLAND_WINDOW_ID_STRING to represent a stable identifier for toplevel windows on Wayland
+* Added SDL_PROP_WINDOW_CREATE_WAYLAND_ENABLE_INSETS_BOOLEAN to enable custom border inset window properties on Wayland:
+  - SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_LEFT_NUMBER
+  - SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_TOP_NUMBER
+  - SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_RIGHT_NUMBER
+  - SDL_PROP_WINDOW_WAYLAND_BORDER_INSET_BOTTOM_NUMBER
+
+Android:
+* Added SDL_IsGooglePlayOnPC() to detect whether the application is running on Google Play Games on PC
+* Added SDL_HINT_ANDROID_ALLOW_PERSISTENT_FOLDER_ACCESS to control whether we allow persistent folder access on Android when using the SDL select folder dialog (default 0)
+
+Ubuntu Touch:
+* Added SDL_IsUbuntuTouch() to detect whether the application is running on the Ubuntu Touch platform
+* Added properties useful for Ubuntu Touch applications:
+  - SDL_PROP_GLOBAL_SYSTEM_UBUNTU_TOUCH_APPID_STRING
+  - SDL_PROP_GLOBAL_SYSTEM_UBUNTU_TOUCH_HOOK_STRING
+  - SDL_PROP_GLOBAL_SYSTEM_UBUNTU_TOUCH_APP_VERSION_STRING
+
+OpenHarmony:
+* Added support for the OpenHarmony platform
+* Added SDL_GetOpenHarmonySDKVersion() to return the OpenHarmony API level of the current device
+* Added SDL_GetOpenHarmonyInternalStoragePath() to get the path used for internal storage
+* Added SDL_RequestOpenHarmonyPermission() to request permissions at runtime, asynchronously
+* Added SDL_PROP_WINDOW_OPENHARMONY_WINDOW_POINTER to get the OHNativeWindow associated with a window
+* Added SDL_PROP_WINDOW_OPENHARMONY_XCOMPONENT_POINTER to get the OH_NativeXComponent associated with a window
+* Added SDL_PROP_WINDOW_OPENHARMONY_SURFACE_POINTER to get the EGLSurface associated with a window
+
+QNX:
+* Added SDL_PROP_WINDOW_QNX_WINDOW_POINTER to get the screen_window_t associated with a window
+* Added SDL_PROP_WINDOW_QNX_SURFACE_POINTER to get the EGLSurface associated with a window
+
+
+---------------------------------------------------------------------------
 3.4.0:
 ---------------------------------------------------------------------------
 
