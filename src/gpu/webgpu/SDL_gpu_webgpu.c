@@ -1762,11 +1762,29 @@ static void WEBGPU_INTERNAL_RequestDevice(WebGPURenderer *renderer)
     SDL_free(features);
 }
 
+// This function is maybe named a bit badly, but this clears the 8 bytes of GPU memory for the start and end timestamp offsets.
+// Call this when timestamps are unsupported, but the user might still try to download timestamp data.
+static void WEBGPU_INTERNAL_ClearTimestampOffsets(WebGPUCommandBuffer *cmdBuf, const SDL_GPUTimestampInfo *timestampInfo)
+{
+    WebGPUBufferContainer *container = (WebGPUBufferContainer *)timestampInfo->timestamp_buffer;
+
+    wgpuCommandEncoderClearBuffer(cmdBuf->encoder, container->activeBuffer->buffer, timestampInfo->pass_start_timestamp_offset, 8);
+    wgpuCommandEncoderClearBuffer(cmdBuf->encoder, container->activeBuffer->buffer, timestampInfo->pass_end_timestamp_offset, 8);
+
+    WEBGPU_INTERNAL_TrackBuffer(cmdBuf, container->activeBuffer);
+}
+
 static void WEBGPU_BeginCopyPass(
     SDL_GPUCommandBuffer *commandBuffer,
     const SDL_GPUCopyPassInfo *copyPassInfo)
 {
-    // No-op.
+    // HACK: Turns out, you can't timestamp copy passes in WebGPU since there are no copy passes!
+    // (This API is annoying.) So, we'll just clear the timestamps and PRAY nothing bad happens.
+    if (copyPassInfo->timestamp_info) {
+        WEBGPU_INTERNAL_ClearTimestampOffsets((WebGPUCommandBuffer *)commandBuffer, copyPassInfo->timestamp_info);
+    }
+
+    // Copypasses are otherwise a no-op.
 }
 
 static void WEBGPU_EndCopyPass(SDL_GPUCommandBuffer *copyPass)
@@ -5159,7 +5177,7 @@ static void WEBGPU_INTERNAL_BindStageReadWriteStorageTextures(WebGPUCommandBuffe
         WebGPUTextureContainer *texture = (WebGPUTextureContainer *)bindings[i].texture;
         Uint32 index = WEBGPU_INTERNAL_GetTextureViewIndex(bindings[i].layer, bindings[i].mip_level, texture->header.info.num_levels);
 
-        *views[i] = texture->activeTexture->textureViews[index];
+        (*views)[i] = texture->activeTexture->textureViews[index];
 
         WEBGPU_INTERNAL_TrackTexture(cmdBuf, texture->activeTexture);
     }
@@ -5191,7 +5209,7 @@ static void WEBGPU_INTERNAL_BindStageReadWriteStorageBuffers(WebGPUCommandBuffer
             WEBGPU_INTERNAL_CycleBufferContainer(cmdBuf->renderer, (WebGPUBufferContainer *)bindings[i].buffer);
         }
 
-        *buffers[i] = ((WebGPUBufferContainer *)bindings[i].buffer)->activeBuffer;
+        (*buffers)[i] = ((WebGPUBufferContainer *)bindings[i].buffer)->activeBuffer;
 
         WEBGPU_INTERNAL_TrackBuffer(cmdBuf, ((WebGPUBufferContainer *)bindings[i].buffer)->activeBuffer);
     }
@@ -5289,16 +5307,16 @@ static void WEBGPU_BeginRenderPass(SDL_GPUCommandBuffer *commandBuffer, const SD
 
     if (renderPassInfo->timestamp_info != NULL) {
         if (!WEBGPU_INTERNAL_IsFeatureEnabled(cmdBuf->renderer, WGPUFeatureName_TimestampQuery)) {
-            SDL_assert_release(!"Cannot use timestamps as WebGPU feature 'TimestampQuery' is unsupported!");
-            return;
+            // Timestamps are unsupported. We'll clear the memory just in case.
+            WEBGPU_INTERNAL_ClearTimestampOffsets(cmdBuf, renderPassInfo->timestamp_info);
+        } else {
+            cmdBuf->timestampQueryBuffer = ((WebGPUBufferContainer *)renderPassInfo->timestamp_info->timestamp_buffer)->activeBuffer;
+            WEBGPU_INTERNAL_TrackBuffer(cmdBuf, cmdBuf->timestampQueryBuffer);
+
+            timestampStuff.querySet = cmdBuf->renderer->timestampQuerySet;
+            timestampStuff.endOfPassWriteIndex = renderPassInfo->timestamp_info->pass_end_timestamp_offset / 8;
+            timestampStuff.beginningOfPassWriteIndex = renderPassInfo->timestamp_info->pass_start_timestamp_offset / 8;
         }
-
-        cmdBuf->timestampQueryBuffer = ((WebGPUBufferContainer *)renderPassInfo->timestamp_info->timestamp_buffer)->activeBuffer;
-        WEBGPU_INTERNAL_TrackBuffer(cmdBuf, cmdBuf->timestampQueryBuffer);
-
-        timestampStuff.querySet = cmdBuf->renderer->timestampQuerySet;
-        timestampStuff.endOfPassWriteIndex = renderPassInfo->timestamp_info->pass_end_timestamp_offset / 8;
-        timestampStuff.beginningOfPassWriteIndex = renderPassInfo->timestamp_info->pass_start_timestamp_offset / 8;
     }
 
     if (renderPassInfo->occlusion_buffer != NULL) {
@@ -5502,22 +5520,20 @@ static void WEBGPU_BeginComputePass(SDL_GPUCommandBuffer *commandBuffer, const S
 
     if (computePassInfo->timestamp_info != NULL) {
         if (!WEBGPU_INTERNAL_IsFeatureEnabled(cmdBuf->renderer, WGPUFeatureName_TimestampQuery)) {
-            SDL_assert_release(!"Cannot use timestamps as WebGPU feature 'TimestampQuery' is unsupported!");
-            return;
+            // Timestamps are unsupported. We'll clear the memory just in case.
+            WEBGPU_INTERNAL_ClearTimestampOffsets(cmdBuf, computePassInfo->timestamp_info);
+        } else {
+            cmdBuf->timestampQueryBuffer = ((WebGPUBufferContainer *)computePassInfo->timestamp_info->timestamp_buffer)->activeBuffer;
+            WEBGPU_INTERNAL_TrackBuffer(cmdBuf, cmdBuf->timestampQueryBuffer);
+
+            timestampStuff.querySet = cmdBuf->renderer->timestampQuerySet;
+            timestampStuff.endOfPassWriteIndex = computePassInfo->timestamp_info->pass_end_timestamp_offset / 8;
+            timestampStuff.beginningOfPassWriteIndex = computePassInfo->timestamp_info->pass_start_timestamp_offset / 8;
         }
-
-        cmdBuf->timestampQueryBuffer = ((WebGPUBufferContainer *)computePassInfo->timestamp_info->timestamp_buffer)->activeBuffer;
-        WEBGPU_INTERNAL_TrackBuffer(cmdBuf, cmdBuf->timestampQueryBuffer);
-
-        timestampStuff.querySet = cmdBuf->renderer->timestampQuerySet;
-        timestampStuff.endOfPassWriteIndex = computePassInfo->timestamp_info->pass_end_timestamp_offset;
-        timestampStuff.beginningOfPassWriteIndex = computePassInfo->timestamp_info->pass_start_timestamp_offset;
     }
 
     passDesc.label = (WGPUStringView){ NULL, 0 };
     passDesc.nextInChain = NULL;
-    // Timestamps are unsupported in SDLGPU.
-    // 'erm acktually Cosmonaut made a PoC query API hghehgehg' Biden Blast!!!
     passDesc.timestampWrites = computePassInfo->timestamp_info != NULL ? &timestampStuff : NULL;
 
     cmdBuf->computePassEncoder = wgpuCommandEncoderBeginComputePass(cmdBuf->encoder, &passDesc);
@@ -5541,6 +5557,7 @@ static void WEBGPU_EndComputePass(SDL_GPUCommandBuffer *computePass)
 
     if (cmdBuf->timestampQueryBuffer != NULL) {
         wgpuCommandEncoderResolveQuerySet(cmdBuf->encoder, cmdBuf->renderer->timestampQuerySet, 0, 1, cmdBuf->timestampQueryBuffer->buffer, 0);
+        cmdBuf->timestampQueryBuffer = NULL;
     }
 
     wgpuComputePassEncoderRelease(cmdBuf->computePassEncoder);
