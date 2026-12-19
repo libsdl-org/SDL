@@ -3547,10 +3547,12 @@ bool SDL_GetRenderClipRect(SDL_Renderer *renderer, SDL_Rect *rect)
 
     SDL_FRect frect;
     if (SDL_GetRenderClipRectFloat(renderer, &frect)) {
-        rect->x = (int)SDL_floorf(frect.x);
-        rect->y = (int)SDL_floorf(frect.y);
-        rect->w = (int)SDL_ceilf(frect.w);
-        rect->h = (int)SDL_ceilf(frect.h);
+        if (rect) {
+            rect->x = (int)SDL_floorf(frect.x);
+            rect->y = (int)SDL_floorf(frect.y);
+            rect->w = (int)SDL_ceilf(frect.w);
+            rect->h = (int)SDL_ceilf(frect.h);
+        }
         return true;
     } else {
         return false;
