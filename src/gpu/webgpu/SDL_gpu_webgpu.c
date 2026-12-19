@@ -1766,7 +1766,16 @@ static void WEBGPU_BeginCopyPass(
     SDL_GPUCommandBuffer *commandBuffer,
     SDL_GPUCopyPassInfo *copyPassInfo)
 {
-    // No-op.
+    if (copyPassInfo->timestamp_info) {
+        // HACK: Turns out, you can't timestamp copy passes in WebGPU since there are no copy passes!
+        // (This API is annoying.) So, we'll just clear the timestamps and PRAY nothing bad happens.
+        WebGPUBufferContainer *container = (WebGPUBufferContainer *)copyPassInfo->timestamp_info->timestamp_buffer;
+
+        wgpuCommandEncoderClearBuffer(((WebGPUCommandBuffer *)commandBuffer)->encoder, container->activeBuffer->buffer, copyPassInfo->timestamp_info->pass_start_timestamp_offset, 8);
+        wgpuCommandEncoderClearBuffer(((WebGPUCommandBuffer *)commandBuffer)->encoder, container->activeBuffer->buffer, copyPassInfo->timestamp_info->pass_end_timestamp_offset, 8);
+    }
+
+    // Copypasses are otherwise a no-op.
 }
 
 static void WEBGPU_EndCopyPass(SDL_GPUCommandBuffer *copyPass)
