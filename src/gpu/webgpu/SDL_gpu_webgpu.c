@@ -963,7 +963,6 @@ struct WebGPUTexture
 
     SDL_GPUTextureType type;
     SDL_GPUTextureFormat format;
-    SDL_GPUTextureUsageFlags usage;
     SDL_GPUSampleCount sampleCount;
     SDL_AtomicInt referenceCount;
 
@@ -1841,9 +1840,7 @@ static void WEBGPU_INTERNAL_ClearRenderPassBindings(WebGPUCommandBuffer *cmdBuf)
 
     for (int i = 0; i < MAX_STORAGE_TEXTURES_PER_STAGE; i++) {
         cmdBuf->vertexStageBinds.boundReadOnlyStorageTextures[i] = NULL;
-        cmdBuf->vertexStageBinds.boundReadWriteStorageTextures[i] = NULL;
         cmdBuf->fragmentStageBinds.boundReadOnlyStorageTextures[i] = NULL;
-        cmdBuf->fragmentStageBinds.boundReadWriteStorageTextures[i] = NULL;
     }
 
     cmdBuf->vertexStageBinds.samplerStorageBindGroupOutdated = true;
@@ -2208,7 +2205,7 @@ static void WEBGPU_INTERNAL_GenerateBindGroupLayoutsForCurrentGraphicsBinds(WebG
                     .hasDynamicOffset = false,
                     .minBindingSize = 0,
                     .nextInChain = 0,
-                    .type = WGPUBufferBindingType_Storage,
+                    .type = WGPUBufferBindingType_ReadOnlyStorage, // FIXME: WebGPU doesn't allow storage buffer writes in the vertex stage. I hate this API.
                 },
                 .visibility = WGPUShaderStage_Vertex,
             };
@@ -3132,13 +3129,19 @@ static WebGPUTexture *WEBGPU_INTERNAL_CreateTexture(WebGPURenderer *renderer, co
     if (createInfo->usage & SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET) {
         desc.usage |= WGPUTextureUsage_RenderAttachment;
     }
-    if (createInfo->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ || createInfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ) {
+
+    if (createInfo->usage & (SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ |
+                             SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ |
+                             SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE |
+                             SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE)) {
         desc.usage |= WGPUTextureUsage_StorageBinding;
         desc.usage |= WGPUTextureUsage_TextureBinding;
     }
-    if (createInfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE || createInfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) {
+
+    if (createInfo->usage & (SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE | SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE)) {
+        // FIXME: Writable graphics storage textures can't have any other usages in WebGPU.
+        // We'll need to find a way around this.
         desc.usage |= WGPUTextureUsage_StorageBinding;
-        desc.usage |= WGPUTextureUsage_TextureBinding;
     }
 
     desc.usage |= WGPUTextureUsage_CopyDst;
@@ -3171,7 +3174,6 @@ static WebGPUTexture *WEBGPU_INTERNAL_CreateTexture(WebGPURenderer *renderer, co
 
     texture->type = createInfo->type;
     texture->format = createInfo->format;
-    texture->usage = createInfo->usage;
     texture->sampleCount = createInfo->sample_count;
     texture->texture = wgpuDeviceCreateTexture(renderer->device, &desc);
 
@@ -3461,7 +3463,6 @@ static bool WEBGPU_AcquireSwapchainTexture(SDL_GPUCommandBuffer *commandBuffer, 
     texture->format = windowData->shouldUseFallbackFormat ? SwapchainCompositionToFallbackSDLFormat[windowData->swapchainComposition]
                                                           : SwapchainCompositionToSDLFormat[windowData->swapchainComposition];
     texture->type = SDL_GPU_TEXTURETYPE_2D;
-    texture->usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
     texture->fullTextureView = WEBGPU_INTERNAL_CreateTextureView(cmdBuf->renderer, texture, -1, 0);
 
     SDL_SetAtomicInt(&texture->referenceCount, 0);
@@ -4141,6 +4142,7 @@ static WebGPUBuffer *WEBGPU_INTERNAL_CreateBuffer(WebGPURenderer *renderer, Uint
         }
 
         if (usageFlags & (SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ |
+                          SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_WRITE |
                           SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
                           SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE)) {
             usages |= WGPUBufferUsage_Storage;
