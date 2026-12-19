@@ -1773,6 +1773,8 @@ static void WEBGPU_BeginCopyPass(
 
         wgpuCommandEncoderClearBuffer(((WebGPUCommandBuffer *)commandBuffer)->encoder, container->activeBuffer->buffer, copyPassInfo->timestamp_info->pass_start_timestamp_offset, 8);
         wgpuCommandEncoderClearBuffer(((WebGPUCommandBuffer *)commandBuffer)->encoder, container->activeBuffer->buffer, copyPassInfo->timestamp_info->pass_end_timestamp_offset, 8);
+
+        WEBGPU_INTERNAL_TrackBuffer((WebGPUCommandBuffer *)commandBuffer, container->activeBuffer);
     }
 
     // Copypasses are otherwise a no-op.
