@@ -375,11 +375,11 @@ static void X11_GL_InitExtensions(SDL_VideoDevice *_this)
             (Display *(*)(void))
                 X11_GL_GetProcAddress(_this, "glXGetCurrentDisplay");
 
-        if (glXGetCurrentContextFunc && glXGetCurrentDrawableFunc && glXGetCurrentDisplayFunc) {
+        if (glXGetCurrentContextFunc && glXGetCurrentDrawableFunc) {
             XSetWindowAttributes xattr;
             prev_ctx = glXGetCurrentContextFunc();
             prev_drawable = glXGetCurrentDrawableFunc();
-            prev_display = glXGetCurrentDisplayFunc();
+            prev_display = glXGetCurrentDisplayFunc ? glXGetCurrentDisplayFunc() : display;
 
             xattr.background_pixel = 0;
             xattr.border_pixel = 0;
