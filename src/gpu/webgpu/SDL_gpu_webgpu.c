@@ -5116,7 +5116,7 @@ static void WEBGPU_INTERNAL_BindStageReadWriteStorageTextures(WebGPUCommandBuffe
         WebGPUTextureContainer *texture = (WebGPUTextureContainer *)bindings[i].texture;
         Uint32 index = WEBGPU_INTERNAL_GetTextureViewIndex(bindings[i].layer, bindings[i].mip_level, texture->header.info.num_levels);
 
-        *views[i] = texture->activeTexture->textureViews[index];
+        (*views)[i] = texture->activeTexture->textureViews[index];
 
         WEBGPU_INTERNAL_TrackTexture(cmdBuf, texture->activeTexture);
     }
@@ -5148,7 +5148,7 @@ static void WEBGPU_INTERNAL_BindStageReadWriteStorageBuffers(WebGPUCommandBuffer
             WEBGPU_INTERNAL_CycleBufferContainer(cmdBuf->renderer, (WebGPUBufferContainer *)bindings[i].buffer);
         }
 
-        *buffers[i] = ((WebGPUBufferContainer *)bindings[i].buffer)->activeBuffer;
+        (*buffers)[i] = ((WebGPUBufferContainer *)bindings[i].buffer)->activeBuffer;
 
         WEBGPU_INTERNAL_TrackBuffer(cmdBuf, ((WebGPUBufferContainer *)bindings[i].buffer)->activeBuffer);
     }
@@ -5498,6 +5498,7 @@ static void WEBGPU_EndComputePass(SDL_GPUCommandBuffer *computePass)
 
     if (cmdBuf->timestampQueryBuffer != NULL) {
         wgpuCommandEncoderResolveQuerySet(cmdBuf->encoder, cmdBuf->renderer->timestampQuerySet, 0, 1, cmdBuf->timestampQueryBuffer->buffer, 0);
+        cmdBuf->timestampQueryBuffer = NULL;
     }
 
     wgpuComputePassEncoderRelease(cmdBuf->computePassEncoder);
