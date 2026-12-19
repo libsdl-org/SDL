@@ -138,7 +138,8 @@ General:
 * Added SDL_HINT_DBUS_PREFER_PORTALS to control whether D-Bus portal interfaces are preferred over non-portal interfaces (default to auto-detect)
 
 Windows:
-* Removed the Windows raw input and Windows Gaming Input controllers drivers, which handled XInput controllers and were disabled by default. XInput and Microsoft Game Input support replace these drivers.
+* Microsoft GameInput joystick support is enabled by default on desktop. It requires the GameInput v4.x redistributable to be installed at runtime to activate.
+* Removed the Windows raw input and Windows Gaming Input controllers drivers, which handled XInput controllers and were disabled by default. XInput and Microsoft GameInput support replace these drivers.
 * Removed SDL_HINT_JOYSTICK_THREAD, you may want to replace it with SDL_HINT_JOYSTICK_ASYNC
 
 Xbox:
