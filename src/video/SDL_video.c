@@ -3442,7 +3442,7 @@ bool SDL_ShowWindow(SDL_Window *window)
     // Restore child windows
     for (child = window->first_child; child; child = child->next_sibling) {
         if (!child->restore_on_show && (child->flags & SDL_WINDOW_HIDDEN)) {
-            break;
+            continue;
         }
         SDL_ShowWindow(child);
         child->restore_on_show = false;
@@ -3463,7 +3463,7 @@ bool SDL_HideWindow(SDL_Window *window)
     // Hide all child windows
     for (child = window->first_child; child; child = child->next_sibling) {
         if (child->flags & SDL_WINDOW_HIDDEN) {
-            break;
+            continue;
         }
         SDL_HideWindow(child);
         child->restore_on_show = true;
