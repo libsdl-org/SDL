@@ -32,6 +32,7 @@
 #include "SDL_uikitmodes.h"
 #include "SDL_uikitwindow.h"
 #include "SDL_uikitopengles.h"
+#include "SDL_uikitappdelegate.h"
 
 #ifdef SDL_PLATFORM_VISIONOS
 #import "SDL3/SDL3-Swift.h"
@@ -46,6 +47,45 @@ static void SDLCALL SDL_AppleTVControllerUIHintChanged(void *userdata, const cha
     }
 }
 #endif
+
+#if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS) && !TARGET_OS_MACCATALYST && __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000
+#define SDL_UIKIT_EXTERNAL_DISPLAY_ACCESSORY
+
+// Apps built with the iOS 27 SDK only get a scene for an external display
+// after a view controller registers a scene accessory for it, otherwise the
+// system mirrors the device on the display.
+//
+// The application keeps one registration for the lifetime of the video subsystem.
+static id UIKit_ExternalDisplayAccessory; // UISceneAccessoryRegistration
+static UIViewController *UIKit_ExternalDisplayAccessoryOwner;
+#endif
+
+void UIKit_UnregisterExternalDisplayAccessory(void)
+{
+#ifdef SDL_UIKIT_EXTERNAL_DISPLAY_ACCESSORY
+    if (@available(iOS 27.0, *)) {
+        if (UIKit_ExternalDisplayAccessory) {
+            [UIKit_ExternalDisplayAccessoryOwner unregisterSceneAccessory:UIKit_ExternalDisplayAccessory];
+        }
+    }
+    if (UIKit_ExternalDisplayAccessoryOwner) {
+        [UIKit_ExternalDisplayAccessoryOwner willMoveToParentViewController:nil];
+        [UIKit_ExternalDisplayAccessoryOwner.view removeFromSuperview];
+        [UIKit_ExternalDisplayAccessoryOwner removeFromParentViewController];
+    }
+    UIKit_ExternalDisplayAccessory = nil;
+    UIKit_ExternalDisplayAccessoryOwner = nil;
+#endif
+}
+
+bool UIKit_HasExternalDisplayAccessory(void)
+{
+#ifdef SDL_UIKIT_EXTERNAL_DISPLAY_ACCESSORY
+    return UIKit_ExternalDisplayAccessory != nil;
+#else
+    return false;
+#endif
+}
 
 #ifndef SDL_PLATFORM_TVOS
 static void SDLCALL SDL_HideHomeIndicatorHintChanged(void *userdata, const char *name, const char *oldValue, const char *hint)
@@ -223,6 +263,46 @@ static void SDLCALL SDL_HideHomeIndicatorHintChanged(void *userdata, const char 
         animationCallback(animationCallbackParam);
     }
 }
+
+#ifdef SDL_UIKIT_EXTERNAL_DISPLAY_ACCESSORY
+- (void)viewIsAppearing:(BOOL)animated
+{
+    [super viewIsAppearing:animated];
+
+    [self registerExternalDisplayAccessory];
+}
+
+- (void)registerExternalDisplayAccessory
+{
+    if (@available(iOS 27.0, *)) {
+        if (UIKit_ExternalDisplayAccessory) {
+            return;
+        }
+
+        // Only windows in the application scene can offer an external display
+        UIWindowScene *scene = self.view.window.windowScene;
+        if (!scene || ![scene.session.role isEqualToString:UIWindowSceneSessionRoleApplication]) {
+            return;
+        }
+
+        // The external display scene lasts as long as the view controller that registered it,
+        // so register on a view controller that SDL owns until video is uninitialized
+        UIViewController *owner = [[UIViewController alloc] initWithNibName:nil bundle:nil];
+        [self addChildViewController:owner];
+        owner.view.frame = CGRectZero;
+        owner.view.hidden = YES;
+        owner.view.userInteractionEnabled = NO;
+        [self.view addSubview:owner.view];
+        [owner didMoveToParentViewController:self];
+
+        UISceneConfiguration *configuration = [[UISceneConfiguration alloc] initWithName:nil
+                                                                             sessionRole:UIWindowSceneSessionRoleExternalDisplayNonInteractive];
+        configuration.delegateClass = [SDLUIKitSceneDelegate class];
+        UIKit_ExternalDisplayAccessory = [owner registerSceneAccessory:[UISceneAccessory externalNonInteractiveSceneAccessoryWithConfiguration:configuration]];
+        UIKit_ExternalDisplayAccessoryOwner = owner;
+    }
+}
+#endif // SDL_UIKIT_EXTERNAL_DISPLAY_ACCESSORY
 
 - (void)loadView
 {

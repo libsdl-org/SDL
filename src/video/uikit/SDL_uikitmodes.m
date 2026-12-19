@@ -23,6 +23,8 @@
 #ifdef SDL_VIDEO_DRIVER_UIKIT
 
 #include "SDL_uikitmodes.h"
+#include "SDL_uikitvideo.h"
+#include "SDL_uikitviewcontroller.h"
 
 #include "../../events/SDL_events_c.h"
 
@@ -86,6 +88,17 @@
 + (void)screenConnected:(NSNotification *)notification
 {
     UIScreen *uiscreen = [notification object];
+#ifndef SDL_PLATFORM_TVOS
+    if (@available(iOS 13.0, *)) {
+        // External displays report a brightness of -1
+        if (UIKit_HasExternalDisplayAccessory() &&
+            uiscreen.brightness < 0.0f && !UIKit_GetWindowSceneForScreen(uiscreen)) {
+            // Windows can only be put on an external display through our external display scene,
+            // so the display is added once that scene connects
+            return;
+        }
+    }
+#endif
     UIKit_AddDisplay(uiscreen, true);
 }
 

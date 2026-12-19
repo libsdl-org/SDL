@@ -385,6 +385,30 @@ API_AVAILABLE(ios(13.0))
     }
 
     if (UIKit_IsExternalDisplayScene(scene)) {
+#ifndef SDL_PLATFORM_VISIONOS
+        if (UIKit_HasExternalDisplayAccessory()) {
+            UIWindowScene *windowScene = (UIWindowScene *)scene;
+            SDL_VideoDisplay *display = UIKit_GetVideoDisplayForScreen(windowScene.screen);
+            if (display) {
+                // The new scene is replacing an earlier one on the same display, so move windows over to it
+                SDL_Window **windows = SDL_GetWindows(NULL);
+                if (windows) {
+                    for (int i = 0; windows[i]; ++i) {
+                        SDL_Window *window = windows[i];
+                        SDL_UIKitWindowData *data = (__bridge SDL_UIKitWindowData *)window->internal;
+                        if (data && window->displayID == display->id && data.uiwindow.windowScene != windowScene) {
+                            data.uiwindow.windowScene = windowScene;
+                        }
+                    }
+                    SDL_free(windows);
+                }
+            } else {
+                UIKit_AddDisplay(windowScene.screen, true);
+            }
+            return;
+        }
+#endif // !SDL_PLATFORM_VISIONOS
+
         // Leave external display scenes alone, so the system can mirror the display
         return;
     }

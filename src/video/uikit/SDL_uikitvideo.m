@@ -184,6 +184,7 @@ static void UIKit_VideoQuit(SDL_VideoDevice *_this)
     SDL_QuitGCMouse();
     UIKit_QuitPen(_this);
 
+    UIKit_UnregisterExternalDisplayAccessory();
     UIKit_QuitModes(_this);
 }
 
