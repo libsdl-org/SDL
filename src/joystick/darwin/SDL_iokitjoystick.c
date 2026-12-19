@@ -169,15 +169,53 @@ static void DARWIN_RemoveKnownDevice(Uint64 entry_id)
     }
 }
 
+typedef struct
+{
+    const char *name;
+    size_t length;
+    const KnownDevice *entry;
+} KnownDevicePrefixSearch;
+
+static bool SDLCALL DARWIN_FindKnownDeviceByPrefix(void *userdata, const SDL_HashTable *table, const void *key, const void *value)
+{
+    KnownDevicePrefixSearch *search = (KnownDevicePrefixSearch *)userdata;
+    const char *product_string = (const char *)key;
+
+    if (SDL_strncmp(product_string, search->name, search->length) == 0 &&
+        product_string[search->length] == ' ') {
+        search->entry = (const KnownDevice *)value;
+        return false;
+    }
+    return true;
+}
+
 // Returns the bus, VID/PID and a copy of the joystick name, which should be freed with SDL_free()
 bool DARWIN_GetKnownDevice(const char *product_string, Uint16 *bus, Uint16 *vendor_id, Uint16 *product_id, char **name)
 {
+    const KnownDevice *entry;
     const void *value;
-    if (!gKnownDevices || !SDL_FindInHashTable(gKnownDevices, product_string, &value)) {
+
+    if (!gKnownDevices || !*product_string) {
         return false;
     }
 
-    const KnownDevice *entry = (const KnownDevice *)value;
+    if (SDL_FindInHashTable(gKnownDevices, product_string, &value)) {
+        entry = (const KnownDevice *)value;
+    } else {
+        // GameController may drop a trailing word from the HID product string,
+        // e.g. "8BitDo M30" for "8BitDo M30 gamepad", so allow a prefix match.
+        KnownDevicePrefixSearch search;
+        SDL_zero(search);
+        search.name = product_string;
+        search.length = SDL_strlen(product_string);
+        SDL_IterateHashTable(gKnownDevices, DARWIN_FindKnownDeviceByPrefix, &search);
+        if (search.entry) {
+            entry = search.entry;
+        } else {
+            return false;
+        }
+    }
+
     *name = SDL_strdup(entry->name);
     if (!*name) {
         return false;
