@@ -4387,7 +4387,7 @@ static void WEBGPU_GenerateMipmaps(SDL_GPUCommandBuffer *commandBuffer, SDL_GPUT
                                            .destination = destination,
                                        });
 
-            WEBGPU_BeginCopyPass(commandBuffer, NULL);
+            WEBGPU_BeginCopyPass(commandBuffer, &(SDL_GPUCopyPassInfo){ .timestamp_info = NULL, .props = 0 });
             WEBGPU_CopyTextureToTexture(
                 commandBuffer,
                 &(SDL_GPUTextureLocation){
