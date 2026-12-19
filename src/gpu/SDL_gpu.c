@@ -439,6 +439,7 @@ void SDL_GPU_BlitCommon(
     SDL_GPUViewport viewport;
     SDL_GPUTextureSamplerBinding texture_sampler_binding;
     BlitFragmentUniforms blit_fragment_uniforms;
+    Uint32 src_width, src_height;
     Uint32 layer_divisor;
 
     blit_pipeline = SDL_GPU_FetchBlitPipeline(
@@ -497,10 +498,12 @@ void SDL_GPU_BlitCommon(
         &texture_sampler_binding,
         1);
 
-    blit_fragment_uniforms.left = (float)info->source.x / (src_header->info.width >> info->source.mip_level);
-    blit_fragment_uniforms.top = (float)info->source.y / (src_header->info.height >> info->source.mip_level);
-    blit_fragment_uniforms.width = (float)info->source.w / (src_header->info.width >> info->source.mip_level);
-    blit_fragment_uniforms.height = (float)info->source.h / (src_header->info.height >> info->source.mip_level);
+    src_width = SDL_max(1u, src_header->info.width >> info->source.mip_level);
+    src_height = SDL_max(1u, src_header->info.height >> info->source.mip_level);
+    blit_fragment_uniforms.left = (float)info->source.x / src_width;
+    blit_fragment_uniforms.top = (float)info->source.y / src_height;
+    blit_fragment_uniforms.width = (float)info->source.w / src_width;
+    blit_fragment_uniforms.height = (float)info->source.h / src_height;
     blit_fragment_uniforms.mip_level = info->source.mip_level;
 
     layer_divisor = (src_header->info.type == SDL_GPU_TEXTURETYPE_3D) ? src_header->info.layer_count_or_depth : 1;

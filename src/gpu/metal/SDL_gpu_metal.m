@@ -2347,8 +2347,8 @@ static void METAL_BeginRenderPass(
         // The viewport cannot be larger than the smallest target.
         for (Uint32 i = 0; i < numColorTargets; i += 1) {
             MetalTextureContainer *container = (MetalTextureContainer *)colorTargetInfos[i].texture;
-            Uint32 w = container->header.info.width >> colorTargetInfos[i].mip_level;
-            Uint32 h = container->header.info.height >> colorTargetInfos[i].mip_level;
+            Uint32 w = SDL_max(1u, container->header.info.width >> colorTargetInfos[i].mip_level);
+            Uint32 h = SDL_max(1u, container->header.info.height >> colorTargetInfos[i].mip_level);
 
             if (w < vpWidth) {
                 vpWidth = w;
@@ -2361,8 +2361,8 @@ static void METAL_BeginRenderPass(
 
         if (depthStencilTargetInfo != NULL) {
             MetalTextureContainer *container = (MetalTextureContainer *)depthStencilTargetInfo->texture;
-            Uint32 w = container->header.info.width >> depthStencilTargetInfo->mip_level;
-            Uint32 h = container->header.info.height >> depthStencilTargetInfo->mip_level;
+            Uint32 w = SDL_max(1u, container->header.info.width >> depthStencilTargetInfo->mip_level);
+            Uint32 h = SDL_max(1u, container->header.info.height >> depthStencilTargetInfo->mip_level);
 
             if (w < vpWidth) {
                 vpWidth = w;
