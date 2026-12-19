@@ -143,7 +143,7 @@ static bool HIDAPI_DriverFlydigi_IsSupportedDevice(SDL_HIDAPI_Device *device, co
     return false;
 }
 
-static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
+static Uint8 GetControllerType(SDL_HIDAPI_Device *device)
 {
     SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
 
@@ -229,6 +229,15 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         }
         break;
     }
+    return controller_type;
+}
+
+static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
+{
+    SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
+
+    Uint8 controller_type = GetControllerType(device);
+
     device->guid.data[15] = controller_type;
 
     switch (controller_type) {
@@ -423,7 +432,8 @@ static bool HIDAPI_DriverFlydigi_InitControllerV1(SDL_HIDAPI_Device *device)
                 HIDAPI_SetDeviceSerial(device, serial);
 
                 // The Vader 2 with firmware 6.0.4.9 doesn't report the connection state
-                if (ctx->firmware_version > 0x6049) {
+                // The Direwolf 3 has its own firmware numbering (5.3.1.5) and does report it
+                if (ctx->firmware_version > 0x6049 || GetControllerType(device) >= SDL_FLYDIGI_DIREWOLF_3) {
                     switch (data[13]) {
                     case 0:
                         // Wireless connection
