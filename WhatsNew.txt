@@ -82,6 +82,7 @@ General:
 * Added SDL_GetTrayVisible() to get whether a tray is visible
 * Added SDL_ShowTrayMenu() to show a tray menu, optionally at a specific position
 * Tray icons can have multiple image sizes added with SDL_AddSurfaceAlternateImage()
+* Added support for EGL_EXT_swap_tearing_hint, to make SDL_GL_SetSwapInterval more useful on EGL targets.
 * Added new system cursors:
   - SDL_SYSTEM_CURSOR_CONTEXT_MENU
   - SDL_SYSTEM_CURSOR_HELP
