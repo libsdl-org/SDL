@@ -20,6 +20,7 @@ General:
   - SDL_OpenXR_UnloadLibrary()
   - SDL_OpenXR_GetXrGetInstanceProcAddr()
   - SDL_HINT_OPENXR_LIBRARY
+* Removed the OpenVR video driver
 * Added SDL_LoadJPG() and SDL_LoadJPG_IO() to load JPEG images as surfaces
 * Added SDL_LoadTexture() and SDL_LoadTexture_IO() to load 2D rendering textures from BMP, PNG, or JPEG images
 * Added support for additional YUV texture formats in the 2D renderer:
