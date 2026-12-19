@@ -230,10 +230,14 @@ bool UIKit_AddDisplay(UIScreen *uiscreen, bool send_event)
         display.natural_orientation = SDL_ORIENTATION_PORTRAIT;
     } else
 #endif
-    if (UIKit_IsDisplayLandscape(uiscreen)) {
-        display.natural_orientation = SDL_ORIENTATION_LANDSCAPE;
-    } else {
-        display.natural_orientation = SDL_ORIENTATION_PORTRAIT;
+    {
+        // nativeBounds is in the screen's native orientation
+        CGSize nativesize = uiscreen.nativeBounds.size;
+        if (nativesize.width > nativesize.height) {
+            display.natural_orientation = SDL_ORIENTATION_LANDSCAPE;
+        } else {
+            display.natural_orientation = SDL_ORIENTATION_PORTRAIT;
+        }
     }
     display.desktop_mode = mode;
 
@@ -327,6 +331,24 @@ void UIKit_DelDisplay(UIScreen *uiscreen, bool send_event)
     }
 }
 
+bool UIKit_IsInternalScreen(UIScreen *uiscreen)
+{
+    if (uiscreen == [UIScreen mainScreen]) {
+        return true;
+    }
+    if (@available(iOS 13.0, tvOS 13.0, *)) {
+        // This might be another screen built into the device, e.g. on iPhone Duo
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]] &&
+                ((UIWindowScene *)scene).screen == uiscreen &&
+                [scene.session.role isEqualToString:UIWindowSceneSessionRoleApplication]) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 bool UIKit_IsDisplayLandscape(UIScreen *uiscreen)
 {
 #ifndef SDL_PLATFORM_TVOS
@@ -342,7 +364,24 @@ bool UIKit_IsDisplayLandscape(UIScreen *uiscreen)
         return (size.width > size.height);
     }
 }
-#endif
+
+SDL_VideoDisplay *UIKit_GetVideoDisplayForScreen(UIScreen *uiscreen)
+{
+    SDL_VideoDevice *_this = SDL_GetVideoDevice();
+    if (_this && uiscreen) {
+        for (int i = 0; i < _this->num_displays; ++i) {
+            SDL_VideoDisplay *display = _this->displays[i];
+            SDL_UIKitDisplayData *data = (__bridge SDL_UIKitDisplayData *)display->internal;
+            if (data && data.uiscreen == uiscreen) {
+                return display;
+            }
+        }
+    }
+    return NULL;
+}
+
+#endif // !SDL_PLATFORM_VISIONOS
+
 bool UIKit_InitModes(SDL_VideoDevice *_this)
 {
     @autoreleasepool {
@@ -375,7 +414,7 @@ bool UIKit_GetDisplayModes(SDL_VideoDevice *_this, SDL_VideoDisplay *display)
         SDL_UIKitDisplayData *data = (__bridge SDL_UIKitDisplayData *)display->internal;
 
         bool isLandscape = UIKit_IsDisplayLandscape(data.uiscreen);
-        bool addRotation = (data.uiscreen == [UIScreen mainScreen]);
+        bool addRotation = UIKit_IsInternalScreen(data.uiscreen);
         NSArray *availableModes = nil;
 
 #ifdef SDL_PLATFORM_TVOS
@@ -415,7 +454,7 @@ bool UIKit_SetDisplayMode(SDL_VideoDevice *_this, SDL_VideoDisplay *display, SDL
         [data.uiscreen setCurrentMode:modedata.uiscreenmode];
 #endif
 
-        if (data.uiscreen == [UIScreen mainScreen]) {
+        if (UIKit_IsInternalScreen(data.uiscreen)) {
             /* [UIApplication setStatusBarOrientation:] no longer works reliably
              * in recent iOS versions, so we can't rotate the screen when setting
              * the display mode. */
@@ -495,7 +534,19 @@ void SDL_OnApplicationDidChangeStatusBarOrientation(void)
     }
 
     BOOL isLandscape = UIInterfaceOrientationIsLandscape(interface_orientation);
-    SDL_VideoDisplay *display = SDL_GetVideoDisplay(SDL_GetPrimaryDisplay());
+
+    // The interface orientation belongs to the display the application scene is on,
+    // which isn't always the main screen on devices with more than one built-in display
+    SDL_VideoDisplay *display = NULL;
+    if (@available(iOS 13.0, *)) {
+        UIWindowScene *scene = UIKit_GetActiveWindowScene();
+        if (scene) {
+            display = UIKit_GetVideoDisplayForScreen(scene.screen);
+        }
+    }
+    if (!display) {
+        display = SDL_GetVideoDisplay(SDL_GetPrimaryDisplay());
+    }
 
     if (display) {
         SDL_DisplayMode *mode = &display->desktop_mode;

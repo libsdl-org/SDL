@@ -235,6 +235,16 @@ static void SDLCALL SDL_HideHomeIndicatorHintChanged(void *userdata, const char 
     int w = (int)size.width;
     int h = (int)size.height;
 
+#ifndef SDL_PLATFORM_VISIONOS
+    // Keep the window at the origin of its display, so the window rect used by
+    // SDL_CheckWindowDisplayChanged() is on the new display before the resize
+    SDL_DisplayID displayID = UIKit_GetDisplayForWindow(SDL_GetVideoDevice(), window);
+    SDL_Rect bounds;
+    if (displayID && SDL_GetDisplayBounds(displayID, &bounds)) {
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, bounds.x, bounds.y);
+    }
+#endif
+
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, w, h);
 
     UIKit_UpdateWindowSizeLock(window);

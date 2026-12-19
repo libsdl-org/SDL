@@ -42,7 +42,9 @@
 @end
 
 #ifndef SDL_PLATFORM_VISIONOS
+extern bool UIKit_IsInternalScreen(UIScreen *uiscreen);
 extern bool UIKit_IsDisplayLandscape(UIScreen *uiscreen);
+extern SDL_VideoDisplay *UIKit_GetVideoDisplayForScreen(UIScreen *uiscreen);
 #endif
 
 extern bool UIKit_InitModes(SDL_VideoDevice *_this);

@@ -318,6 +318,16 @@
 {
     [super layoutSubviews];
 
+#ifndef SDL_PLATFORM_VISIONOS
+    SDL_Window *window = [self getSDLWindow];
+    UIScreen *screen = self.window.screen;
+    if (window && (window->flags & SDL_WINDOW_HIGH_PIXEL_DENSITY) && screen &&
+        self.contentScaleFactor != screen.nativeScale) {
+        // The window may have moved to a screen with a different scale, e.g. on an iPhone Duo
+        self.contentScaleFactor = screen.nativeScale;
+    }
+#endif
+
     int width = (int)(self.bounds.size.width * self.contentScaleFactor);
     int height = (int)(self.bounds.size.height * self.contentScaleFactor);
 

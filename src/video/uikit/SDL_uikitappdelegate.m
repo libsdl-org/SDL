@@ -470,7 +470,12 @@ API_AVAILABLE(ios(13.0))
 {
     if (@available(iOS 27.0, *)) {
         const bool orientationchanged = (windowScene.effectiveGeometry.interfaceOrientation != previousEffectiveGeometry.interfaceOrientation);
-        if (orientationchanged) {
+        bool sizechanged = false;
+        if (!CGSizeEqualToSize(windowScene.effectiveGeometry.coordinateSpace.bounds.size, previousEffectiveGeometry.coordinateSpace.bounds.size)) {
+            // The scene may have moved to another screen, e.g. when an iPhone Duo is opened
+            sizechanged = true;
+        }
+        if (orientationchanged || sizechanged) {
             SDL_OnApplicationDidChangeStatusBarOrientation();
         }
     }

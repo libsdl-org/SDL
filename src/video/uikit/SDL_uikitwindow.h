@@ -41,6 +41,7 @@ extern SDL_FullscreenResult UIKit_SetWindowFullscreen(SDL_VideoDevice *_this, SD
 extern void UIKit_UpdatePointerLock(SDL_VideoDevice *_this, SDL_Window *window);
 extern void UIKit_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern void UIKit_GetWindowSizeInPixels(SDL_VideoDevice *_this, SDL_Window *window, int *w, int *h);
+extern SDL_DisplayID UIKit_GetDisplayForWindow(SDL_VideoDevice *_this, SDL_Window *window);
 
 extern NSUInteger UIKit_GetSupportedOrientations(SDL_Window *window);
 

@@ -164,9 +164,17 @@ void UIKit_QuitWindowFocus(void)
 
 static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, UIWindow *uiwindow, SDL_PropertiesID create_props, bool created)
 {
+    SDL_UIKitWindowData *data = [[SDL_UIKitWindowData alloc] init];
+    if (!data) {
+        return SDL_OutOfMemory();
+    }
+    window->internal = (SDL_WindowData *)CFBridgingRetain(data);
+
+    // Set the uiwindow before getting the display, in case the window was placed in a different scene
+    data.uiwindow = uiwindow;
+
     SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
     SDL_UIKitDisplayData *displaydata = (__bridge SDL_UIKitDisplayData *)display->internal;
-    SDL_uikitview *view;
 
 #ifdef SDL_PLATFORM_VISIONOS
     CGRect frame = UIKit_ComputeViewFrame(window);
@@ -177,17 +185,8 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, UIWindow
     int width = (int)frame.size.width;
     int height = (int)frame.size.height;
 
-    SDL_UIKitWindowData *data = [[SDL_UIKitWindowData alloc] init];
-    if (!data) {
-        return SDL_OutOfMemory();
-    }
-
-    window->internal = (SDL_WindowData *)CFBridgingRetain(data);
-
-    data.uiwindow = uiwindow;
-
 #ifndef SDL_PLATFORM_VISIONOS
-    if (displaydata.uiscreen != [UIScreen mainScreen]) {
+    if (!UIKit_IsInternalScreen(displaydata.uiscreen)) {
         window->flags &= ~SDL_WINDOW_RESIZABLE;   // window is NEVER resizable
         window->flags &= ~SDL_WINDOW_INPUT_FOCUS; // never has input focus
         window->flags |= SDL_WINDOW_BORDERLESS;   // never has a status bar.
@@ -195,7 +194,7 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, UIWindow
 #endif
 
 #if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
-    if (displaydata.uiscreen == [UIScreen mainScreen]) {
+    if (UIKit_IsInternalScreen(displaydata.uiscreen)) {
         NSUInteger orients = UIKit_GetSupportedOrientations(window);
         BOOL supportsLandscape = (orients & UIInterfaceOrientationMaskLandscape) != 0;
         BOOL supportsPortrait = (orients & (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown)) != 0;
@@ -236,7 +235,7 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, UIWindow
 
     /* The window will initially contain a generic view so resizes, touch events,
      * etc. can be handled without an active OpenGL view/context. */
-    view = [[SDL_uikitview alloc] initWithFrame:frame];
+    SDL_uikitview *view = [[SDL_uikitview alloc] initWithFrame:frame];
 
     /* Sets this view as the controller's view, and adds the view to the window
      * hierarchy. */
@@ -660,12 +659,51 @@ void UIKit_GetWindowSizeInPixels(SDL_VideoDevice *_this, SDL_Window *window, int
 #endif
         }
 
+#if defined(SDL_VIDEO_OPENGL_ES) || defined(SDL_VIDEO_OPENGL_ES2)
+        // Core Animation sizes the OpenGL ES renderbuffer, truncating fractional sizes
+        if ([view isKindOfClass:[SDL_uikitopenglview class]]) {
+            SDL_uikitopenglview *glview = (SDL_uikitopenglview *)view;
+            if (glview.backingWidth > 0 && glview.backingHeight > 0) {
+                *w = glview.backingWidth;
+                *h = glview.backingHeight;
+                return;
+            }
+        }
+#endif
 
-        /* Integer truncation of fractional values matches SDL_uikitmetalview and
-         * SDL_uikitopenglview. */
-        *w = (int)(size.width * scale);
-        *h = (int)(size.height * scale);
+        // We round the size of the Metal view
+        *w = (int)SDL_round(size.width * scale);
+        *h = (int)SDL_round(size.height * scale);
     }
+}
+
+SDL_DisplayID UIKit_GetDisplayForWindow(SDL_VideoDevice *_this, SDL_Window *window)
+{
+#ifndef SDL_PLATFORM_VISIONOS
+    @autoreleasepool {
+        SDL_UIKitWindowData *data = (__bridge SDL_UIKitWindowData *)window->internal;
+        if (!data || !data.uiwindow) {
+            // Not created yet, use the display the window was created for, if any.
+            return window->pending_displayID;
+        }
+
+        // The scene can move between screens, e.g. on the iPhone Duo
+        UIScreen *uiscreen = nil;
+        if (@available(iOS 13.0, tvOS 13.0, *)) {
+            uiscreen = data.uiwindow.windowScene.screen;
+        }
+        if (!uiscreen) {
+            uiscreen = data.uiwindow.screen;
+        }
+
+        SDL_VideoDisplay *display = UIKit_GetVideoDisplayForScreen(uiscreen);
+        if (display) {
+            return display->id;
+        }
+    }
+#endif // !SDL_PLATFORM_VISIONOS
+
+    return 0;
 }
 
 #ifndef SDL_PLATFORM_TVOS
