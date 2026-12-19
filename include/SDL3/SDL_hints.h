@@ -1633,9 +1633,7 @@ extern "C" {
  * The variable can be set to the following values:
  *
  * - "0": GameInput is not used.
- * - "1": GameInput is used.
- *
- * The default is "1" on GDK platforms, and "0" otherwise.
+ * - "1": GameInput is used. (default)
  *
  * This hint should be set before SDL is initialized.
  *
@@ -1653,9 +1651,7 @@ extern "C" {
  * The variable can be set to the following values:
  *
  * - "0": GameInput is not used to handle raw GIP devices.
- * - "1": GameInput is used.
- *
- * The default is "1" when using GameInput 3 or newer, and is "0" otherwise.
+ * - "1": GameInput is used. (default)
  *
  * This hint should be set before SDL is initialized.
  *
@@ -3313,18 +3309,6 @@ extern "C" {
  * \since This hint is available since SDL 3.4.2.
  */
 #define SDL_HINT_OPENGL_FORCE_SRGB_FRAMEBUFFER "SDL_OPENGL_FORCE_SRGB_FRAMEBUFFER"
-
-/**
- * Mechanism to specify openvr_api library location
- *
- * By default, when using the OpenVR driver, it will search for the API
- * library in the current folder. But, if you wish to use a system API you can
- * specify that by using this hint. This should be the full or relative path
- * to a .dll on Windows or .so on Linux.
- *
- * \since This hint is available since SDL 3.2.0.
- */
-#define SDL_HINT_OPENVR_LIBRARY              "SDL_OPENVR_LIBRARY"
 
 /**
  * A variable controlling which orientations are allowed on iOS/Android.

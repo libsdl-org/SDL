@@ -4509,8 +4509,8 @@ static void D3D12_BeginRenderPass(
 
     for (Uint32 i = 0; i < numColorTargets; i += 1) {
         D3D12TextureContainer *container = (D3D12TextureContainer *)colorTargetInfos[i].texture;
-        Uint32 h = container->header.info.height >> colorTargetInfos[i].mip_level;
-        Uint32 w = container->header.info.width >> colorTargetInfos[i].mip_level;
+        Uint32 h = SDL_max(1u, container->header.info.height >> colorTargetInfos[i].mip_level);
+        Uint32 w = SDL_max(1u, container->header.info.width >> colorTargetInfos[i].mip_level);
 
         // The framebuffer cannot be larger than the smallest target.
 
@@ -4526,8 +4526,8 @@ static void D3D12_BeginRenderPass(
     if (depthStencilTargetInfo != NULL) {
         D3D12TextureContainer *container = (D3D12TextureContainer *)depthStencilTargetInfo->texture;
 
-        Uint32 h = container->header.info.height >> depthStencilTargetInfo->mip_level;
-        Uint32 w = container->header.info.width >> depthStencilTargetInfo->mip_level;
+        Uint32 h = SDL_max(1u, container->header.info.height >> depthStencilTargetInfo->mip_level);
+        Uint32 w = SDL_max(1u, container->header.info.width >> depthStencilTargetInfo->mip_level);
 
         // The framebuffer cannot be larger than the smallest target.
 

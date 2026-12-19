@@ -71,6 +71,8 @@
 #define USB_VENDOR_RASPBERRYPI  0x2e8a // Commercial hardware from various companies are registered under this VID
 #define USB_VENDOR_ZUIKI        0x33dd
 
+#define USB_PRODUCT_8BITDO_M30                            0x5006
+#define USB_PRODUCT_8BITDO_M30_BT                         0x0651
 #define USB_PRODUCT_8BITDO_SF30_PRO                       0x6000    // B + START
 #define USB_PRODUCT_8BITDO_SF30_PRO_BT                    0x6100    // B + START
 #define USB_PRODUCT_8BITDO_SN30_PRO                       0x6001    // B + START
