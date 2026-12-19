@@ -5482,8 +5482,6 @@ static void WEBGPU_BeginComputePass(SDL_GPUCommandBuffer *commandBuffer, const S
 
     passDesc.label = (WGPUStringView){ NULL, 0 };
     passDesc.nextInChain = NULL;
-    // Timestamps are unsupported in SDLGPU.
-    // 'erm acktually Cosmonaut made a PoC query API hghehgehg' Biden Blast!!!
     passDesc.timestampWrites = computePassInfo->timestamp_info != NULL ? &timestampStuff : NULL;
 
     cmdBuf->computePassEncoder = wgpuCommandEncoderBeginComputePass(cmdBuf->encoder, &passDesc);
