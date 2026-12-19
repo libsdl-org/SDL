@@ -125,7 +125,7 @@ static SDL_Scancode const linux_scancode_table[] = {
     /*  96, 0x060 */    SDL_SCANCODE_KP_ENTER,          // KEY_KPENTER
     /*  97, 0x061 */    SDL_SCANCODE_RCTRL,             // KEY_RIGHTCTRL
     /*  98, 0x062 */    SDL_SCANCODE_KP_DIVIDE,         // KEY_KPSLASH
-    /*  99, 0x063 */    SDL_SCANCODE_SYSREQ,            // KEY_SYSRQ
+    /*  99, 0x063 */    SDL_SCANCODE_PRINTSCREEN,       // KEY_SYSRQ
     /* 100, 0x064 */    SDL_SCANCODE_RALT,              // KEY_RIGHTALT
     /* 101, 0x065 */    SDL_SCANCODE_UNKNOWN,           // KEY_LINEFEED
     /* 102, 0x066 */    SDL_SCANCODE_HOME,              // KEY_HOME
