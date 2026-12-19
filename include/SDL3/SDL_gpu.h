@@ -3652,7 +3652,8 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
  * [WebGPU spec](https://www.w3.org/TR/WGSL/#alignment-and-size)
  * for more.
  *
- * Also note that WebGPU does not support atomic functions in the vertex stage.
+ * Also note that WebGPU does not support atomic functions in the vertex
+ * stage.
  *
  * **Example**
  *
