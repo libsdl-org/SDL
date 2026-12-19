@@ -1795,6 +1795,11 @@ static bool METAL_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd
                 statecache.pipeline = nil;
                 statecache.constants_offset = CONSTANTS_OFFSET_INVALID;
                 statecache.texture = NULL;
+                statecache.texture_palette = false;
+                statecache.texture_format = SDL_PIXELFORMAT_UNKNOWN;
+                statecache.texture_scale_mode = SDL_SCALEMODE_INVALID;
+                statecache.texture_address_mode_u = SDL_TEXTURE_ADDRESS_INVALID;
+                statecache.texture_address_mode_v = SDL_TEXTURE_ADDRESS_INVALID;
                 statecache.shader_constants_dirty = true;
                 statecache.cliprect_dirty = true;
                 statecache.viewport_dirty = true;
