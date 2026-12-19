@@ -8097,8 +8097,8 @@ static void VULKAN_BeginRenderPass(
     for (i = 0; i < numColorTargets; i += 1) {
         VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)colorTargetInfos[i].texture;
 
-        w = textureContainer->header.info.width >> colorTargetInfos[i].mip_level;
-        h = textureContainer->header.info.height >> colorTargetInfos[i].mip_level;
+        w = SDL_max(1u, textureContainer->header.info.width >> colorTargetInfos[i].mip_level);
+        h = SDL_max(1u, textureContainer->header.info.height >> colorTargetInfos[i].mip_level);
 
         // The framebuffer cannot be larger than the smallest attachment.
 
@@ -8114,8 +8114,8 @@ static void VULKAN_BeginRenderPass(
     if (depthStencilTargetInfo != NULL) {
         VulkanTextureContainer *textureContainer = (VulkanTextureContainer *)depthStencilTargetInfo->texture;
 
-        w = textureContainer->header.info.width >> depthStencilTargetInfo->mip_level;
-        h = textureContainer->header.info.height >> depthStencilTargetInfo->mip_level;
+        w = SDL_max(1u, textureContainer->header.info.width >> depthStencilTargetInfo->mip_level);
+        h = SDL_max(1u, textureContainer->header.info.height >> depthStencilTargetInfo->mip_level);
 
         // The framebuffer cannot be larger than the smallest attachment.
 
