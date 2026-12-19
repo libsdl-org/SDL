@@ -1638,7 +1638,7 @@ static bool LINUX_JoystickRumble(SDL_Joystick *joystick, Uint16 low_frequency_ru
     event.type = EV_FF;
     event.code = joystick->hwdata->effect.id;
     event.value = 1;
-    if (write(joystick->hwdata->fd, &event, sizeof(event)) < 0) {
+    if (!SDL_EVDEV_WriteEvent(joystick->hwdata->fd, &event)) {
         return SDL_SetError("Couldn't start rumble effect: %s", strerror(errno));
     }
     return true;

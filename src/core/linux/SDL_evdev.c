@@ -1095,4 +1095,22 @@ Uint64 SDL_EVDEV_GetEventTimestamp(struct input_event *event)
     return timestamp;
 }
 
+bool SDL_EVDEV_WriteEvent(int fd, const struct input_event *event)
+{
+    struct input_event events[2];
+
+    // Add EV_SYN so it's delivered immediately and not mixed with other reports
+    SDL_zeroa(events);
+    events[0].type = event->type;
+    events[0].code = event->code;
+    events[0].value = event->value;
+    events[1].type = EV_SYN;
+    events[1].code = SYN_REPORT;
+    events[1].value = 0;
+    if (write(fd, events, sizeof(events)) < 0) {
+        return false;
+    }
+    return true;
+}
+
 #endif // SDL_INPUT_LINUXEV
