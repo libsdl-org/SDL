@@ -1455,10 +1455,10 @@ static bool PrepareJoystickHwdata(SDL_Joystick *joystick, SDL_joylist_item *item
 
     int fd = -1, fd_sensor = -1;
     // Try read-write first, so we can do rumble
-    fd = open(item->path, O_RDWR | O_CLOEXEC, 0);
+    fd = SDL_EVDEV_OpenInput(item->path, O_RDWR);
     if (fd < 0) {
         // Try read-only again, at least we'll get events in this case
-        fd = open(item->path, O_RDONLY | O_CLOEXEC, 0);
+        fd = SDL_EVDEV_OpenInput(item->path, O_RDONLY);
     }
     if (fd < 0) {
         return SDL_SetError("Unable to open %s", item->path);
@@ -1477,12 +1477,6 @@ static bool PrepareJoystickHwdata(SDL_Joystick *joystick, SDL_joylist_item *item
             close(fd_sensor);
         }
         return false;
-    }
-
-    // Set the joystick to non-blocking read mode
-    fcntl(fd, F_SETFL, O_NONBLOCK);
-    if (fd_sensor >= 0) {
-        fcntl(fd_sensor, F_SETFL, O_NONBLOCK);
     }
 
     // Get the number of buttons and axes on the joystick
@@ -1659,11 +1653,10 @@ static bool LINUX_JoystickSetSensorsEnabled(SDL_Joystick *joystick, bool enabled
         if (!joystick->hwdata->item_sensor) {
             return SDL_SetError("Sensors unplugged.");
         }
-        joystick->hwdata->fd_sensor = open(joystick->hwdata->item_sensor->path, O_RDONLY | O_CLOEXEC, 0);
+        joystick->hwdata->fd_sensor = SDL_EVDEV_OpenInput(joystick->hwdata->item_sensor->path, O_RDONLY);
         if (joystick->hwdata->fd_sensor < 0) {
             return SDL_SetError("Couldn't open sensor file %s.", joystick->hwdata->item_sensor->path);
         }
-        fcntl(joystick->hwdata->fd_sensor, F_SETFL, O_NONBLOCK);
     } else {
         SDL_assert(joystick->hwdata->fd_sensor >= 0);
         close(joystick->hwdata->fd_sensor);

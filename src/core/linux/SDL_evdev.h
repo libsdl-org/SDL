@@ -34,6 +34,7 @@ extern void SDL_EVDEV_SetVTSwitchCallbacks(void (*release_callback)(void *), voi
                                            void (*acquire_callback)(void *), void *acquire_callback_data);
 extern int SDL_EVDEV_GetDeviceCount(int device_class);
 extern void SDL_EVDEV_Poll(void);
+extern int SDL_EVDEV_OpenInput(const char *path, int mode);
 extern Uint64 SDL_EVDEV_GetEventTimestamp(struct input_event *event);
 extern bool SDL_EVDEV_WriteEvent(int fd, const struct input_event *event);
 
