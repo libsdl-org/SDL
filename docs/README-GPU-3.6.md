@@ -80,11 +80,14 @@ SDL_EndGPUComputePass(my_compute_pass);
 
 Timestamp queries also occur on the GPU timeline. The above notes about readback also apply here.
 
-Timestamp values are given in terms of device ticks. To convert them to wall clock time, you must use the SDL_GetGPUTimestampFrequency function, which returns a value representing nanoseconds per tick on the device.
+Timestamp values are given in terms of device ticks. To convert them to wall clock time, you must use the SDL_GetGPUTimestampFrequency function, which returns a value representing nanoseconds per tick on the device, or 0 if timestamp queries aren't supported.
 
 ```c
 // Call this after initializing the device
 float timestamp_frequency = SDL_GetGPUTimestampFrequency(my_device);
+if (timestamp_frequency == 0.0f) {
+    // Timestamp queries aren't supported...
+}
 
 ...
 
