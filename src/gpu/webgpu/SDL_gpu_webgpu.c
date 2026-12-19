@@ -5469,8 +5469,8 @@ static void WEBGPU_BeginComputePass(SDL_GPUCommandBuffer *commandBuffer, const S
         WEBGPU_INTERNAL_TrackBuffer(cmdBuf, cmdBuf->timestampQueryBuffer);
 
         timestampStuff.querySet = cmdBuf->renderer->timestampQuerySet;
-        timestampStuff.endOfPassWriteIndex = computePassInfo->timestamp_info->pass_end_timestamp_offset;
-        timestampStuff.beginningOfPassWriteIndex = computePassInfo->timestamp_info->pass_start_timestamp_offset;
+        timestampStuff.endOfPassWriteIndex = computePassInfo->timestamp_info->pass_end_timestamp_offset / 8;
+        timestampStuff.beginningOfPassWriteIndex = computePassInfo->timestamp_info->pass_start_timestamp_offset / 8;
     }
 
     passDesc.label = (WGPUStringView){ NULL, 0 };
