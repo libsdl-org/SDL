@@ -356,6 +356,7 @@ static void X11_GL_InitExtensions(SDL_VideoDevice *_this)
     Window w = 0;
     GLXContext prev_ctx = NULL;
     GLXDrawable prev_drawable = 0;
+    Display *prev_display = NULL;
     GLXContext context = NULL;
     const char *(*glXQueryExtensionsStringFunc)(Display *, int);
     const char *extensions;
@@ -370,10 +371,15 @@ static void X11_GL_InitExtensions(SDL_VideoDevice *_this)
             (GLXDrawable(*)(void))
                 X11_GL_GetProcAddress(_this, "glXGetCurrentDrawable");
 
-        if (glXGetCurrentContextFunc && glXGetCurrentDrawableFunc) {
+        Display *(*glXGetCurrentDisplayFunc)(void) =
+            (Display *(*)(void))
+                X11_GL_GetProcAddress(_this, "glXGetCurrentDisplay");
+
+        if (glXGetCurrentContextFunc && glXGetCurrentDrawableFunc && glXGetCurrentDisplayFunc) {
             XSetWindowAttributes xattr;
             prev_ctx = glXGetCurrentContextFunc();
             prev_drawable = glXGetCurrentDrawableFunc();
+            prev_display = glXGetCurrentDisplayFunc();
 
             xattr.background_pixel = 0;
             xattr.border_pixel = 0;
@@ -488,8 +494,8 @@ static void X11_GL_InitExtensions(SDL_VideoDevice *_this)
     if (context) {
         _this->gl_data->glXMakeCurrent(display, None, NULL);
         _this->gl_data->glXDestroyContext(display, context);
-        if (prev_ctx && prev_drawable) {
-            _this->gl_data->glXMakeCurrent(display, prev_drawable, prev_ctx);
+        if (prev_ctx && prev_drawable && prev_display) {
+            _this->gl_data->glXMakeCurrent(prev_display, prev_drawable, prev_ctx);
         }
     }
 
