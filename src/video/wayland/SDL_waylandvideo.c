@@ -887,16 +887,29 @@ static const struct zxdg_output_v1_listener xdg_output_listener = {
     handle_xdg_output_description,
 };
 
+static void AddMode(SDL_DisplayData *dispdata, int w, int h)
+{
+    SDL_VideoDisplay *dpy = dispdata->display ? SDL_GetVideoDisplay(dispdata->display) : &dispdata->placeholder;
+    SDL_DisplayMode mode;
+
+    SDL_zero(mode);
+    mode.format = dpy->desktop_mode.format;
+    mode.w = w;
+    mode.h = h;
+    mode.refresh_rate_numerator = dpy->desktop_mode.refresh_rate_numerator;
+    mode.refresh_rate_denominator = dpy->desktop_mode.refresh_rate_denominator;
+
+    SDL_AddFullscreenDisplayMode(dpy, &mode);
+}
+
 static void AddEmulatedModes(SDL_DisplayData *dispdata, int native_width, int native_height)
 {
-    struct EmulatedMode
+    // Resolution lists courtesy of XWayland
+    static const struct
     {
         int w;
         int h;
-    };
-
-    // Resolution lists courtesy of XWayland
-    const struct EmulatedMode mode_list[] = {
+    } mode_list[] = {
         // 16:9 (1.77)
         { 7680, 4320 },
         { 6144, 3160 },
@@ -937,29 +950,56 @@ static void AddEmulatedModes(SDL_DisplayData *dispdata, int native_width, int na
         { 640, 480 }
     };
 
-    SDL_DisplayMode mode;
-    SDL_VideoDisplay *dpy = dispdata->display ? SDL_GetVideoDisplay(dispdata->display) : &dispdata->placeholder;
     const bool rot_90 = native_width < native_height; // Reverse width/height for portrait displays.
 
-    for (int i = 0; i < SDL_arraysize(mode_list); ++i) {
-        SDL_zero(mode);
-        mode.format = dpy->desktop_mode.format;
-        mode.refresh_rate_numerator = dpy->desktop_mode.refresh_rate_numerator;
-        mode.refresh_rate_denominator = dpy->desktop_mode.refresh_rate_denominator;
+    /* Generate smaller variants of the native mode for ultra-wide, high-density, and very high resolution
+     * displays.
+     *
+     * Divisors 1.33, 2.0, and 2.5 generate useful intermediate modes without polluting the mode list with
+     * small increments. Higher integer powers of 2 are only used for ultra-wides and extremely high
+     * resolutions above 8k.
+     */
+    static const double factors[] = { 4.0 / 3.0, 2.0, 2.5 };
+    const double native_aspect = rot_90 ? (double)native_height / (double)native_width : (double)native_width / (double)native_height;
+    const double lower_threshold = 1280.0 * 720.0 * (native_aspect / (1280.0 / 720.0));
+    for (int i = 0;; ++i) {
+        // Stop at 2.0 unless this is an ultra-wide, or the resolution is greater than 8k in some direction.
+        if (i > 1 && native_aspect < 1.8 &&
+            ((!rot_90 && native_width <= 7680 && native_height <= 4320) ||
+             (rot_90 && native_height <= 7680 && native_width <= 4320))) {
+            break;
+        }
 
+        const double divisor = i < SDL_arraysize(factors) ? factors[i] : SDL_pow(2.0, (double)(i - 1));
+        const double w = native_width / divisor;
+        const double h = native_height / divisor;
+
+        // Don't expose uselessly small generated modes below the threshold.
+        if (w * h < lower_threshold) {
+            break;
+        }
+
+        // Only use sizes that are evenly divisible into the native mode.
+        if (SDL_trunc(w) == w && SDL_trunc(h) == h) {
+            AddMode(dispdata, (int)w, (int)h);
+        }
+    }
+
+    for (int i = 0; i < SDL_arraysize(mode_list); ++i) {
+        int w, h;
         if (rot_90) {
-            mode.w = mode_list[i].h;
-            mode.h = mode_list[i].w;
+            w = mode_list[i].h;
+            h = mode_list[i].w;
         } else {
-            mode.w = mode_list[i].w;
-            mode.h = mode_list[i].h;
+            w = mode_list[i].w;
+            h = mode_list[i].h;
         }
 
         // Only add modes that are smaller than the native mode.
-        if ((mode.w < native_width && mode.h < native_height) ||
-            (mode.w < native_width && mode.h == native_height) ||
-            (mode.w == native_width && mode.h < native_height)) {
-            SDL_AddFullscreenDisplayMode(dpy, &mode);
+        if ((w < native_width && h < native_height) ||
+            (w < native_width && h == native_height) ||
+            (w == native_width && h < native_height)) {
+            AddMode(dispdata, w, h);
         }
     }
 }
