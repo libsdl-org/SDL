@@ -260,6 +260,8 @@ static void JACK_CloseDevice(SDL_AudioDevice *device)
             JACK_jack_client_close(device->hidden->client);
         }
 
+        JACK_jack_free(device->hidden->devports);
+        SDL_free(device->hidden->audio_ports);
         SDL_free(device->hidden->iobuffer);
         SDL_free(device->hidden);
         device->hidden = NULL;
@@ -305,7 +307,7 @@ static bool JACK_OpenDevice(SDL_AudioDevice *device)
         return SDL_SetError("Can't open JACK client");
     }
 
-    devports = JACK_jack_get_ports(client, NULL, NULL, JackPortIsPhysical | sysportflags);
+    device->hidden->devports = devports = JACK_jack_get_ports(client, NULL, NULL, JackPortIsPhysical | sysportflags);
     if (!devports || !devports[0]) {
         return SDL_SetError("No physical JACK ports available");
     }
@@ -315,7 +317,7 @@ static bool JACK_OpenDevice(SDL_AudioDevice *device)
     }
 
     // Filter out non-audio ports
-    audio_ports = SDL_calloc(ports, sizeof(*audio_ports));
+    device->hidden->audio_ports = audio_ports = SDL_calloc(ports, sizeof(*audio_ports));
     for (i = 0; i < ports; i++) {
         const jack_port_t *dport = JACK_jack_port_by_name(client, devports[i]);
         const char *type = JACK_jack_port_type(dport);
@@ -376,7 +378,26 @@ static bool JACK_OpenDevice(SDL_AudioDevice *device)
 
     JACK_jack_on_shutdown(client, jackShutdownCallback, device);
 
-    for (i = 0; i < channels; i++) {
+    // We're (almost, need PostOpenDevice still!) ready to rock and roll. :-)
+    return true;
+}
+
+// this runs WITHOUT the device lock!
+static bool JACK_PostOpenDevice(SDL_AudioDevice *device)
+{
+    jack_client_t *client = device->hidden->client;
+    const bool recording = device->recording;
+    const int channels = device->spec.channels;
+    const char **devports = device->hidden->devports;
+    int *audio_ports = device->hidden->audio_ports;
+
+    // actually activate the client; this will start callbacks rolling, etc.
+    if (JACK_jack_activate(client) != 0) {
+        return SDL_SetError("Failed to activate JACK client");
+    }
+
+    // once activated, we can connect all the ports.
+    for (int i = 0; i < channels; i++) {
         const char *sdlport = JACK_jack_port_name(device->hidden->sdlports[i]);
         const char *srcport = recording ? devports[audio_ports[i]] : sdlport;
         const char *dstport = recording ? sdlport : devports[audio_ports[i]];
@@ -388,19 +409,11 @@ static bool JACK_OpenDevice(SDL_AudioDevice *device)
 
     // don't need these anymore.
     JACK_jack_free(devports);
+    device->hidden->devports = NULL;
+
     SDL_free(audio_ports);
+    device->hidden->audio_ports = NULL;
 
-    // We're (almost, need PostOpenDevice still!) ready to rock and roll. :-)
-    return true;
-}
-
-// this runs WITHOUT the device lock!
-static bool JACK_PostOpenDevice(SDL_AudioDevice *device)
-{
-    // actually activate the client; this will start callbacks rolling, etc.
-    if (JACK_jack_activate(device->hidden->client) != 0) {
-        return SDL_SetError("Failed to activate JACK client");
-    }
     return true;
 }
 

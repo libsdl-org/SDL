@@ -29,6 +29,8 @@ struct SDL_PrivateAudioData
 {
     jack_client_t *client;
     jack_port_t **sdlports;
+    const char **devports;
+    int *audio_ports;
     float *iobuffer;
 };
 
