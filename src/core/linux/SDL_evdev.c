@@ -62,6 +62,9 @@
 #define REL_WHEEL_HI_RES  0x0b
 #define REL_HWHEEL_HI_RES 0x0c
 #endif
+#ifndef EVIOCSCLOCKID
+#define EVIOCSCLOCKID _IOW('E', 0xa0, int)
+#endif
 
 // The field to look up in struct input_event for integer seconds
 #ifndef input_event_sec
