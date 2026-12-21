@@ -2167,7 +2167,7 @@ static void WEBGPU_INTERNAL_GenerateBindGroupLayoutsForCurrentGraphicsBinds(WebG
             WGPUBindGroupLayoutEntry storageTextureEntry = {
                 .binding = offsetVert++,
                 .storageTexture = {
-                    .access = WGPUStorageTextureAccess_ReadWrite, // TODO: Check that readwrite is supported for texture type
+                    .access = WGPUStorageTextureAccess_ReadOnly, // FIXME: WebGPU doesn't allow storage writes in the vertex stage. :steamsad:
                     .format = SDLToWebGPU_TextureFormat[textureViewVert->parent->format],
                     .viewDimension = SDLToWebGPU_TextureTypeToViewDimension[textureViewVert->parent->type],
                 },
@@ -2205,7 +2205,7 @@ static void WEBGPU_INTERNAL_GenerateBindGroupLayoutsForCurrentGraphicsBinds(WebG
                     .hasDynamicOffset = false,
                     .minBindingSize = 0,
                     .nextInChain = 0,
-                    .type = WGPUBufferBindingType_ReadOnlyStorage, // FIXME: WebGPU doesn't allow storage buffer writes in the vertex stage. I hate this API.
+                    .type = WGPUBufferBindingType_ReadOnlyStorage, // FIXME: WebGPU doesn't allow storage writes in the vertex stage.
                 },
                 .visibility = WGPUShaderStage_Vertex,
             };
