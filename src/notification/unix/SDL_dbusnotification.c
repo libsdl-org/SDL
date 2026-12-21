@@ -285,6 +285,7 @@ static DBusHandlerResult CoreNotificationFilter(DBusConnection *conn, DBusMessag
             for (Uint32 i = 0; i < core_id_count; ++i) {
                 if (core_id_list[i] == id) {
                     RemoveIDFromListAtIndex(i);
+                    SDL_SendNotificationDismissed(id);
                     return DBUS_HANDLER_RESULT_HANDLED;
                 }
             }

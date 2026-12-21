@@ -289,8 +289,9 @@ typedef enum SDL_EventType
 
     /* Notification events */
     SDL_EVENT_NOTIFICATION_ACTION_INVOKED = 0x1500, /**< A user response to a system notification was received. (since SDL 3.6.0) */
+    SDL_EVENT_NOTIFICATION_DISMISSED = 0x1501,      /**< A system notification was dismissed. (since SDL 3.6.0) */
     SDL_EVENT_NOTIFICATION_FIRST = SDL_EVENT_NOTIFICATION_ACTION_INVOKED,
-    SDL_EVENT_NOTIFICATION_LAST = SDL_EVENT_NOTIFICATION_ACTION_INVOKED,
+    SDL_EVENT_NOTIFICATION_LAST = SDL_EVENT_NOTIFICATION_DISMISSED,
 
     /* Render events */
     SDL_EVENT_RENDER_TARGETS_RESET = 0x2000, /**< The render targets have been reset and their contents need to be updated */
@@ -810,11 +811,16 @@ typedef struct SDL_CameraDeviceEvent
  * was interacted with without selecting a specific action (e.g. the body of
  * the notification was clicked on).
  *
+ * An SDL_EVENT_NOTIFICATION_DISMISSED event occurs when the user explicitly dismisses
+ * a notification, or a transient notification expires. It does not occur if a
+ * notification is ignored and moved to the system notification center. Platforms
+ * are not guaranteed to emit this event in all cases.
+ *
  * \since This struct is available since SDL 3.6.0.
  */
 typedef struct SDL_NotificationEvent
 {
-    SDL_EventType type; /**< SDL_EVENT_NOTIFICATION_ACTION_INVOKED */
+    SDL_EventType type; /**< SDL_EVENT_NOTIFICATION_ACTION_INVOKED, SDL_EVENT_NOTIFICATION_DISMISSED */
     Uint32 reserved;
     Uint64 timestamp;         /**< In nanoseconds, populated using SDL_GetTicksNS() */
     SDL_NotificationID which; /**< The ID of the notification that generated this event. */

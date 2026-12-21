@@ -60,7 +60,6 @@
 {
     NSString *SDL_Identifier = @"SDL_LocalNotification-";
     NSString *identifier = [[[response notification] request] identifier];
-    // const char *identifier = [[[[response notification] request] identifier] UTF8String];
     SDL_NotificationID id = 0;
 
     if ([identifier compare:SDL_Identifier options:0 range:NSMakeRange(0, [SDL_Identifier length])] == 0) {
@@ -70,7 +69,9 @@
     if (id) {
         NSString *action_id = [response actionIdentifier];
         if (action_id) {
-            if ([action_id isEqualToString:UNNotificationDefaultActionIdentifier]) {
+            if ([action_id isEqualToString:UNNotificationDismissActionIdentifier]) {
+                SDL_SendNotificationDismissed(id);
+            } else if ([action_id isEqualToString:UNNotificationDefaultActionIdentifier]) {
                 SDL_SendNotificationAction(id, "default");
             } else {
                 if ([action_id length] != 0) {
@@ -198,10 +199,39 @@ bool SDL_RemoveNotification(SDL_NotificationID notification)
             if (!center) {
                 return SDL_SetError("macOS notifications not supported outside an application bundle");
             }
-
             NSString *identifier = [NSString stringWithFormat:@"SDL_LocalNotification-%u", notification];
-            [center removePendingNotificationRequestsWithIdentifiers:@[ identifier ]];
-            [center removeDeliveredNotificationsWithIdentifiers:@[ identifier ]];
+            dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+            __block bool exists = false;
+
+            // Check if the notification exists.
+            [center getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification *> * _Nonnull notifications) {
+                for (UNNotification *n in notifications) {
+                    if ([identifier isEqualToString:[[n request] identifier]]) {
+                        exists = true;
+                    }
+                }
+                dispatch_semaphore_signal(semaphore);
+            }];
+            dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+
+            if (!exists) {
+                [center getPendingNotificationRequestsWithCompletionHandler:^(NSArray<UNNotification *> * _Nonnull notifications) {
+                    for (UNNotification *n in notifications) {
+                        if ([identifier isEqualToString:[[n request] identifier]]) {
+                            exists = true;
+                        }
+                    }
+                    dispatch_semaphore_signal(semaphore);
+                }];
+                dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+            }
+
+            // These don't trigger the dismissal handler, so do it manually.
+            if (exists) {
+                [center removePendingNotificationRequestsWithIdentifiers:@[ identifier ]];
+                [center removeDeliveredNotificationsWithIdentifiers:@[ identifier ]];
+                SDL_SendNotificationDismissed(notification);
+            }
         }
     }
 
@@ -257,7 +287,7 @@ SDL_NotificationID SDL_SYS_ShowNotification(SDL_PropertiesID props)
                 UNNotificationCategory *category = [UNNotificationCategory categoryWithIdentifier:category_id
                                                                                           actions:actions
                                                                                 intentIdentifiers:@[]
-                                                                                          options:UNNotificationCategoryOptionNone];
+                                                                                          options:UNNotificationCategoryOptionCustomDismissAction];
                 NSSet *categories = [NSSet setWithObject:category];
                 [center setNotificationCategories:categories];
             }
