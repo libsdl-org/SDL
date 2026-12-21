@@ -272,6 +272,11 @@ void WIN_QuitDeviceNotification(void)
         FreeLibrary(cfgmgr32_lib_handle);
         cfgmgr32_lib_handle = NULL;
     }
+
+    if (s_HotplugEvent) {
+        CloseHandle(s_HotplugEvent);
+        s_HotplugEvent = NULL;
+    }
 }
 
 #else
