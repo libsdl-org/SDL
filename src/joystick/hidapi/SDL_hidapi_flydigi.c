@@ -58,6 +58,9 @@ enum
 
 #define FLYDIGI_ACQUIRE_CONTROLLER_HEARTBEAT_TIME  1000 * 30
 
+// Input reports stall while the controller processes a rumble change, so limit how often we send them
+#define FLYDIGI_RUMBLE_INTERVAL_MS      50
+
 #define FLYDIGI_V1_CMD_REPORT_ID        0x05
 #define FLYDIGI_V1_HAPTIC_COMMAND       0x0F
 #define FLYDIGI_V1_GET_INFO_COMMAND     0xEC
@@ -72,6 +75,14 @@ enum
 #define FLYDIGI_V2_HAPTIC_COMMAND       0x12
 #define FLYDIGI_V2_ACQUIRE_CONTROLLER_COMMAND 0x1C
 #define FLYDIGI_V2_INPUT_REPORT         0xEF
+
+typedef struct
+{
+    Uint8 low_frequency;
+    Uint8 high_frequency;
+    Uint8 left_trigger;
+    Uint8 right_trigger;
+} SDL_DriverFlydigi_Rumble;
 
 typedef struct
 {
@@ -101,10 +112,10 @@ typedef struct
     Uint64 next_status_request;
     Uint64 last_input;
     Uint64 next_reacquire;
-    Uint8 low_frequency_rumble;
-    Uint8 high_frequency_rumble;
-    Uint8 left_trigger_rumble;
-    Uint8 right_trigger_rumble;
+    SDL_DriverFlydigi_Rumble rumble;
+    SDL_DriverFlydigi_Rumble pending_rumble;
+    bool rumble_pending;
+    Uint64 next_rumble;
     Uint8 last_state[USB_PACKET_LENGTH];
     Uint8 reports[FLYDIGI_MAX_REPORTS_PER_UPDATE][USB_PACKET_LENGTH];
     int report_sizes[FLYDIGI_MAX_REPORTS_PER_UPDATE];
@@ -729,10 +740,10 @@ static bool HIDAPI_DriverFlydigi_OpenJoystick(SDL_HIDAPI_Device *device, SDL_Joy
     ctx->next_heartbeat = 0;
     ctx->last_input = SDL_GetTicks();
     ctx->next_reacquire = 0;
-    ctx->low_frequency_rumble = 0;
-    ctx->high_frequency_rumble = 0;
-    ctx->left_trigger_rumble = 0;
-    ctx->right_trigger_rumble = 0;
+    SDL_zero(ctx->rumble);
+    SDL_zero(ctx->pending_rumble);
+    ctx->rumble_pending = false;
+    ctx->next_rumble = 0;
 
     // Initialize the joystick capabilities
     if (ctx->has_single_paddles) {
@@ -764,14 +775,13 @@ static bool HIDAPI_DriverFlydigi_OpenJoystick(SDL_HIDAPI_Device *device, SDL_Joy
     return true;
 }
 
-static bool HIDAPI_DriverFlydigi_SendRumbleV1(SDL_DriverFlydigi_Context *ctx)
+static bool HIDAPI_DriverFlydigi_SendRumbleV1(SDL_HIDAPI_Device *device, const SDL_DriverFlydigi_Rumble *rumble)
 {
-    SDL_HIDAPI_Device *device = ctx->device;
     Uint8 rumble_packet[] = { FLYDIGI_V1_CMD_REPORT_ID, FLYDIGI_V1_HAPTIC_COMMAND, 0, 0, 0, 0 };
-    rumble_packet[2] = ctx->low_frequency_rumble;
-    rumble_packet[3] = ctx->high_frequency_rumble;
-    rumble_packet[4] = ctx->left_trigger_rumble;
-    rumble_packet[5] = ctx->right_trigger_rumble;
+    rumble_packet[2] = rumble->low_frequency;
+    rumble_packet[3] = rumble->high_frequency;
+    rumble_packet[4] = rumble->left_trigger;
+    rumble_packet[5] = rumble->right_trigger;
 
     if (SDL_HIDAPI_SendRumble(device, rumble_packet, sizeof(rumble_packet)) != sizeof(rumble_packet)) {
         return SDL_SetError("Couldn't send rumble packet");
@@ -779,14 +789,13 @@ static bool HIDAPI_DriverFlydigi_SendRumbleV1(SDL_DriverFlydigi_Context *ctx)
     return true;
 }
 
-static bool HIDAPI_DriverFlydigi_SendRumbleV2(SDL_DriverFlydigi_Context *ctx)
+static bool HIDAPI_DriverFlydigi_SendRumbleV2(SDL_HIDAPI_Device *device, const SDL_DriverFlydigi_Rumble *rumble)
 {
-    SDL_HIDAPI_Device *device = ctx->device;
     Uint8 rumble_packet[] = { FLYDIGI_V2_CMD_REPORT_ID, FLYDIGI_V2_MAGIC1, FLYDIGI_V2_MAGIC2, FLYDIGI_V2_HAPTIC_COMMAND, 6, 0, 0, 0, 0, 0 };
-    rumble_packet[5] = ctx->low_frequency_rumble;
-    rumble_packet[6] = ctx->high_frequency_rumble;
-    rumble_packet[7] = ctx->left_trigger_rumble;
-    rumble_packet[8] = ctx->right_trigger_rumble;
+    rumble_packet[5] = rumble->low_frequency;
+    rumble_packet[6] = rumble->high_frequency;
+    rumble_packet[7] = rumble->left_trigger;
+    rumble_packet[8] = rumble->right_trigger;
     if (HIDAPI_DriverFlydigi_UsesUnnumberedReports(device)) {
         rumble_packet[0] = 0;
     }
@@ -797,18 +806,57 @@ static bool HIDAPI_DriverFlydigi_SendRumbleV2(SDL_DriverFlydigi_Context *ctx)
     return true;
 }
 
+static bool HIDAPI_DriverFlydigi_UpdateRumble(SDL_DriverFlydigi_Context *ctx)
+{
+    const Uint64 now = SDL_GetTicks();
+
+    if (!ctx->rumble_pending || now < ctx->next_rumble) {
+        return true;
+    }
+    ctx->next_rumble = now + FLYDIGI_RUMBLE_INTERVAL_MS;
+
+    SDL_DriverFlydigi_Rumble rumble = ctx->pending_rumble;
+
+    if (SDL_memcmp(&ctx->rumble, &ctx->pending_rumble, sizeof(ctx->rumble)) == 0) {
+        ctx->rumble_pending = false;
+    } else {
+        // Send the current values next
+        ctx->pending_rumble = ctx->rumble;
+    }
+
+    if (ctx->device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
+        return HIDAPI_DriverFlydigi_SendRumbleV1(ctx->device, &rumble);
+    } else {
+        return HIDAPI_DriverFlydigi_SendRumbleV2(ctx->device, &rumble);
+    }
+}
+
+static bool HIDAPI_DriverFlydigi_SetRumble(SDL_DriverFlydigi_Context *ctx)
+{
+    const SDL_DriverFlydigi_Rumble *rumble = &ctx->rumble;
+
+    if (ctx->rumble_pending) {
+        // Keep the strongest rumble requested until we can send it
+        SDL_DriverFlydigi_Rumble *pending = &ctx->pending_rumble;
+        pending->low_frequency = SDL_max(pending->low_frequency, rumble->low_frequency);
+        pending->high_frequency = SDL_max(pending->high_frequency, rumble->high_frequency);
+        pending->left_trigger = SDL_max(pending->left_trigger, rumble->left_trigger);
+        pending->right_trigger = SDL_max(pending->right_trigger, rumble->right_trigger);
+    } else {
+        ctx->pending_rumble = *rumble;
+        ctx->rumble_pending = true;
+    }
+    return HIDAPI_DriverFlydigi_UpdateRumble(ctx);
+}
+
 static bool HIDAPI_DriverFlydigi_RumbleJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 low_frequency_rumble, Uint16 high_frequency_rumble)
 {
     SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
 
-    ctx->low_frequency_rumble = low_frequency_rumble >> 8;
-    ctx->high_frequency_rumble = high_frequency_rumble >> 8;
+    ctx->rumble.low_frequency = low_frequency_rumble >> 8;
+    ctx->rumble.high_frequency = high_frequency_rumble >> 8;
 
-    if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
-        return HIDAPI_DriverFlydigi_SendRumbleV1(ctx);
-    } else {
-        return HIDAPI_DriverFlydigi_SendRumbleV2(ctx);
-    }
+    return HIDAPI_DriverFlydigi_SetRumble(ctx);
 }
 
 static bool HIDAPI_DriverFlydigi_RumbleJoystickTriggers(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 left_rumble, Uint16 right_rumble)
@@ -819,14 +867,10 @@ static bool HIDAPI_DriverFlydigi_RumbleJoystickTriggers(SDL_HIDAPI_Device *devic
         return SDL_Unsupported();
     }
 
-    ctx->left_trigger_rumble = left_rumble >> 8;
-    ctx->right_trigger_rumble = right_rumble >> 8;
+    ctx->rumble.left_trigger = left_rumble >> 8;
+    ctx->rumble.right_trigger = right_rumble >> 8;
 
-    if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
-        return HIDAPI_DriverFlydigi_SendRumbleV1(ctx);
-    } else {
-        return HIDAPI_DriverFlydigi_SendRumbleV2(ctx);
-    }
+    return HIDAPI_DriverFlydigi_SetRumble(ctx);
 }
 
 static Uint32 HIDAPI_DriverFlydigi_GetJoystickCapabilities(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
@@ -1266,6 +1310,8 @@ static bool HIDAPI_DriverFlydigi_UpdateDevice(SDL_HIDAPI_Device *device)
             HIDAPI_DriverFlydigi_HandlePacketV2(joystick, ctx, ctx->reports[i], ctx->report_sizes[i]);
         }
     }
+
+    HIDAPI_DriverFlydigi_UpdateRumble(ctx);
 
     if (device->vendor_id == USB_VENDOR_FLYDIGI_V2 && joystick) {
         // The Space Station service can stop input while third party apps are still allowed,
