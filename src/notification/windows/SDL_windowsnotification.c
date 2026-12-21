@@ -38,6 +38,7 @@ typedef HRESULT(WINAPI *WindowsCreateString_t)(PCWSTR sourceString, UINT32 lengt
 typedef HRESULT(WINAPI *WindowsCreateStringReference_t)(PCWSTR sourceString, UINT32 length, HSTRING_HEADER *hstringHeader, HSTRING *string);
 typedef HRESULT(WINAPI *WindowsDeleteString_t)(HSTRING string);
 typedef PCWSTR(WINAPI *WindowsGetStringRawBuffer_t)(HSTRING string, UINT32 *length);
+typedef HRESULT(WINAPI *WindowsCompareStringOrdinal_t)(HSTRING string1, HSTRING string2, INT32 *result);
 typedef NTSTATUS(WINAPI *BCryptGenRandom_t)(BCRYPT_ALG_HANDLE hAlgorithm, PUCHAR pbBuffer, ULONG cbBuffer, ULONG dwFlags);
 typedef LONG(WINAPI *GetCurrentPackageFullName_t)(UINT32 *packageFullNameLength, PWSTR packageFullName);
 
@@ -47,6 +48,7 @@ static WindowsCreateString_t WIN_WindowsCreateString;
 static WindowsCreateStringReference_t WIN_WindowsCreateStringReference;
 static WindowsDeleteString_t WIN_WindowsDeleteString;
 static WindowsGetStringRawBuffer_t WIN_WindowsGetStringRawBuffer;
+static WindowsCompareStringOrdinal_t WIN_WindowsCompareStringOrdinal;
 static GetCurrentPackageFullName_t WIN_GetCurrentPackageFullName;
 
 // The registry key base needed to register the app instance so notifications can be sent.
@@ -87,6 +89,9 @@ DEFINE_GUID(IID_IToastActivatedEventHandler,
 DEFINE_GUID(IID_IToastDismissedEventHandler,
             0x61c2402f, 0x0ed0, 0x5a18, 0xab, 0x69, 0x59, 0xf4, 0xaa, 0x99, 0xa3, 0x68);
 
+DEFINE_GUID(IID_IToastNotificationHistory2,
+            0x3bc3d253, 0x2f31, 0x4092, 0x91, 0x29, 0x8a, 0xd5, 0xab, 0xf0, 0x67, 0xda);
+
 static HSTRING hsGroupId = NULL;
 static HSTRING hsAppId = NULL;
 
@@ -95,9 +100,12 @@ static __x_ABI_CWindows_CUI_CNotifications_CIToastNotifier *pToastNotifier = NUL
 static __x_ABI_CWindows_CUI_CNotifications_CIToastNotificationFactory *pNotificationFactory = NULL;
 static __x_ABI_CWindows_CUI_CNotifications_CIToastNotificationManagerStatics2 *pToastNotificationManagerStatics2 = NULL;
 static __x_ABI_CWindows_CUI_CNotifications_CIToastNotificationHistory *pToastNotificationHistory = NULL;
+static __x_ABI_CWindows_CUI_CNotifications_CIToastNotificationHistory2 *pToastNotificationHistory2 = NULL;
 
 static WCHAR *app_reg_key = NULL;
 static WCHAR *app_icon_path = NULL;
+
+#define TRANSIENT_FLAG 0x01
 
 static enum
 {
@@ -108,11 +116,60 @@ static enum
 static bool ro_initialized = false;
 static bool co_initialized = false;
 
+static bool TagPresentInHistory(HSTRING hsTag)
+{
+    bool present = false;
+
+    __FIVectorView_1_Windows__CUI__CNotifications__CToastNotification *pHistory;
+    HRESULT hr = pToastNotificationHistory2->lpVtbl->GetHistoryWithId(pToastNotificationHistory2, hsAppId, &pHistory);
+    if (FAILED(hr)) {
+        goto cleanup;
+    }
+
+    UINT32 count = 0;
+    hr = pHistory->lpVtbl->get_Size(pHistory, &count);
+    if (FAILED(hr)) {
+        goto cleanup;
+    }
+
+    for (UINT32 i = 0; i < count && !present; ++i) {
+        __x_ABI_CWindows_CUI_CNotifications_CIToastNotification *pToast = NULL;
+        hr = pHistory->lpVtbl->GetAt(pHistory, i, &pToast);
+        if (SUCCEEDED(hr) && pToast) {
+            /* Optional: Query IToastNotification2 to read the Tag and Group */
+            __x_ABI_CWindows_CUI_CNotifications_CIToastNotification2 *pToast2 = NULL;
+            hr = pToast->lpVtbl->QueryInterface(pToast, &IID_IToastNotification2, (LPVOID *)&pToast2);
+            if (SUCCEEDED(hr)) {
+                HSTRING hTag = NULL;
+                pToast2->lpVtbl->get_Tag(pToast2, &hTag);
+
+                INT32 res = 0;
+                WIN_WindowsCompareStringOrdinal(hsTag, hTag, &res);
+                if (res == 0) {
+                    present = true;
+                }
+
+                pToast2->lpVtbl->Release(pToast2);
+            }
+
+            pToast->lpVtbl->Release(pToast);
+        }
+    }
+
+cleanup:
+    if (pHistory) {
+        pHistory->lpVtbl->Release(pHistory);
+    }
+
+    return present;
+}
+
 // IUnknown implementation
 typedef struct Impl_IGeneric
 {
     IUnknownVtbl *lpVtbl;
     SDL_AtomicInt refCount;
+    Uint32 flags;
 } Impl_IGeneric;
 
 static ULONG STDMETHODCALLTYPE Impl_IGeneric_AddRef(Impl_IGeneric *_this)
@@ -132,7 +189,6 @@ static HRESULT STDMETHODCALLTYPE Impl_OnActivated_QueryInterface(__FITypedEventH
         return E_POINTER;
     }
     if (WIN_IsEqualGUID(riid, &IID_IToastActivatedEventHandler) ||
-        WIN_IsEqualGUID(riid, &IID_IAgileObject) ||
         WIN_IsEqualGUID(riid, &IID_IUnknown)) {
         *ppvObject = _this;
         _this->lpVtbl->AddRef(_this);
@@ -198,7 +254,6 @@ static HRESULT STDMETHODCALLTYPE Impl_OnDismissed_QueryInterface(__FITypedEventH
         return E_POINTER;
     }
     if (WIN_IsEqualGUID(riid, &IID_IToastDismissedEventHandler) ||
-        WIN_IsEqualGUID(riid, &IID_IAgileObject) ||
         WIN_IsEqualGUID(riid, &IID_IUnknown)) {
         *ppvObject = _this;
         _this->lpVtbl->AddRef(_this);
@@ -209,21 +264,51 @@ static HRESULT STDMETHODCALLTYPE Impl_OnDismissed_QueryInterface(__FITypedEventH
 
 static HRESULT STDMETHODCALLTYPE Impl_OnDismissed_Invoke(__FITypedEventHandler_2_Windows__CUI__CNotifications__CToastNotification_Windows__CUI__CNotifications__CToastDismissedEventArgs *_this, __x_ABI_CWindows_CUI_CNotifications_CIToastNotification *Sender, __x_ABI_CWindows_CUI_CNotifications_CIToastDismissedEventArgs *Args)
 {
-    __x_ABI_CWindows_CUI_CNotifications_CToastDismissalReason Reason;
-    Args->lpVtbl->get_Reason(Args, &Reason);
+    Impl_IGeneric *pUnknown;
+    __x_ABI_CWindows_CUI_CNotifications_CIToastDismissedEventArgs_QueryInterface(_this, &IID_IUnknown, (LPVOID *)&pUnknown);
+    const bool transient = (pUnknown->flags & TRANSIENT_FLAG) != 0;
 
-    /* Remove transient notifications that were cancelled or timed out,
+    __x_ABI_CWindows_CUI_CNotifications_CToastDismissalReason Reason;
+    HRESULT hr = Args->lpVtbl->get_Reason(Args, &Reason);
+    if (FAILED(hr)) {
+        Reason = ToastDismissalReason_UserCanceled;
+    }
+
+    SDL_NotificationID id = 0;
+    HSTRING hsTag = NULL;
+    __x_ABI_CWindows_CUI_CNotifications_CIToastNotification2 *pToastNotification2;
+    hr = Sender->lpVtbl->QueryInterface(Sender, &IID_IToastNotification2, (LPVOID *)&pToastNotification2);
+    if (SUCCEEDED(hr)) {
+        hr = pToastNotification2->lpVtbl->get_Tag(pToastNotification2, &hsTag);
+        if (SUCCEEDED(hr)) {
+            PCWSTR tag = WIN_WindowsGetStringRawBuffer(hsTag, NULL);
+            id = (SDL_NotificationID)SDL_wcstoul(tag, NULL, 10);
+        }
+        pToastNotification2->lpVtbl->Release(pToastNotification2);
+    }
+
+    /* Remove transient notifications that were canceled or timed out,
      * so they won't persist in the notification center.
+     *
+     * Non-transient notifications are not considered dismissed on
+     * timeout, because they just move to the notification center.
+     * They are only considered dismissed when they are no longer
+     * in the history.
      */
     switch (Reason) {
     case ToastDismissalReason_TimedOut:
-    case ToastDismissalReason_UserCanceled:
-        pToastNotifier->lpVtbl->Hide(pToastNotifier, Sender);
+        if (transient) {
+            pToastNotifier->lpVtbl->Hide(pToastNotifier, Sender);
+        }
         break;
-
     default:
+        if (id && !TagPresentInHistory(hsTag)) {
+            SDL_SendNotificationDismissed(id);
+        }
         break;
     }
+
+    WIN_WindowsDeleteString(hsTag);
 
     return S_OK;
 }
@@ -237,7 +322,14 @@ static __FITypedEventHandler_2_Windows__CUI__CNotifications__CToastNotification_
 
 static Impl_IGeneric OnDismissed = {
     .lpVtbl = (IUnknownVtbl *)&WindowsToast__OnDismissedVtbl,
-    .refCount.value = 1
+    .refCount.value = 1,
+    .flags = 0
+};
+
+static Impl_IGeneric OnDismissed_Transient = {
+    .lpVtbl = (IUnknownVtbl *)&WindowsToast__OnDismissedVtbl,
+    .refCount.value = 1,
+    .flags = TRANSIENT_FLAG
 };
 
 static bool IsInPackage()
@@ -478,6 +570,10 @@ static void QuitToastSystem()
         pToastNotificationHistory->lpVtbl->Release(pToastNotificationHistory);
         pToastNotificationHistory = NULL;
     }
+    if (pToastNotificationHistory2) {
+        pToastNotificationHistory2->lpVtbl->Release(pToastNotificationHistory2);
+        pToastNotificationHistory2 = NULL;
+    }
     if (pToastNotificationManagerStatics2) {
         pToastNotificationManagerStatics2->lpVtbl->Release(pToastNotificationManagerStatics2);
         pToastNotificationManagerStatics2 = NULL;
@@ -541,6 +637,7 @@ static bool InitToastSystem()
     RESOLVE(WindowsCreateStringReference);
     RESOLVE(WindowsGetStringRawBuffer);
     RESOLVE(WindowsDeleteString);
+    RESOLVE(WindowsCompareStringOrdinal);
 #undef RESOLVE
 
     HSTRING_HEADER hshToastNotificationManager;
@@ -639,6 +736,11 @@ static bool InitToastSystem()
     }
 
     hr = pToastNotificationManagerStatics2->lpVtbl->get_History(pToastNotificationManagerStatics2, &pToastNotificationHistory);
+    if (FAILED(hr)) {
+        goto cleanup;
+    }
+
+    hr = pToastNotificationHistory->lpVtbl->QueryInterface(pToastNotificationHistory, &IID_IToastNotificationHistory2, (LPVOID *)&pToastNotificationHistory2);
     if (FAILED(hr)) {
         goto cleanup;
     }
@@ -949,7 +1051,15 @@ static void ClearNotificationWithID(SDL_NotificationID id)
         goto cleanup;
     }
 
-    pToastNotificationHistory->lpVtbl->RemoveGroupedTagWithId(pToastNotificationHistory, hsTag, hsGroupId, hsAppId);
+    const bool present = TagPresentInHistory(hsTag);
+
+    // Removing a notification in this manner doesn't trigger the dismissed handler, so send the event manually.
+    if (present) {
+        hr = pToastNotificationHistory->lpVtbl->RemoveGroupedTagWithId(pToastNotificationHistory, hsTag, hsGroupId, hsAppId);
+        if (SUCCEEDED(hr)) {
+            SDL_SendNotificationDismissed(id);
+        }
+    }
 
 cleanup:
     WIN_WindowsDeleteString(hsTag);
@@ -1058,14 +1168,15 @@ SDL_NotificationID SDL_SYS_ShowNotification(SDL_PropertiesID props)
         goto cleanup;
     }
 
-    // Register the OnDismissed notifier to clear transient notifications when cancelled or timed out.
-    if (transient) {
+    {
         EventRegistrationToken dismissedToken;
-        hr = pToastNotification->lpVtbl->add_Dismissed(pToastNotification, (__FITypedEventHandler_2_Windows__CUI__CNotifications__CToastNotification_Windows__CUI__CNotifications__CToastDismissedEventArgs *)&OnDismissed, &dismissedToken);
+        Impl_IGeneric *dismissedHandler = transient ? &OnDismissed_Transient : &OnDismissed;
+        hr = pToastNotification->lpVtbl->add_Dismissed(pToastNotification, (__FITypedEventHandler_2_Windows__CUI__CNotifications__CToastNotification_Windows__CUI__CNotifications__CToastDismissedEventArgs *)dismissedHandler, &dismissedToken);
         if (FAILED(hr)) {
             goto cleanup;
         }
     }
+
     {
         EventRegistrationToken activatedToken;
         hr = pToastNotification->lpVtbl->add_Activated(pToastNotification, (__FITypedEventHandler_2_Windows__CUI__CNotifications__CToastNotification_IInspectable *)&OnActivated, &activatedToken);

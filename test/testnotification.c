@@ -124,6 +124,8 @@ SDL_AppResult SDL_AppEvent(void *appstate, SDL_Event *event)
         } else if (SDL_strcmp(event->notification.action_id, "action_url") == 0) {
             SDL_OpenURL("https://www.libsdl.org");
         }
+    } else if (event->type == SDL_EVENT_NOTIFICATION_DISMISSED) {
+        SDL_Log("Notification %" SDL_PRIu32 " was dismissed", event->notification.which);
     }
 
     return SDLTest_CommonEventMainCallbacks(state, event);
