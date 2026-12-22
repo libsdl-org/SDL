@@ -66,6 +66,7 @@ General:
   - SDL_PROP_TEXTURE_VULKAN_TEXTURE_U_NUMBER
   - SDL_PROP_TEXTURE_VULKAN_TEXTURE_V_NUMBER
 * Added SDL_Vulkan_GetVkFormatFromPixelFormat() and SDL_Vulkan_GetPixelFormatFromVkFormat() to convert between SDL and Vulkan pixel formats
+* SDL_HINT_ORIENTATIONS can be set at any time, to change the orientation of the window
 * Added SDL_HINT_VIDEO_EGL_SWAP_TEARING_HINT for more control over EGL swap behavior
 * Added SDL_SetWindowMousePassthrough() to set whether a window is transparent to mouse input
 * Added SDL_PROP_WINDOW_CREATE_MOUSE_PASSTHROUGH_BOOLEAN to create a window that is transparent to mouse input

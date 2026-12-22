@@ -97,6 +97,28 @@ static void SDLCALL SDL_HideHomeIndicatorHintChanged(void *userdata, const char 
         [viewcontroller setNeedsUpdateOfScreenEdgesDeferringSystemGestures];
     }
 }
+
+static void SDLCALL SDL_OrientationsHintChanged(void *userdata, const char *name, const char *oldValue, const char *hint)
+{
+    // Skip the initial callback when the hint callback is added
+    if (oldValue == hint) {
+        return;
+    }
+
+    @autoreleasepool {
+        SDL_uikitviewcontroller *viewcontroller = (__bridge SDL_uikitviewcontroller *)userdata;
+
+        UIKit_UpdateWindowSizeLock(viewcontroller.window);
+
+        if (@available(iOS 16.0, *)) {
+            [viewcontroller setNeedsUpdateOfSupportedInterfaceOrientations];
+        } else {
+#ifndef SDL_PLATFORM_VISIONOS
+            [UIViewController attemptRotationToDeviceOrientation];
+#endif
+        }
+    }
+}
 #endif
 
 @implementation SDLUITextField : UITextField
@@ -148,6 +170,9 @@ static void SDLCALL SDL_HideHomeIndicatorHintChanged(void *userdata, const char 
         SDL_AddHintCallback(SDL_HINT_IOS_HIDE_HOME_INDICATOR,
                             SDL_HideHomeIndicatorHintChanged,
                             (__bridge void *)self);
+        SDL_AddHintCallback(SDL_HINT_ORIENTATIONS,
+                            SDL_OrientationsHintChanged,
+                            (__bridge void *)self);
 #endif
 
         // Enable high refresh rates on iOS
@@ -190,6 +215,9 @@ static void SDLCALL SDL_HideHomeIndicatorHintChanged(void *userdata, const char 
 #ifndef SDL_PLATFORM_TVOS
     SDL_RemoveHintCallback(SDL_HINT_IOS_HIDE_HOME_INDICATOR,
                         SDL_HideHomeIndicatorHintChanged,
+                        (__bridge void *)self);
+    SDL_RemoveHintCallback(SDL_HINT_ORIENTATIONS,
+                        SDL_OrientationsHintChanged,
                         (__bridge void *)self);
 #endif
 }

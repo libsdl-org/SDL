@@ -567,6 +567,21 @@ static void Emscripten_LockOrientation(void)
     }
 }
 
+static void SDLCALL Emscripten_OrientationsHintChanged(void *userdata, const char *name, const char *oldValue, const char *hint)
+{
+    // Skip the initial callback when the hint callback is added
+    if (oldValue == hint) {
+        return;
+    }
+
+    // The orientation can only be locked while fullscreen, otherwise it's applied when entering fullscreen
+    EmscriptenFullscreenChangeEvent fsevent;
+    if (emscripten_get_fullscreen_status(&fsevent) == EMSCRIPTEN_RESULT_SUCCESS && fsevent.isFullscreen) {
+        Emscripten_UnlockOrientation();
+        Emscripten_LockOrientation();
+    }
+}
+
 static EM_BOOL Emscripten_HandleFullscreenChange(int eventType, const EmscriptenFullscreenChangeEvent *fullscreenChangeEvent, void *userData)
 {
     SDL_WindowData *window_data = userData;
@@ -1412,6 +1427,8 @@ void Emscripten_RegisterGlobalEventHandlers(SDL_VideoDevice *device)
 
     emscripten_set_fullscreenchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, device, 0, Emscripten_HandleFullscreenChangeGlobal);
 
+    SDL_AddHintCallback(SDL_HINT_ORIENTATIONS, Emscripten_OrientationsHintChanged, NULL);
+
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, device, 0, Emscripten_HandleResizeGlobal);
 }
 
@@ -1425,6 +1442,8 @@ void Emscripten_UnregisterGlobalEventHandlers(SDL_VideoDevice *device)
     emscripten_set_pointerlockchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, NULL, 0, NULL);
 
     emscripten_set_fullscreenchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, NULL, 0, NULL);
+
+    SDL_RemoveHintCallback(SDL_HINT_ORIENTATIONS, Emscripten_OrientationsHintChanged, NULL);
 
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, NULL, 0, NULL);
 }
