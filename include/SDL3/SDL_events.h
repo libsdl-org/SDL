@@ -822,10 +822,10 @@ typedef struct SDL_CameraDeviceEvent
  * was interacted with without selecting a specific action (e.g. the body of
  * the notification was clicked on).
  *
- * An SDL_EVENT_NOTIFICATION_DISMISSED event occurs when the user explicitly dismisses
- * a notification, or a transient notification expires. It does not occur if a
- * notification is ignored and moved to the system notification center. Platforms
- * are not guaranteed to emit this event in all cases.
+ * An SDL_EVENT_NOTIFICATION_DISMISSED event occurs when the user explicitly
+ * dismisses a notification, or a transient notification expires. It does not
+ * occur if a notification is ignored and moved to the system notification
+ * center. Platforms are not guaranteed to emit this event in all cases.
  *
  * \since This struct is available since SDL 3.6.0.
  */
