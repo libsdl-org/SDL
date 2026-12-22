@@ -271,7 +271,22 @@ static bool GuessIsSensor(int fd)
     return false;
 }
 
-static bool IsJoystick(const char *path, int *fd, char **name_return, Uint16 *vendor_return, Uint16 *product_return, Uint16 *version_return, SDL_GUID *guid, char **driver_return)
+// Open the device node and make sure it's still the device we looked at with stat()
+static int OpenInputDevice(const char *path, dev_t devnum)
+{
+    struct stat sb;
+    int fd = open(path, O_RDONLY | O_CLOEXEC, 0);
+    if (fd < 0) {
+        return -1;
+    }
+    if (fstat(fd, &sb) < 0 || sb.st_rdev != devnum) {
+        close(fd);
+        return -1;
+    }
+    return fd;
+}
+
+static bool IsJoystick(const char *path, dev_t devnum, int *fd, char **name_return, Uint16 *vendor_return, Uint16 *product_return, Uint16 *version_return, SDL_GUID *guid, char **driver_return)
 {
     struct input_id inpid;
     char *name = NULL;
@@ -289,7 +304,7 @@ static bool IsJoystick(const char *path, int *fd, char **name_return, Uint16 *ve
 #endif
 
     if (fd && *fd < 0) {
-        *fd = open(path, O_RDONLY | O_CLOEXEC, 0);
+        *fd = OpenInputDevice(path, devnum);
     }
     if (!fd || *fd < 0) {
         goto error;
@@ -336,7 +351,7 @@ error:
     return false;
 }
 
-static bool IsSensor(const char *path, int *fd)
+static bool IsSensor(const char *path, dev_t devnum, int *fd)
 {
     struct input_id inpid;
     int class = 0;
@@ -351,7 +366,7 @@ static bool IsSensor(const char *path, int *fd)
 #endif
 
     if (fd && *fd < 0) {
-        *fd = open(path, O_RDONLY | O_CLOEXEC, 0);
+        *fd = OpenInputDevice(path, devnum);
     }
     if (!fd || *fd < 0) {
         return false;
@@ -442,13 +457,7 @@ static void MaybeAddDevice(const char *path)
         return;
     }
 
-    fd = open(path, O_RDONLY | O_CLOEXEC, 0);
-    if (fd < 0) {
-        return;
-    }
-
-    if (fstat(fd, &sb) == -1) {
-        close(fd);
+    if (stat(path, &sb) < 0) {
         return;
     }
 
@@ -470,7 +479,7 @@ static void MaybeAddDevice(const char *path)
     SDL_Log("Checking %s", path);
 #endif
 
-    if (IsJoystick(path, &fd, &name, &vendor, &product, &version, &guid, &driver)) {
+    if (IsJoystick(path, sb.st_rdev, &fd, &name, &vendor, &product, &version, &guid, &driver)) {
 #ifdef DEBUG_INPUT_EVENTS
         SDL_Log("found joystick: %s", path);
 #endif
@@ -513,7 +522,7 @@ static void MaybeAddDevice(const char *path)
         goto done;
     }
 
-    if (IsSensor(path, &fd)) {
+    if (IsSensor(path, sb.st_rdev, &fd)) {
 #ifdef DEBUG_INPUT_EVENTS
         SDL_Log("found sensor: %s", path);
 #endif
@@ -535,7 +544,9 @@ static void MaybeAddDevice(const char *path)
     }
 
 done:
-    close(fd);
+    if (fd >= 0) {
+        close(fd);
+    }
     SDL_UnlockJoysticks();
 }
 
