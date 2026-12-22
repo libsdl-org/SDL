@@ -202,6 +202,14 @@ static bool IsReleaseOnlyKey(SDL_Scancode scancode)
     return scancode == SDL_SCANCODE_LANG1 || scancode == SDL_SCANCODE_LANG2;
 }
 
+// The Japanese Hankaku/Zenkaku key toggles between these virtual keys. Each press (and each
+// auto-repeat) is sent as a key up of the current virtual key followed by a key down of the
+// other one, and nothing is sent on release, so we treat the key up as a complete key press.
+static bool IsToggleKey(WPARAM vkey)
+{
+    return vkey == VK_OEM_AUTO || vkey == VK_OEM_ENLW;
+}
+
 static SDL_Scancode WindowsScanCodeToSDLScanCode(LPARAM lParam, WPARAM wParam, Uint16 *rawcode, bool *virtual_key)
 {
     SDL_Scancode code;
@@ -783,14 +791,23 @@ static void WIN_HandleRawKeyboardInput(Uint64 timestamp, SDL_VideoData *data, HA
     }
 
     bool down;
+    bool tap = false;
     switch (rawkeyboard->Message) {
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
+        if (IsToggleKey(rawkeyboard->VKey)) {
+            return;
+        }
         down = true;
         break;
     case WM_KEYUP:
     case WM_SYSKEYUP:
-        down = false;
+        if (IsToggleKey(rawkeyboard->VKey)) {
+            down = true;
+            tap = true;
+        } else {
+            down = false;
+        }
         break;
     default:
         down = !(rawkeyboard->Flags & RI_KEY_BREAK);
@@ -828,7 +845,7 @@ static void WIN_HandleRawKeyboardInput(Uint64 timestamp, SDL_VideoData *data, HA
     }
 
     SDL_SendKeyboardKey(timestamp, keyboardID, rawcode, code, down);
-    if (down && IsReleaseOnlyKey(code)) {
+    if (down && (tap || IsReleaseOnlyKey(code))) {
         SDL_SendKeyboardKey(timestamp, keyboardID, rawcode, code, false);
     }
 }
@@ -1720,10 +1737,12 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         }
 
         if (virtual_key || !data->videodata->raw_keyboard_enabled || data->window->text_input_active) {
-            Uint64 timestamp = WIN_GetEventTimestamp();
-            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, rawcode, code, true);
-            if (IsReleaseOnlyKey(code)) {
-                SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, rawcode, code, false);
+            if (!IsToggleKey(wParam)) {
+                Uint64 timestamp = WIN_GetEventTimestamp();
+                SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, rawcode, code, true);
+                if (IsReleaseOnlyKey(code)) {
+                    SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, rawcode, code, false);
+                }
             }
         }
     }
@@ -1745,10 +1764,16 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         const bool *keyboardState = SDL_GetKeyboardState(NULL);
 
         if (virtual_key || !data->videodata->raw_keyboard_enabled || data->window->text_input_active) {
-            if (code == SDL_SCANCODE_PRINTSCREEN && !keyboardState[code]) {
-                SDL_SendKeyboardKey(WIN_GetEventTimestamp(), SDL_GLOBAL_KEYBOARD_ID, rawcode, code, true);
+            if (IsToggleKey(wParam)) {
+                Uint64 timestamp = WIN_GetEventTimestamp();
+                SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, rawcode, code, true);
+                SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, rawcode, code, false);
+            } else {
+                if (code == SDL_SCANCODE_PRINTSCREEN && !keyboardState[code]) {
+                    SDL_SendKeyboardKey(WIN_GetEventTimestamp(), SDL_GLOBAL_KEYBOARD_ID, rawcode, code, true);
+                }
+                SDL_SendKeyboardKey(WIN_GetEventTimestamp(), SDL_GLOBAL_KEYBOARD_ID, rawcode, code, false);
             }
-            SDL_SendKeyboardKey(WIN_GetEventTimestamp(), SDL_GLOBAL_KEYBOARD_ID, rawcode, code, false);
         }
     }
         returnCode = 0;
