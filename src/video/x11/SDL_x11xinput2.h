@@ -43,5 +43,6 @@ extern void X11_Xinput2UpdateDevices(SDL_VideoDevice *_this);
 extern void X11_Xinput2UpdatePointerMapping(SDL_VideoDevice *_this);
 extern bool X11_Xinput2HandlesMotionForWindow(SDL_WindowData *window_data);
 extern XErrorHandler X11_Xinput2SetBadDeviceHandler(void);
+extern SDL_MouseWheelDirection X11_Xinput2GetWheelDirection(SDL_VideoDevice *_this, SDL_MouseID mouseID);
 
 #endif // SDL_x11xinput2_h_
