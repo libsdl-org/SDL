@@ -140,8 +140,10 @@ extern int SDL_AppleTVRemoteOpenedAsJoystick;
 
         data.viewcontroller.view = view;
 
-        data.uiwindow.rootViewController = nil;
-        data.uiwindow.rootViewController = data.viewcontroller;
+        if (view && data.uiwindow.rootViewController == data.viewcontroller) {
+            view.frame = data.uiwindow.bounds;
+            [data.uiwindow addSubview:view];
+        }
 
         [data.uiwindow layoutIfNeeded];
     }
@@ -159,13 +161,17 @@ extern int SDL_AppleTVRemoteOpenedAsJoystick;
         [data.viewcontroller.view removeFromSuperview];
         data.viewcontroller.view = self;
 
-        /* The root view controller handles rotation and the status bar.
-         * Assigning it also adds the controller's view to the window. We
-         * explicitly re-set it to make sure the view is properly attached to
-         * the window. Just adding the sub-view if the root view controller is
-         * already correct causes orientation issues on iOS 7 and below. */
-        data.uiwindow.rootViewController = nil;
-        data.uiwindow.rootViewController = data.viewcontroller;
+        // The root view controller handles rotation and the status bar.
+        // Assigning it adds the controller's view to the window, but assigning
+        // the same controller again does nothing, so add the view ourselves.
+        // Don't clear the root view controller to force it, that interrupts its
+        // appearance transition if the window was just shown.
+        if (data.uiwindow.rootViewController != data.viewcontroller) {
+            data.uiwindow.rootViewController = data.viewcontroller;
+        } else {
+            self.frame = data.uiwindow.bounds;
+            [data.uiwindow addSubview:self];
+        }
 
         /* The view's bounds may not be correct until the next event cycle. That
          * might happen after the current dimensions are queried, so we force a
