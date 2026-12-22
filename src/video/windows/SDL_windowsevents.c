@@ -1960,6 +1960,38 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             }
             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_MAXIMIZED, 0, 0);
             data->force_ws_maximizebox = true;
+
+            /* On Windows 11, restoring a borderless WS_CAPTION|WS_THICKFRAME window directly
+             * from minimized to maximized can leave rcWindow/DWM shifted down by SM_CYCAPTION
+             * while WM_NCCALCSIZE places the client rect at rcWork.top, leaving a desktop gap
+             * above the window. Realign once if the visible frame disagrees with the client rect. */
+            if ((data->window->flags & SDL_WINDOW_BORDERLESS) && !(data->window->flags & SDL_WINDOW_FULLSCREEN) &&
+                !data->in_borderless_realign) {
+                RECT client_rect;
+                if (GetClientRect(hwnd, &client_rect) && WIN_WindowRectValid(&client_rect)) {
+                    RECT visible;
+                    bool have_visible = false;
+                    ClientToScreen(hwnd, (LPPOINT)&client_rect);
+                    ClientToScreen(hwnd, (LPPOINT)&client_rect + 1);
+                    if (data->videodata->DwmGetWindowAttribute) {
+                        have_visible = SUCCEEDED(data->videodata->DwmGetWindowAttribute(
+                            hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, &visible, sizeof(visible)));
+                    }
+                    if (!have_visible) {
+                        have_visible = GetWindowRect(hwnd, &visible) != FALSE;
+                    }
+                    if (have_visible &&
+                        (visible.left != client_rect.left || visible.top != client_rect.top ||
+                         visible.right != client_rect.right || visible.bottom != client_rect.bottom)) {
+                        data->in_borderless_realign = true;
+                        SetWindowPos(hwnd, NULL, client_rect.left, client_rect.top,
+                                     client_rect.right - client_rect.left,
+                                     client_rect.bottom - client_rect.top,
+                                     SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+                        data->in_borderless_realign = false;
+                    }
+                }
+            }
         } else if (data->window->flags & (SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)) {
             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
 
@@ -2401,11 +2433,21 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             // When borderless, need to tell windows that the size of the non-client area is 0
             NCCALCSIZE_PARAMS *params = (NCCALCSIZE_PARAMS *)lParam;
             WINDOWPLACEMENT placement;
-            if (GetWindowPlacement(hwnd, &placement) && placement.showCmd == SW_MAXIMIZE) {
+            const bool proposed_iconic = (params->rgrc[0].left <= -16000 && params->rgrc[0].top <= -16000);
+            SDL_zero(placement);
+            placement.length = sizeof(placement);
+            if (!IsIconic(hwnd) && !proposed_iconic &&
+                (IsZoomed(hwnd) || (GetWindowPlacement(hwnd, &placement) && placement.showCmd == SW_MAXIMIZE))) {
                 // Maximized borderless windows should use the monitor work area.
-                HMONITOR hMonitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
+                HMONITOR hMonitor = MonitorFromRect(&params->rgrc[0], MONITOR_DEFAULTTONEAREST);
                 if (!hMonitor) {
-                    // The returned monitor can be null when restoring from minimized, so use the last coordinates.
+                    hMonitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
+                }
+                if (!hMonitor && GetWindowPlacement(hwnd, &placement)) {
+                    hMonitor = MonitorFromRect(&placement.rcNormalPosition, MONITOR_DEFAULTTONEAREST);
+                }
+                if (!hMonitor) {
+                    // Fallback to the last windowed coordinates if Win32 had no placement monitor.
                     const POINT pt = { data->window->windowed.x, data->window->windowed.y };
                     hMonitor = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
                 }

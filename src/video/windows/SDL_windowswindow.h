@@ -86,6 +86,7 @@ struct SDL_WindowData
     bool windowed_mode_was_maximized;
     bool in_window_deactivation;
     bool force_ws_maximizebox;
+    bool in_borderless_realign;
     bool disable_move_size_events;
     bool showing_window;
     int in_modal_loop;
