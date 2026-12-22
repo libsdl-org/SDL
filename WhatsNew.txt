@@ -105,6 +105,7 @@ General:
   - SDL_PROP_TEXTINPUT_MAX_LENGTH_NUMBER
   - SDL_PROP_TEXTINPUT_KEYBOARD_MARGIN_NUMBER
 * Added SDL_HINT_TEXTINPUT_KEYBOARD_MARGIN to control the spacing between the on-screen keyboard and text input areas
+* Added SDL_KMOD_SHORTCUT to handle Cmd shortcuts on macOS and Ctrl shortcuts on other platforms
 * Added gesture hold events for client-side kinetic scrolling on Wayland and X11
   - SDL_EVENT_HOLD_BEGIN
   - SDL_EVENT_HOLD_END

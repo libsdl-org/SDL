@@ -2291,6 +2291,7 @@ SDL_AppResult SDLTest_CommonEventMainCallbacks(SDLTest_CommonState *state, const
     }
     case SDL_EVENT_KEY_DOWN:
     {
+        bool withShortcut = !!(event->key.mod & SDL_KMOD_SHORTCUT);
         bool withControl = !!(event->key.mod & SDL_KMOD_CTRL);
         bool withShift = !!(event->key.mod & SDL_KMOD_SHIFT);
         bool withAlt = !!(event->key.mod & SDL_KMOD_ALT);
@@ -2422,9 +2423,9 @@ SDL_AppResult SDLTest_CommonEventMainCallbacks(SDLTest_CommonState *state, const
                 SDL_SetPrimarySelectionText("SDL rocks!\nYou know it!");
                 SDL_Log("Copied text to primary selection");
 
-            } else if (withControl) {
+            } else if (withShortcut) {
                 if (withShift) {
-                    /* Ctrl-Shift-C copy screenshot! */
+                    /* Cmd/Ctrl-Shift-C copy screenshot! */
                     SDL_Window *window = SDL_GetWindowFromEvent(event);
                     if (window) {
                         for (i = 0; i < state->num_windows; ++i) {
@@ -2434,7 +2435,7 @@ SDL_AppResult SDLTest_CommonEventMainCallbacks(SDLTest_CommonState *state, const
                         }
                     }
                 } else {
-                    /* Ctrl-C copy awesome text! */
+                    /* Cmd/Ctrl-C copy awesome text! */
                     SDL_SetClipboardText("SDL rocks!\nYou know it!");
                     SDL_Log("Copied text to clipboard");
                 }
@@ -2452,12 +2453,12 @@ SDL_AppResult SDLTest_CommonEventMainCallbacks(SDLTest_CommonState *state, const
                 }
                 SDL_free(text);
 
-            } else if (withControl) {
+            } else if (withShortcut) {
                 if (withShift) {
-                    /* Ctrl-Shift-V paste screenshot! */
+                    /* Cmd/Ctrl-Shift-V paste screenshot! */
                     SDLTest_PasteScreenShot();
                 } else {
-                    /* Ctrl-V paste awesome text! */
+                    /* Cmd/Ctrl-V paste awesome text! */
                     char *text = SDL_GetClipboardText();
                     if (*text) {
                         SDL_Log("Clipboard: %s", text);

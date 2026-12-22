@@ -345,4 +345,17 @@ typedef Uint16 SDL_Keymod;
 #define SDL_KMOD_ALT    (SDL_KMOD_LALT | SDL_KMOD_RALT)     /**< Any Alt key is down. */
 #define SDL_KMOD_GUI    (SDL_KMOD_LGUI | SDL_KMOD_RGUI)     /**< Any GUI key is down. */
 
+/**
+ * The modifier used for application shortcuts like copy and paste on this platform.
+ *
+ * This is the Command key (SDL_KMOD_GUI) on Apple platforms and the Ctrl key (SDL_KMOD_CTRL) everywhere else. You should use this for shortcuts that are equivalent on the different platforms, like Cmd+C on macOS and Ctrl-C on Windows and Linux.
+ *
+ * \since This macro is available since SDL 3.6.0.
+ */
+#ifdef SDL_PLATFORM_APPLE
+#define SDL_KMOD_SHORTCUT   SDL_KMOD_GUI
+#else
+#define SDL_KMOD_SHORTCUT   SDL_KMOD_CTRL
+#endif
+
 #endif /* SDL_keycode_h_ */
