@@ -1661,8 +1661,13 @@ static Uint8 *Map1toN(const SDL_Palette *pal, Uint8 Rmod, Uint8 Gmod, Uint8 Bmod
         Uint8 G = (Uint8)((pal->colors[i].g * Gmod) / 255);
         Uint8 B = (Uint8)((pal->colors[i].b * Bmod) / 255);
         Uint8 A = (Uint8)((pal->colors[i].a * Amod) / 255);
-        ASSEMBLE_RGBA(&map[i * bpp], SDL_BYTESPERPIXEL(dst->format), dst, (Uint32)R,
-                      (Uint32)G, (Uint32)B, (Uint32)A);
+        if (SDL_ISPIXELFORMAT_10BIT(dst->format)) {
+            Uint32 pixel = SDL_MapRGBA(dst, NULL, R, G, B, A);
+            SDL_memcpy(&map[i * bpp], &pixel, sizeof(pixel));
+        } else {
+            ASSEMBLE_RGBA(&map[i * bpp], SDL_BYTESPERPIXEL(dst->format), dst, (Uint32)R,
+                          (Uint32)G, (Uint32)B, (Uint32)A);
+        }
     }
     return map;
 }
