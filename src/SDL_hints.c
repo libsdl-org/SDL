@@ -182,17 +182,20 @@ bool SDL_ResetHint(const char *name)
 
     SDL_Hint *hint = (SDL_Hint *)SDL_GetPointerProperty(hints, name, NULL);
     if (hint) {
-        if ((!env && hint->value) || (env && !hint->value) || (env && SDL_strcmp(env, hint->value) != 0)) {
+        // Reset the hint before calling the callbacks, so they see the default value
+        char *old_value = hint->value;
+        hint->value = NULL;
+        hint->priority = SDL_HINT_DEFAULT;
+
+        if ((!env && old_value) || (env && !old_value) || (env && SDL_strcmp(env, old_value) != 0)) {
             for (SDL_HintWatch *entry = hint->callbacks; entry;) {
                 // Save the next entry in case this one is deleted
                 SDL_HintWatch *next = entry->next;
-                entry->callback(entry->userdata, name, hint->value, env);
+                entry->callback(entry->userdata, name, old_value, env);
                 entry = next;
             }
         }
-        SDL_free(hint->value);
-        hint->value = NULL;
-        hint->priority = SDL_HINT_DEFAULT;
+        SDL_free(old_value);
         result = true;
     }
 
@@ -220,18 +223,22 @@ static void SDLCALL ResetHintsCallback(void *userdata, SDL_PropertiesID hints, c
     }
 
     const char *env = GetHintEnvironmentVariable(name);
-    if ((!env && hint->value) || (env && !hint->value) || (env && SDL_strcmp(env, hint->value) != 0)) {
+
+    // Reset the hint before calling the callbacks, so they see the default value
+    char *old_value = hint->value;
+    hint->value = NULL;
+    hint->priority = SDL_HINT_DEFAULT;
+
+    if ((!env && old_value) || (env && !old_value) || (env && SDL_strcmp(env, old_value) != 0)) {
         SDL_HintWatch *entry = hint->callbacks;
         while (entry) {
             // Save the next entry in case this one is deleted
             SDL_HintWatch *next = entry->next;
-            entry->callback(entry->userdata, name, hint->value, env);
+            entry->callback(entry->userdata, name, old_value, env);
             entry = next;
         }
     }
-    SDL_free(hint->value);
-    hint->value = NULL;
-    hint->priority = SDL_HINT_DEFAULT;
+    SDL_free(old_value);
 
 #ifdef SDL_PLATFORM_ANDROID
     if (SDL_strcmp(name, SDL_HINT_ANDROID_ALLOW_RECREATE_ACTIVITY) == 0) {
