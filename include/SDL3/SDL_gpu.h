@@ -3652,7 +3652,7 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
  * [WebGPU spec](https://www.w3.org/TR/WGSL/#alignment-and-size)
  * for more.
  *
- * Also note that WebGPU does not vertex-stage writes. This is a limitation of
+ * Also note that WebGPU does not support vertex-stage writes. This is a limitation of
  * WebGPU. 
  *
  * Also also note that R/W storage textures can't have any other usages
