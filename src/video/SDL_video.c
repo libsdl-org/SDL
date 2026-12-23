@@ -3711,6 +3711,12 @@ static SDL_Surface *SDL_CreateWindowFramebuffer(SDL_Window *window)
     SDL_GetWindowSizeInPixels(window, &w, &h);
 
     if (window->framebuffer_type == SDL_WINDOW_FRAMEBUFFER_NONE) {
+        // The window can't have both a renderer and a separate framebuffer
+        if (SDL_GetRenderer(window)) {
+            SDL_SetError("Window already has an associated renderer");
+            return NULL;
+        }
+
         if (ShouldAttemptTextureFramebuffer()) {
             if (SDL_CreateWindowTexture(_this, window, &format, &pixels, &pitch)) {
                 window->framebuffer_type = SDL_WINDOW_FRAMEBUFFER_TEXTURE;
