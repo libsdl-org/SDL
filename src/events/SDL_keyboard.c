@@ -93,6 +93,11 @@ bool SDL_InitKeyboard(void)
 
     SDL_keyboard_names = SDL_CreateHashTable(0, true, SDL_HashID, SDL_KeyMatchID, SDL_DestroyHashValue, NULL);
 
+#ifdef SDL_PLATFORM_MACOS
+    // macOS has no Num Lock state, the keypad always generates numbers
+    SDL_keyboard.modstate |= SDL_KMOD_NUM;
+#endif
+
     return true;
 }
 
@@ -618,7 +623,11 @@ static bool SDL_SendKeyboardKeyInternal(Uint64 timestamp, Uint32 flags, SDL_Keyb
         if (SDL_EVENT_KEY_DOWN == type) {
             switch (keycode) {
             case SDLK_NUMLOCKCLEAR:
+#ifdef SDL_PLATFORM_MACOS
+                // On macOS this is the Clear key and Num Lock is always on
+#else
                 keyboard->modstate ^= SDL_KMOD_NUM;
+#endif
                 break;
             case SDLK_CAPSLOCK:
                 keyboard->modstate ^= SDL_KMOD_CAPS;
