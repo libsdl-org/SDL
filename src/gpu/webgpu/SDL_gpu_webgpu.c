@@ -2167,7 +2167,7 @@ static void WEBGPU_INTERNAL_GenerateBindGroupLayoutsForCurrentGraphicsBinds(WebG
             WGPUBindGroupLayoutEntry storageTextureEntry = {
                 .binding = offsetVert++,
                 .storageTexture = {
-                    .access = WGPUStorageTextureAccess_ReadOnly, // FIXME: WebGPU doesn't allow storage writes in the vertex stage. :steamsad:
+                    .access = WGPUStorageTextureAccess_ReadOnly, // FIXME: WebGPU doesn't allow storage writes in the vertex stage.
                     .format = SDLToWebGPU_TextureFormat[textureViewVert->parent->format],
                     .viewDimension = SDLToWebGPU_TextureTypeToViewDimension[textureViewVert->parent->type],
                 },
