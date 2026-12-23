@@ -3652,8 +3652,12 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
  * [WebGPU spec](https://www.w3.org/TR/WGSL/#alignment-and-size)
  * for more.
  *
- * Also note that WebGPU does not support atomic functions in the vertex
- * stage.
+ * Also note that WebGPU does not support vertex-stage writes. This is a limitation of
+ * WebGPU. 
+ *
+ * Also also note that R/W storage textures can't have any other usages
+ * than `SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_***`. This is a limitation of 
+ * WebGPU.
  *
  * **Example**
  *
@@ -4279,6 +4283,11 @@ extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass(
  *
  * Note that atomic writes to textures in fragment shaders are not supported
  * on Apple devices. Use these at your own risk.
+ *
+ * Also note that the WebGPU backend does not support vertex writes. This is
+ * a limitation of WebGPU. If you plan on using the WebGPU backend, keep this
+ * in mind!
+ *
  *
  * \param command_buffer a command buffer.
  * \param render_pass_info a struct describing the state of the render pass.
@@ -4998,6 +5007,9 @@ extern SDL_DECLSPEC SDL_GPUCopyPass * SDLCALL SDL_BeginGPUCopyPass(
  * All operations related to copying to or from buffers or textures take place
  * inside a copy pass. You must not begin another copy pass, or a render pass
  * or compute pass before ending the copy pass.
+ *
+ * Note that the WebGPU backend does not support timestamps for copy passes.
+ * This is a limitation of WebGPU.
  *
  * \param command_buffer a command buffer.
  * \param copy_pass_info a struct describing the state of the copy pass.

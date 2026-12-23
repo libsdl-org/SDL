@@ -5,7 +5,7 @@ We have introduced a few new functions to the GPU API in 3.6 to cover highly req
 There were two main oversights in SDL_BeginGPURenderPass. The first was that the depth texture layer was represented as a Uint8, so only layers up to 255 could be represented.
 The second was that the API didn't support storage writes in the vertex and fragment shaders. This opens up certain advanced techniques like order-independent transparency.
 
-SDL_CreateGPUShader2 has been introduced to support storage writes in the vertex and fragment shaders. Please note that certain platforms do not support atomic writes of particular resources types in particular stages. This is discussed further in the header documentation.
+SDL_CreateGPUShader2 has been introduced to support storage writes in the vertex and fragment shaders. Please note that the WebGPU backend does not support vertex writes. This is discussed further in the header documentation.
 
 All three of the pass functions now take a corresponding pass info struct to simplify the function calls. Furthermore, these structs take SDL_PropertiesID, so in the future we could extend features without adding a new API call.
 
@@ -100,3 +100,7 @@ float milliseconds = (end_timestamp - start_timestamp) * timestamp_frequency / 1
 That would be because tile-based graphics architectures (like phones, or any modern Apple device) do not support this. At any rate, sampling timestamps is noisy and can fail under specific circumstances. Please use them only for rough profiling information and do not use them for rendering-critical behavior.
 
 Note that if SDL_GetGPUTimestampFrequency returns 0, it indicates that the device does not support timestamps and any timestamp queries should be expected to fail. If you use timestamp queries you are expected to handle this in your application.
+
+*Why are my timestamps so imprecise on WebGPU?*
+
+WebGPU intentionally limits timestamp precision to prevent timing-based fingerprinting. This helps preserve your anonymity on the Web, but it does come with the side effect of imprecise timestamp results. If you need extremely precise timestamp results, do not use the WebGPU backend.
