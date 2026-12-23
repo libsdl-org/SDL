@@ -143,8 +143,14 @@ bool SDL_MixAudio(Uint8 *dst, const Uint8 *src, SDL_AudioFormat format, Uint32 l
 {
     int volume = (int)SDL_roundf(fvolume * MIX_MAXVOLUME);
 
-    if (volume == 0) {
-        return true;
+    if (SDL_AUDIO_ISFLOAT(format)) {
+        if (fvolume == 0.0f) {
+            return true;
+        }
+    } else {
+        if (volume == 0) {
+            return true;
+        }
     }
 
     if (format == SDL_AUDIO_F32) {
