@@ -50,21 +50,43 @@ typedef struct
 {
     SDL_Surface *surface;
     SDL_Surface *window;
+    bool window_retained;
 } SW_RenderData;
+
+static void SW_SetOutputSurface(SW_RenderData *data, SDL_Surface *surface)
+{
+    bool retained = false;
+    if (surface && !(surface->internal_flags & SDL_INTERNAL_SURFACE_DONTFREE)) {
+        // This isn't a window surface, so keep a reference to it while we're using it for output.
+        ++surface->refcount;
+        retained = true;
+    }
+
+    if (data->window_retained) {
+        SDL_DestroySurface(data->window);
+    }
+
+    // Draw to the new output surface if we aren't using a render target
+    if (data->surface == data->window) {
+        data->surface = surface;
+    }
+    data->window = surface;
+    data->window_retained = retained;
+}
 
 static SDL_Surface *SW_ActivateRenderer(SDL_Renderer *renderer)
 {
     SW_RenderData *data = (SW_RenderData *)renderer->internal;
     SDL_Window *window = renderer->window;
 
-    if (!data->surface) {
-        data->surface = data->window;
-    }
-    if (window && (!data->surface || !window->surface_valid)) {
+    if (window && (!data->window || !window->surface_valid)) {
         SDL_Surface *surface = SDL_GetWindowSurface(window);
         if (surface) {
-            data->surface = data->window = surface;
+            SW_SetOutputSurface(data, surface);
         }
+    }
+    if (!data->surface) {
+        data->surface = data->window;
     }
     return data->surface;
 }
@@ -74,8 +96,7 @@ static void SW_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *event)
     SW_RenderData *data = (SW_RenderData *)renderer->internal;
 
     if (event->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
-        data->surface = NULL;
-        data->window = NULL;
+        SW_SetOutputSurface(data, NULL);
     }
 }
 
@@ -83,12 +104,12 @@ static bool SW_GetOutputSize(SDL_Renderer *renderer, int *w, int *h)
 {
     SW_RenderData *data = (SW_RenderData *)renderer->internal;
 
-    if (data->surface) {
+    if (data->window) {
         if (w) {
-            *w = data->surface->w;
+            *w = data->window->w;
         }
         if (h) {
-            *h = data->surface->h;
+            *h = data->window->h;
         }
         return true;
     }
@@ -1058,6 +1079,9 @@ static void SW_DestroyRenderer(SDL_Renderer *renderer)
     if (window) {
         SDL_DestroyWindowSurface(window);
     }
+    if (data->window_retained) {
+        SDL_DestroySurface(data->window);
+    }
     SDL_free(data);
 }
 
@@ -1174,9 +1198,8 @@ bool SW_UpdateRendererSurface(SDL_Renderer *renderer, SDL_Surface *surface)
         }
     }
 
-    if (data->surface != surface) {
-        data->surface = surface;
-        data->window = surface;
+    if (data->window != surface) {
+        SW_SetOutputSurface(data, surface);
 
         if (surface) {
             renderer->num_texture_formats = 0;
@@ -1213,8 +1236,7 @@ bool SW_CreateRendererForSurface(SDL_Renderer *renderer, SDL_Surface *surface, S
     if (!data) {
         return false;
     }
-    data->surface = surface;
-    data->window = surface;
+    SW_SetOutputSurface(data, surface);
 
     renderer->WindowEvent = SW_WindowEvent;
     renderer->GetOutputSize = SW_GetOutputSize;
