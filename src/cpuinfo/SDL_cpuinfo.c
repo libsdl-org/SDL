@@ -25,7 +25,11 @@
 
 #if defined(SDL_PLATFORM_WINDOWS)
 #include "../core/windows/SDL_windows.h"
+
+#ifndef ALL_PROCESSOR_GROUPS
+#define ALL_PROCESSOR_GROUPS    0xFFFF
 #endif
+#endif // SDL_PLATFORM_WINDOWS
 
 // CPU feature detection for SDL
 
@@ -667,6 +671,16 @@ int SDL_GetNumLogicalCPUCores(void)
         }
 #endif
 #if defined(SDL_PLATFORM_WINDOWS)
+        if (SDL_NumLogicalCPUCores <= 0) {
+            typedef DWORD (WINAPI *pfnGetActiveProcessorCount)(WORD GroupNumber);
+            HMODULE kernel32 = GetModuleHandle(TEXT("kernel32.dll"));
+            if (kernel32) {
+                pfnGetActiveProcessorCount pGetActiveProcessorCount = (pfnGetActiveProcessorCount)GetProcAddress(kernel32, "GetActiveProcessorCount");
+                if (pGetActiveProcessorCount) {
+                    SDL_NumLogicalCPUCores = (int)pGetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+                }
+            }
+        }
         if (SDL_NumLogicalCPUCores <= 0) {
             SYSTEM_INFO info;
             GetSystemInfo(&info);
