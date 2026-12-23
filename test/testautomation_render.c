@@ -2070,9 +2070,13 @@ static int SDLCALL render_testTextureState(void *arg)
     dst.y += 1;
 
     /* Step 3: nearest stretch */
+    // Offset by a quarter pixel so the pixel center doesn't sample exactly on the texel boundary,
+    // where the nearest texel chosen varies between implementations.
+    dst.x = -0.25f;
     dst.w = 1;
     SDL_SetTextureScaleMode(texture, SDL_SCALEMODE_NEAREST);
     SDL_RenderTexture(renderer, texture, NULL, &dst);
+    dst.x = 0.0f;
     dst.y += 1;
 
     /* Step 4: linear stretch */
