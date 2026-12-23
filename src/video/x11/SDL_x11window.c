@@ -2005,6 +2005,13 @@ static SDL_FullscreenResult X11_SetWindowFullscreenLegacy(SDL_VideoDevice *_this
         X11_XResizeWindow(display, data->xwindow, rect.w, rect.h);
         X11_XRaiseWindow(display, data->xwindow);
     } else {
+        // Use the position set while fullscreen, if any.
+        if (data->fs_repositioned) {
+            window->floating.x = window->windowed.x = window->pending.x;
+            window->floating.y = window->windowed.y = window->pending.y;
+            data->fs_repositioned = false;
+        }
+
         data->pending_operation |= X11_PENDING_OP_MOVE | X11_PENDING_OP_RESIZE;
         data->expected.x = window->windowed.x;
         data->expected.y = window->windowed.y;
