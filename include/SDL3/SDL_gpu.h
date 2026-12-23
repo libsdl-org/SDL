@@ -3652,11 +3652,11 @@ extern SDL_DECLSPEC SDL_GPUShader * SDLCALL SDL_CreateGPUShader(
  * [WebGPU spec](https://www.w3.org/TR/WGSL/#alignment-and-size)
  * for more.
  *
- * Also note that WebGPU does not support vertex-stage writes. This is a limitation of
- * WebGPU. 
+ * Also note that WebGPU does not support vertex-stage writes. This is a
+ * limitation of WebGPU.
  *
- * Also also note that R/W storage textures can't have any other usages
- * than `SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_***`. This is a limitation of 
+ * Also also note that R/W storage textures can't have any other usages than
+ * `SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_***`. This is a limitation of
  * WebGPU.
  *
  * **Example**
@@ -4284,10 +4284,9 @@ extern SDL_DECLSPEC SDL_GPURenderPass * SDLCALL SDL_BeginGPURenderPass(
  * Note that atomic writes to textures in fragment shaders are not supported
  * on Apple devices. Use these at your own risk.
  *
- * Also note that the WebGPU backend does not support vertex writes. This is
- * a limitation of WebGPU. If you plan on using the WebGPU backend, keep this
- * in mind!
- *
+ * Also note that the WebGPU backend does not support vertex writes. This is a
+ * limitation of WebGPU. If you plan on using the WebGPU backend, keep this in
+ * mind!
  *
  * \param command_buffer a command buffer.
  * \param render_pass_info a struct describing the state of the render pass.
