@@ -65,6 +65,13 @@ SDL_SW_YUVTexture *SDL_SW_CreateYUVTexture(SDL_PixelFormat format, SDL_Colorspac
             SDL_SW_DestroyYUVTexture(swdata);
             return NULL;
         }
+        // Plane offsets and copy lengths are calculated with int math
+        if (dst_size > SDL_MAX_SINT32) {
+            SDL_SetError("YUV texture too large");
+            SDL_SW_DestroyYUVTexture(swdata);
+            return NULL;
+        }
+        swdata->size = dst_size;
         swdata->pixels = (Uint8 *)SDL_aligned_alloc(SDL_GetSIMDAlignment(), dst_size);
         if (!swdata->pixels) {
             SDL_SW_DestroyYUVTexture(swdata);
@@ -136,8 +143,7 @@ bool SDL_SW_UpdateYUVTexture(SDL_SW_YUVTexture *swdata, const SDL_Rect *rect,
     case SDL_PIXELFORMAT_I0FL:
         if (rect->x == 0 && rect->y == 0 &&
             rect->w == swdata->w && rect->h == swdata->h && pitch == swdata->pitches[0]) {
-            SDL_memcpy(swdata->pixels, pixels,
-                       (size_t)(swdata->h * swdata->w * bpp) + 2 * ((swdata->h + 1) / 2) * ((swdata->w + 1) / 2) * bpp);
+            SDL_memcpy(swdata->pixels, pixels, swdata->size);
         } else {
             Uint8 *src, *dst;
             int row;
@@ -181,7 +187,7 @@ bool SDL_SW_UpdateYUVTexture(SDL_SW_YUVTexture *swdata, const SDL_Rect *rect,
     case SDL_PIXELFORMAT_I4FL:
         if (rect->x == 0 && rect->y == 0 &&
             rect->w == swdata->w && rect->h == swdata->h && pitch == swdata->pitches[0]) {
-            SDL_memcpy(swdata->pixels, pixels, (size_t)(swdata->h * pitch * 3));
+            SDL_memcpy(swdata->pixels, pixels, swdata->size);
         } else {
             Uint8 *src, *dst;
             int row;
@@ -239,9 +245,9 @@ bool SDL_SW_UpdateYUVTexture(SDL_SW_YUVTexture *swdata, const SDL_Rect *rect,
     case SDL_PIXELFORMAT_NV12:
     case SDL_PIXELFORMAT_NV21:
     {
-        if (rect->x == 0 && rect->y == 0 && rect->w == swdata->w && rect->h == swdata->h) {
-            SDL_memcpy(swdata->pixels, pixels,
-                       (size_t)(swdata->h * swdata->w) + 2 * ((swdata->h + 1) / 2) * ((swdata->w + 1) / 2));
+        if (rect->x == 0 && rect->y == 0 &&
+            rect->w == swdata->w && rect->h == swdata->h && pitch == swdata->pitches[0]) {
+            SDL_memcpy(swdata->pixels, pixels, swdata->size);
         } else {
 
             Uint8 *src, *dst;

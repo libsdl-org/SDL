@@ -33,6 +33,7 @@ struct SDL_SW_YUVTexture
     SDL_PixelFormat target_format;
     int w, h;
     Uint8 *pixels;
+    size_t size;
 
     // These are just so we don't have to allocate them separately
     int pitches[3];
