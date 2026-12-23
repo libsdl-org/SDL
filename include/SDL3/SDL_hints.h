@@ -3324,11 +3324,15 @@ extern "C" {
  * - "PortraitUpsideDown"
  *
  * If this hint isn't set, Android uses the orientation from the activity's
- * android:screenOrientation in the manifest, if any. Otherwise a resizable window allows all orientations, and a window that isn't resizable is landscape if it is wider than it is tall, and portrait otherwise.
+ * android:screenOrientation in the manifest, if any. Otherwise a resizable
+ * window allows all orientations, and a window that isn't resizable is
+ * landscape if it is wider than it is tall, and portrait otherwise.
  *
- * On iOS the orientations are limited to those in the application's Info.plist, and "PortraitUpsideDown" is never allowed on iPhone.
+ * On iOS the orientations are limited to those in the application's
+ * Info.plist, and "PortraitUpsideDown" is never allowed on iPhone.
  *
- * This hint can be set anytime, and affects existing windows. This hint should only be set on the main thread.
+ * This hint can be set anytime, and affects existing windows. This hint
+ * should only be set on the main thread.
  *
  * \since This hint is available since SDL 3.2.0.
  */
