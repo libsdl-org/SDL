@@ -405,6 +405,8 @@ static Uint64 GetServiceEntryID(io_service_t service)
     return entry_id;
 }
 
+static void JoystickDeviceWasRemovedEntry(recDevice *device);
+
 static void JoystickDeviceWasRemoved(io_service_t service)
 {
     recDevice *device;
@@ -416,14 +418,16 @@ static void JoystickDeviceWasRemoved(io_service_t service)
 
     DARWIN_RemoveKnownDevice(entry_id);
 
+    // A device with several controller collections has one recDevice per collection
     for (device = gpDeviceList; device; device = device->pNext) {
         if (!device->removed && device->entry_id == entry_id) {
-            break;
+            JoystickDeviceWasRemovedEntry(device);
         }
     }
-    if (!device) {
-        return;
-    }
+}
+
+static void JoystickDeviceWasRemovedEntry(recDevice *device)
+{
     device->removed = true;
 
     ReleaseDeviceRef(device);
@@ -632,6 +636,70 @@ static void AddHIDElement(const void *value, void *parameter)
     }
 }
 
+static bool IsControllerCollection(IOHIDElementRef element)
+{
+    if (IOHIDElementGetType(element) != kIOHIDElementTypeCollection ||
+        IOHIDElementGetCollectionType(element) != kIOHIDElementCollectionTypeApplication ||
+        IOHIDElementGetUsagePage(element) != kHIDPage_GenericDesktop) {
+        return false;
+    }
+
+    const uint32_t usage = IOHIDElementGetUsage(element);
+    return (usage == kHIDUsage_GD_Joystick ||
+            usage == kHIDUsage_GD_GamePad ||
+            usage == kHIDUsage_GD_MultiAxisController);
+}
+
+// Find the controller collection at the given index, skipping any nested inside another one
+static IOHIDElementRef GetControllerCollection(CFArrayRef elements, int index, int *count)
+{
+    const CFIndex num_elements = CFArrayGetCount(elements);
+    int num_collections = 0;
+
+    for (CFIndex i = 0; i < num_elements; ++i) {
+        IOHIDElementRef element = (IOHIDElementRef)CFArrayGetValueAtIndex(elements, i);
+        if (!element || CFGetTypeID(element) != IOHIDElementGetTypeID() || !IsControllerCollection(element)) {
+            continue;
+        }
+
+        bool nested = false;
+        for (IOHIDElementRef parent = IOHIDElementGetParent(element); parent; parent = IOHIDElementGetParent(parent)) {
+            if (IsControllerCollection(parent)) {
+                nested = true;
+                break;
+            }
+        }
+        if (nested) {
+            continue;
+        }
+
+        if (num_collections == index) {
+            return element;
+        }
+        ++num_collections;
+    }
+
+    if (count) {
+        *count = num_collections;
+    }
+    return NULL;
+}
+
+// Multi-port adapters like the Mayflash DolphinBar report each controller as a separate
+// top level collection in a single HID device. Other platforms split these into separate
+// devices, so do the same here, otherwise all the controllers are merged together.
+static int GetControllerCollectionCount(IOHIDDeviceRef hidDevice)
+{
+    int count = 0;
+
+    CFArrayRef elements = IOHIDDeviceCopyMatchingElements(hidDevice, NULL, kIOHIDOptionsTypeNone);
+    if (elements) {
+        GetControllerCollection(elements, -1, &count);
+        CFRelease(elements);
+    }
+    return count;
+}
+
 static int GetSteamVirtualGamepadSlot(Uint16 vendor_id, Uint16 product_id, const char *product_string)
 {
     int slot = -1;
@@ -655,7 +723,8 @@ static bool IsControlledBy360ControllerDriver(IOHIDDeviceRef hidDevice)
     return controlled_by_360controller;
 }
 
-static bool GetDeviceInfo(IOHIDDeviceRef hidDevice, recDevice *pDevice)
+// collection is the controller collection to use, or -1 to use the whole device
+static bool GetDeviceInfo(IOHIDDeviceRef hidDevice, recDevice *pDevice, int collection)
 {
     Sint32 vendor = 0;
     Sint32 product = 0;
@@ -731,10 +800,23 @@ static bool GetDeviceInfo(IOHIDDeviceRef hidDevice, recDevice *pDevice)
 
     array = IOHIDDeviceCopyMatchingElements(hidDevice, NULL, kIOHIDOptionsTypeNone);
     if (array) {
-        AddHIDElements(array, pDevice);
+        if (collection < 0) {
+            AddHIDElements(array, pDevice);
+        } else {
+            IOHIDElementRef element = GetControllerCollection(array, collection, NULL);
+            if (element) {
+                CFArrayRef children = IOHIDElementGetChildren(element);
+                if (children) {
+                    AddHIDElements(children, pDevice);
+                }
+            }
+        }
         CFRelease(array);
     }
 
+    if (collection >= 0 && pDevice->elements == 0) {
+        return false;
+    }
     return true;
 }
 
@@ -748,6 +830,48 @@ static bool JoystickHandledByMFi(IOHIDDeviceRef ioHIDDeviceObject)
     }
 #endif
     return false;
+}
+
+static void AddJoystickDevice(IOHIDDeviceRef ioHIDDeviceObject, Uint64 entry_id, int collection)
+{
+    recDevice *device = (recDevice *)SDL_calloc(1, sizeof(recDevice));
+    if (!device) {
+        return;
+    }
+    device->entry_id = entry_id;
+
+    // GetDeviceInfo() retains the device if it's one we care about
+    if (!GetDeviceInfo(ioHIDDeviceObject, device, collection)) {
+        FreeDevice(device);
+        return; // not a device we care about, probably.
+    }
+
+    if (IOHIDDeviceOpen(device->deviceRef, kIOHIDOptionsTypeNone) != kIOReturnSuccess) {
+        FreeDevice(device);
+        return;
+    }
+    device->opened = true;
+
+    // We have to do some storage of the io_service_t for SDL_OpenHapticFromJoystick
+    if (collection <= 0) {
+        io_service_t ioservice = IOHIDDeviceGetService(device->deviceRef);
+        if ((ioservice) && (FFIsForceFeedback(ioservice) == FF_OK)) {
+            device->ffservice = ioservice;
+        }
+    }
+
+    // Add device to the end of the list
+    if (!gpDeviceList) {
+        gpDeviceList = device;
+    } else {
+        recDevice *curdevice;
+
+        curdevice = gpDeviceList;
+        while (curdevice->pNext) {
+            curdevice = curdevice->pNext;
+        }
+        curdevice->pNext = device;
+    }
 }
 
 static void JoystickDeviceWasAdded(io_service_t service)
@@ -779,44 +903,22 @@ static void JoystickDeviceWasAdded(io_service_t service)
         return;
     }
 
-    device = (recDevice *)SDL_calloc(1, sizeof(recDevice));
-    if (!device) {
+    const int num_collections = GetControllerCollectionCount(ioHIDDeviceObject);
+    if (num_collections > 1) {
+        // Each controller gets its own device object, so it can be opened and closed independently
+        AddJoystickDevice(ioHIDDeviceObject, entry_id, 0);
         CFRelease(ioHIDDeviceObject);
-        return;
-    }
-    device->entry_id = entry_id;
 
-    // GetDeviceInfo() retains the device if it's one we care about
-    bool supported = GetDeviceInfo(ioHIDDeviceObject, device);
-    CFRelease(ioHIDDeviceObject);
-    if (!supported) {
-        FreeDevice(device);
-        return; // not a device we care about, probably.
-    }
-
-    if (IOHIDDeviceOpen(device->deviceRef, kIOHIDOptionsTypeNone) != kIOReturnSuccess) {
-        FreeDevice(device);
-        return;
-    }
-    device->opened = true;
-
-    // We have to do some storage of the io_service_t for SDL_OpenHapticFromJoystick
-    io_service_t ioservice = IOHIDDeviceGetService(device->deviceRef);
-    if ((ioservice) && (FFIsForceFeedback(ioservice) == FF_OK)) {
-        device->ffservice = ioservice;
-    }
-
-    // Add device to the end of the list
-    if (!gpDeviceList) {
-        gpDeviceList = device;
-    } else {
-        recDevice *curdevice;
-
-        curdevice = gpDeviceList;
-        while (curdevice->pNext) {
-            curdevice = curdevice->pNext;
+        for (int i = 1; i < num_collections; ++i) {
+            ioHIDDeviceObject = IOHIDDeviceCreate(kCFAllocatorDefault, service);
+            if (ioHIDDeviceObject) {
+                AddJoystickDevice(ioHIDDeviceObject, entry_id, i);
+                CFRelease(ioHIDDeviceObject);
+            }
         }
-        curdevice->pNext = device;
+    } else {
+        AddJoystickDevice(ioHIDDeviceObject, entry_id, -1);
+        CFRelease(ioHIDDeviceObject);
     }
 }
 
