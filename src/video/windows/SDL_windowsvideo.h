@@ -574,6 +574,12 @@ struct SDL_VideoData
                                         UINT             *dpiX,
                                         UINT             *dpiY );
     HRESULT (WINAPI *SetProcessDpiAwareness)(PROCESS_DPI_AWARENESS dpiAwareness);
+
+    // Clipboard functions
+    SDL_SharedObject *shlwapiDLL;
+    HRESULT (WINAPI *UrlCreateFromPathW)(PCWSTR pszPath, PWSTR pszUrl, DWORD *pcchUrl, DWORD dwFlags);
+    HRESULT (WINAPI *UrlCreateFromPathA)(PCSTR pszPath, PSTR pszUrl, DWORD *pcchUrl, DWORD dwFlags);
+    HRESULT (WINAPI *PathCreateFromUrlW)(PCWSTR pszUrl, PWSTR pszPath,DWORD *pcchPath, DWORD dwFlags);
     /* *INDENT-ON* */ // clang-format on
 #endif                // !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
 
