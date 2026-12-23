@@ -31,147 +31,6 @@
 
 // Functions to perform alpha blended blitting
 
-// N->1 blending with per-surface alpha
-static void BlitNto1SurfaceAlpha(SDL_BlitInfo *info)
-{
-    int width = info->dst_w;
-    int height = info->dst_h;
-    Uint8 *src = info->src;
-    int srcskip = info->src_skip;
-    Uint8 *dst = info->dst;
-    int dstskip = info->dst_skip;
-    Uint8 *palmap = info->table;
-    const SDL_PixelFormatDetails *srcfmt = info->src_fmt;
-    const SDL_Color *dstpal = info->dst_pal->colors;
-    int srcbpp = srcfmt->bytes_per_pixel;
-    Uint32 Pixel;
-    unsigned sR, sG, sB;
-    unsigned dR, dG, dB;
-    const unsigned A = info->a;
-
-    while (height--) {
-        /* *INDENT-OFF* */ // clang-format off
-        DUFFS_LOOP(
-        {
-        DISEMBLE_RGB(src, srcbpp, srcfmt, Pixel, sR, sG, sB);
-        dR = dstpal[*dst].r;
-        dG = dstpal[*dst].g;
-        dB = dstpal[*dst].b;
-        ALPHA_BLEND_RGB(sR, sG, sB, A, dR, dG, dB);
-        dR &= 0xff;
-        dG &= 0xff;
-        dB &= 0xff;
-        // Pack RGB into 8bit pixel
-        if ( palmap == NULL ) {
-            *dst = (Uint8)(((dR>>5)<<(3+2))|((dG>>5)<<(2))|((dB>>6)<<(0)));
-        } else {
-            *dst = palmap[((dR>>5)<<(3+2))|((dG>>5)<<(2))|((dB>>6)<<(0))];
-        }
-        dst++;
-        src += srcbpp;
-        },
-        width);
-        /* *INDENT-ON* */ // clang-format on
-        src += srcskip;
-        dst += dstskip;
-    }
-}
-
-// N->1 blending with pixel alpha
-static void BlitNto1PixelAlpha(SDL_BlitInfo *info)
-{
-    int width = info->dst_w;
-    int height = info->dst_h;
-    Uint8 *src = info->src;
-    int srcskip = info->src_skip;
-    Uint8 *dst = info->dst;
-    int dstskip = info->dst_skip;
-    Uint8 *palmap = info->table;
-    const SDL_PixelFormatDetails *srcfmt = info->src_fmt;
-    const SDL_Color *dstpal = info->dst_pal->colors;
-    int srcbpp = srcfmt->bytes_per_pixel;
-    Uint32 Pixel;
-    unsigned sR, sG, sB, sA;
-    unsigned dR, dG, dB;
-
-    while (height--) {
-        /* *INDENT-OFF* */ // clang-format off
-        DUFFS_LOOP(
-        {
-        DISEMBLE_RGBA(src,srcbpp,srcfmt,Pixel,sR,sG,sB,sA);
-        dR = dstpal[*dst].r;
-        dG = dstpal[*dst].g;
-        dB = dstpal[*dst].b;
-        ALPHA_BLEND_RGB(sR, sG, sB, sA, dR, dG, dB);
-        dR &= 0xff;
-        dG &= 0xff;
-        dB &= 0xff;
-        // Pack RGB into 8bit pixel
-        if ( palmap == NULL ) {
-            *dst = (Uint8)(((dR>>5)<<(3+2))|((dG>>5)<<(2))|((dB>>6)<<(0)));
-        } else {
-            *dst = palmap[((dR>>5)<<(3+2))|((dG>>5)<<(2))|((dB>>6)<<(0))];
-        }
-        dst++;
-        src += srcbpp;
-        },
-        width);
-        /* *INDENT-ON* */ // clang-format on
-        src += srcskip;
-        dst += dstskip;
-    }
-}
-
-// colorkeyed N->1 blending with per-surface alpha
-static void BlitNto1SurfaceAlphaKey(SDL_BlitInfo *info)
-{
-    int width = info->dst_w;
-    int height = info->dst_h;
-    Uint8 *src = info->src;
-    int srcskip = info->src_skip;
-    Uint8 *dst = info->dst;
-    int dstskip = info->dst_skip;
-    Uint8 *palmap = info->table;
-    const SDL_PixelFormatDetails *srcfmt = info->src_fmt;
-    const SDL_Color *dstpal = info->dst_pal->colors;
-    int srcbpp = srcfmt->bytes_per_pixel;
-    Uint32 rgbmask = srcfmt->Rmask | srcfmt->Gmask | srcfmt->Bmask;
-    Uint32 ckey = info->colorkey & rgbmask;
-    Uint32 Pixel;
-    unsigned sR, sG, sB;
-    unsigned dR, dG, dB;
-    const unsigned A = info->a;
-
-    while (height--) {
-        /* *INDENT-OFF* */ // clang-format off
-        DUFFS_LOOP(
-        {
-        DISEMBLE_RGB(src, srcbpp, srcfmt, Pixel, sR, sG, sB);
-        if ( (Pixel & rgbmask) != ckey ) {
-            dR = dstpal[*dst].r;
-            dG = dstpal[*dst].g;
-            dB = dstpal[*dst].b;
-            ALPHA_BLEND_RGB(sR, sG, sB, A, dR, dG, dB);
-            dR &= 0xff;
-            dG &= 0xff;
-            dB &= 0xff;
-            // Pack RGB into 8bit pixel
-            if ( palmap == NULL ) {
-                *dst = (Uint8)(((dR>>5)<<(3+2))|((dG>>5)<<(2))|((dB>>6)<<(0)));
-            } else {
-                *dst = palmap[((dR>>5)<<(3+2))|((dG>>5)<<(2))|((dB>>6)<<(0))];
-            }
-        }
-        dst++;
-        src += srcbpp;
-        },
-        width);
-        /* *INDENT-ON* */ // clang-format on
-        src += srcskip;
-        dst += dstskip;
-    }
-}
-
 #ifdef SDL_SSE2_INTRINSICS
 
 static void SDL_TARGETING("sse2") Blit888to888SurfaceAlphaSSE2(SDL_BlitInfo *info)
@@ -1478,11 +1337,10 @@ SDL_BlitFunc SDL_CalculateBlitA(SDL_Surface *surface)
         switch (df->bytes_per_pixel) {
         case 1:
             if (surface->map.info.dst_pal) {
-                return BlitNto1PixelAlpha;
-            } else {
-                // RGB332 has no palette !
-                return BlitNtoNPixelAlpha;
+                // Use the slow blitter for palette lookup
+                return NULL;
             }
+            return BlitNtoNPixelAlpha;
 
         case 2:
 #ifdef SDL_SVE2_INTRINSICS
@@ -1561,11 +1419,10 @@ SDL_BlitFunc SDL_CalculateBlitA(SDL_Surface *surface)
             switch (df->bytes_per_pixel) {
             case 1:
                 if (surface->map.info.dst_pal) {
-                    return BlitNto1SurfaceAlpha;
-                } else {
-                    // RGB332 has no palette !
-                    return BlitNtoNSurfaceAlpha;
+                    // Use the slow blitter for palette lookup
+                    return NULL;
                 }
+                return BlitNtoNSurfaceAlpha;
 
             case 2:
                 if (surface->map.identity) {
@@ -1618,17 +1475,11 @@ SDL_BlitFunc SDL_CalculateBlitA(SDL_Surface *surface)
 
     case SDL_COPY_COLORKEY | SDL_COPY_MODULATE_ALPHA | SDL_COPY_BLEND:
         if (sf->Amask == 0) {
-            if (df->bytes_per_pixel == 1) {
-
-                if (surface->map.info.dst_pal) {
-                    return BlitNto1SurfaceAlphaKey;
-                } else {
-                    // RGB332 has no palette !
-                    return BlitNtoNSurfaceAlphaKey;
-                }
-            } else {
-                return BlitNtoNSurfaceAlphaKey;
+            if (df->bytes_per_pixel == 1 && surface->map.info.dst_pal) {
+                // Use the slow blitter for palette lookup
+                return NULL;
             }
+            return BlitNtoNSurfaceAlphaKey;
         }
         break;
     }
