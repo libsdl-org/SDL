@@ -2271,8 +2271,8 @@ void X11_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
         if (!(window->flags & SDL_WINDOW_EXTERNAL)) {
             X11_XDestroyWindow(display, data->xwindow);
-            X11_XFlush(display);
         }
+        X11_XSync(display, False);
         SDL_free(data);
 
 #ifdef SDL_VIDEO_DRIVER_X11_XFIXES

@@ -26,6 +26,7 @@ typedef struct
     const char *tag;
     void *(*CreateNativeWindow)(int w, int h);
     void (*DestroyNativeWindow)(void *window);
+    void (*PumpNativeEvents)(void *window); /* optional */
 } NativeWindowFactory;
 
 #ifdef SDL_VIDEO_DRIVER_WINDOWS

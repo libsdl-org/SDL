@@ -22,7 +22,8 @@ static void DestroyWindowNative(void *window);
 NativeWindowFactory WindowsWindowFactory = {
     "windows",
     CreateWindowNative,
-    DestroyWindowNative
+    DestroyWindowNative,
+    NULL
 };
 
 LRESULT CALLBACK

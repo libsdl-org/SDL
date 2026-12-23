@@ -18,7 +18,8 @@ static void DestroyWindowCocoa(void *window);
 NativeWindowFactory CocoaWindowFactory = {
     "cocoa",
     CreateWindowCocoa,
-    DestroyWindowCocoa
+    DestroyWindowCocoa,
+    NULL
 };
 
 static void *CreateWindowCocoa(int w, int h)

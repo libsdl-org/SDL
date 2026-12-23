@@ -198,6 +198,9 @@ int main(int argc, char *argv[])
     done = 0;
     while (!done) {
         /* Check for events */
+        if (factory->PumpNativeEvents) {
+            factory->PumpNativeEvents(native_window);
+        }
         while (SDL_PollEvent(&event)) {
             if (state->verbose & VERBOSE_EVENT) {
                 if (((event.type != SDL_EVENT_MOUSE_MOTION) &&

@@ -27,7 +27,8 @@ static void DestroyWindowWayland(void *window);
 NativeWindowFactory WaylandWindowFactory = {
     "wayland",
     CreateWindowWayland,
-    DestroyWindowWayland
+    DestroyWindowWayland,
+    NULL
 };
 
 /* Encapsulated in a struct to silence shadow variable warnings */
