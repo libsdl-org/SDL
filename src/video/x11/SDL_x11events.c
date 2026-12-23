@@ -641,6 +641,7 @@ static void X11_DispatchMapNotify(SDL_WindowData *data)
 
     // This may be sent when restoring a minimized window.
     if (window->flags & SDL_WINDOW_MINIMIZED) {
+        data->pending_operation &= ~X11_PENDING_OP_RESTORE;
         SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
         SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
     }
@@ -656,6 +657,7 @@ static void X11_DispatchUnmapNotify(SDL_WindowData *data)
 
     // This may be sent when minimizing a window.
     if (!window->is_hiding) {
+        data->pending_operation &= ~X11_PENDING_OP_MINIMIZE;
         SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_MINIMIZED, 0, 0);
         SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_OCCLUDED, 0, 0);
     } else {
@@ -2205,11 +2207,13 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
                     if ((state == 0 || state == 3) && !data->window->is_hiding && !(data->window->flags & SDL_WINDOW_HIDDEN)) {
                         // Withdrawn or Iconic
                         if (!(data->window->flags & SDL_WINDOW_MINIMIZED)) {
+                            data->pending_operation &= ~X11_PENDING_OP_MINIMIZE;
                             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_MINIMIZED, 0, 0);
                             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_OCCLUDED, 0, 0);
                         }
                     } else if (state == 1) { // NormalState
                         if (data->window->flags & SDL_WINDOW_MINIMIZED) {
+                            data->pending_operation &= ~X11_PENDING_OP_RESTORE;
                             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
                             SDL_SendWindowEvent(data->window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
                         }
