@@ -58,16 +58,16 @@ typedef struct SDL_LogLevel
     struct SDL_LogLevel *next;
 } SDL_LogLevel;
 
-
-// The default log output function
-static void SDLCALL SDL_LogOutput(void *userdata, int category, SDL_LogPriority priority, const char *message);
-
 static void CleanupLogPriorities(void);
 static void CleanupLogPrefixes(void);
 
 static SDL_InitState SDL_log_init;
 static SDL_Mutex *SDL_log_lock;
 static SDL_Mutex *SDL_log_function_lock;
+
+// The default log output function
+static void SDLCALL SDL_LogOutput(void *userdata, int category, SDL_LogPriority priority, const char *message) SDL_REQUIRES(SDL_log_function_lock);
+
 static SDL_LogLevel *SDL_loglevels SDL_GUARDED_BY(SDL_log_lock);
 static SDL_LogPriority SDL_log_priorities[SDL_LOG_CATEGORY_CUSTOM] SDL_GUARDED_BY(SDL_log_lock);
 static SDL_LogPriority SDL_log_default_priority SDL_GUARDED_BY(SDL_log_lock);
@@ -255,7 +255,7 @@ void SDL_SetLogPriority(int category, SDL_LogPriority priority)
     SDL_UnlockMutex(SDL_log_lock);
 }
 
-SDL_LogPriority SDL_GetLogPriority(int category)
+SDL_LogPriority SDL_GetLogPriority(int category) SDL_NO_THREAD_SAFETY_ANALYSIS
 {
     SDL_LogLevel *entry;
     SDL_LogPriority priority = SDL_LOG_PRIORITY_INVALID;
@@ -467,7 +467,7 @@ static void CleanupLogPrefixes(void)
     SDL_UnlockMutex(SDL_log_function_lock);
 }
 
-static const char *GetLogPriorityPrefix(SDL_LogPriority priority)
+static const char *GetLogPriorityPrefix(SDL_LogPriority priority) SDL_REQUIRES(SDL_log_function_lock)
 {
     if (priority <= SDL_LOG_PRIORITY_INVALID || priority >= SDL_LOG_PRIORITY_COUNT) {
         return "";
@@ -620,11 +620,6 @@ void SDL_LogMessageV(int category, SDL_LogPriority priority, SDL_PRINTF_FORMAT_S
     int len;
     va_list aq;
 
-    // Nothing to do if we don't have an output function
-    if (!SDL_log_function) {
-        return;
-    }
-
     // See if we want to do anything with this message
     if (priority < SDL_GetLogPriority(category)) {
         return;
@@ -669,7 +664,9 @@ void SDL_LogMessageV(int category, SDL_LogPriority priority, SDL_PRINTF_FORMAT_S
 
     SDL_LockMutex(SDL_log_function_lock);
     {
-        SDL_log_function(SDL_log_userdata, category, priority, message);
+        if (SDL_log_function) {
+            SDL_log_function(SDL_log_userdata, category, priority, message);
+        }
     }
     SDL_UnlockMutex(SDL_log_function_lock);
 
