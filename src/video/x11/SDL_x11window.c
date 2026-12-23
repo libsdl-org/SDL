@@ -1792,7 +1792,7 @@ void X11_MinimizeWindow(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_DisplayData *displaydata = SDL_GetDisplayDriverDataForWindow(window);
     Display *display = data->videodata->display;
 
-    if (data->pending_operation & SDL_WINDOW_FULLSCREEN) {
+    if (data->pending_operation & X11_PENDING_OP_FULLSCREEN) {
         SDL_SyncWindow(window);
     }
 
