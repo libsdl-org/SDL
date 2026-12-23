@@ -1707,6 +1707,10 @@ static void xkb_keymap_iterator(struct xkb_keymap *keymap, xkb_keycode_t key, vo
                         }
                     }
 
+                    if (scancode == SDL_SCANCODE_UNKNOWN) {
+                        continue;
+                    }
+
                     if (!keycode) {
                         switch (scancode) {
                         case SDL_SCANCODE_RETURN:
