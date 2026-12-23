@@ -161,6 +161,7 @@ extern SDL_FullscreenResult X11_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_
 extern void *X11_GetWindowICCProfile(SDL_VideoDevice *_this, SDL_Window *window, size_t *size);
 extern bool X11_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool grabbed);
 extern bool X11_SetWindowKeyboardGrab(SDL_VideoDevice *_this, SDL_Window *window, bool grabbed);
+extern bool X11_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_WindowFlags flags);
 extern void X11_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern bool X11_SetWindowHitTest(SDL_Window *window, bool enabled);
 extern void X11_AcceptDragAndDrop(SDL_Window *window, bool accept);

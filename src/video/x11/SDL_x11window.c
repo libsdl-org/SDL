@@ -367,6 +367,22 @@ SDL_WindowFlags X11_GetNetWMState(SDL_VideoDevice *_this, SDL_Window *window, Wi
     return flags;
 }
 
+static bool X11_WindowUsesEGL(SDL_VideoDevice *_this, SDL_Window *window)
+{
+#if defined(SDL_VIDEO_OPENGL_ES) || defined(SDL_VIDEO_OPENGL_ES2) || defined(SDL_VIDEO_OPENGL_EGL)
+    if ((window->flags & SDL_WINDOW_OPENGL) &&
+        ((_this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_ES) ||
+         SDL_GetHintBoolean(SDL_HINT_VIDEO_FORCE_EGL, false))
+#ifdef SDL_VIDEO_OPENGL_GLX
+        && (!_this->gl_data || X11_GL_UseEGL(_this))
+#endif
+    ) {
+        return true;
+    }
+#endif
+    return false;
+}
+
 static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, Window w)
 {
     SDL_VideoData *videodata = _this->internal;
@@ -447,14 +463,7 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, Window w
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, data->xwindow);
 
 
-#if defined(SDL_VIDEO_OPENGL_ES) || defined(SDL_VIDEO_OPENGL_ES2) || defined(SDL_VIDEO_OPENGL_EGL)
-    if ((window->flags & SDL_WINDOW_OPENGL) &&
-        ((_this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_ES) ||
-         SDL_GetHintBoolean(SDL_HINT_VIDEO_FORCE_EGL, false))
-#ifdef SDL_VIDEO_OPENGL_GLX
-        && (!_this->gl_data || X11_GL_UseEGL(_this))
-#endif
-    ) {
+    if (X11_WindowUsesEGL(_this, window)) {
 #ifdef SDL_VIDEO_OPENGL_EGL
         if (!_this->egl_data) {
             goto error_cleanup;
@@ -472,7 +481,6 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, Window w
         goto error_cleanup;
 #endif // SDL_VIDEO_OPENGL_EGL
     }
-#endif
 
     // All done!
     window->internal = data;
@@ -2237,6 +2245,44 @@ bool X11_SetWindowKeyboardGrab(SDL_VideoDevice *_this, SDL_Window *window, bool 
         X11_XUngrabKeyboard(display, CurrentTime);
     }
     X11_XSync(display, False);
+
+    return true;
+}
+
+bool X11_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_WindowFlags flags)
+{
+    // Internal windows may need a different visual, so they have to be recreated.
+    if (!(window->flags & SDL_WINDOW_EXTERNAL)) {
+        return false;
+    }
+
+    SDL_WindowData *data = window->internal;
+
+#ifdef SDL_VIDEO_OPENGL_EGL
+    if (data->egl_surface != EGL_NO_SURFACE) {
+        SDL_EGL_DestroySurface(_this, data->egl_surface);
+        data->egl_surface = EGL_NO_SURFACE;
+    }
+#endif
+
+    const SDL_WindowFlags old_flags = window->flags;
+    window->flags = (window->flags & ~(SDL_WINDOW_OPENGL | SDL_WINDOW_METAL | SDL_WINDOW_VULKAN)) | flags;
+    const bool use_egl = X11_WindowUsesEGL(_this, window);
+    window->flags = old_flags;
+
+    if (use_egl) {
+#ifdef SDL_VIDEO_OPENGL_EGL
+        if (!_this->egl_data) {
+            return false;
+        }
+        data->egl_surface = SDL_EGL_CreateSurface(_this, window, (NativeWindowType)data->xwindow);
+        if (data->egl_surface == EGL_NO_SURFACE) {
+            return SDL_SetError("Could not create GLES window surface");
+        }
+#else
+        return SDL_SetError("Could not create GLES window surface (EGL support not configured)");
+#endif
+    }
 
     return true;
 }
