@@ -83,15 +83,17 @@ static void *GetTextURIsFromURLs(NSPasteboard *pasteboard, size_t *size)
         }
 
         if ([string length]) {
-            // Copy to the destination, trimming the trailing '/r/n'.
-            *size = [string length] - 1;
+            // Copy to the destination.
+            const char *utf8_str = [string UTF8String];
+            *size = SDL_strlen(utf8_str) + 1;
             char *buf = SDL_malloc(*size);
             if (buf) {
-                SDL_strlcpy(buf, [string UTF8String], *size);
+                SDL_strlcpy(buf, utf8_str, *size);
                 return buf;
             }
         }
 
+        *size = 0;
         return NULL;
     }
 }
