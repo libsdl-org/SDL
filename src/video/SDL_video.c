@@ -1486,6 +1486,23 @@ static bool DisplayModeChanged(const SDL_DisplayMode *old_mode, const SDL_Displa
             (old_mode->refresh_rate != 0.0f && old_mode->refresh_rate != new_mode->refresh_rate));
 }
 
+// The window framebuffer format can depend on the display mode, so a format
+// change needs a new surface even if the window size didn't change.
+static void SDL_CheckDisplayFormatChanged(SDL_VideoDisplay *display, const SDL_DisplayMode *old_mode, const SDL_DisplayMode *new_mode)
+{
+    SDL_Window *window;
+
+    if (!old_mode->format || old_mode->format == new_mode->format) {
+        return;
+    }
+
+    for (window = _this->windows; window; window = window->next) {
+        if (window->displayID == display->id || display->fullscreen_window == window) {
+            window->surface_valid = false;
+        }
+    }
+}
+
 void SDL_SetDesktopDisplayMode(SDL_VideoDisplay *display, const SDL_DisplayMode *mode)
 {
     SDL_DisplayMode last_mode;
@@ -1505,6 +1522,7 @@ void SDL_SetDesktopDisplayMode(SDL_VideoDisplay *display, const SDL_DisplayMode 
     if (DisplayModeChanged(&last_mode, &display->desktop_mode)) {
         SDL_SendDisplayEvent(display, SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED, mode->w, mode->h);
         if (display->current_mode == &display->desktop_mode) {
+            SDL_CheckDisplayFormatChanged(display, &last_mode, &display->desktop_mode);
             SDL_SendDisplayEvent(display, SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED, mode->w, mode->h);
         }
     }
@@ -1532,6 +1550,7 @@ void SDL_SetCurrentDisplayMode(SDL_VideoDisplay *display, const SDL_DisplayMode 
     display->current_mode = mode;
 
     if (DisplayModeChanged(&last_mode, mode)) {
+        SDL_CheckDisplayFormatChanged(display, &last_mode, mode);
         SDL_SendDisplayEvent(display, SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED, mode->w, mode->h);
     }
 }
@@ -2042,9 +2061,16 @@ bool SDL_UpdateFullscreenMode(SDL_Window *window, SDL_FullscreenOp fullscreen, b
 
         display->fullscreen_active = window->fullscreen_exclusive;
 
+        const SDL_PixelFormat last_format = display->current_mode->format;
+
         if (!SDL_SetDisplayModeForDisplay(display, mode)) {
             goto error;
         }
+
+        if (window->surface_valid && display->current_mode->format != last_format) {
+            window->surface_valid = false;
+        }
+
         if (commit) {
             SDL_FullscreenResult ret = SDL_FULLSCREEN_SUCCEEDED;
             if (_this->SetWindowFullscreen) {

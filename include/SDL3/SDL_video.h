@@ -2533,8 +2533,9 @@ extern SDL_DECLSPEC bool SDLCALL SDL_WindowHasSurface(SDL_Window *window);
  * necessary. This surface will be freed when the window is destroyed. Do not
  * free this surface.
  *
- * This surface will be invalidated if the window is resized. After resizing a
- * window this function must be called again to return a valid surface.
+ * This surface will be invalidated if the window is resized or the pixel
+ * format of the display mode changes. After that this function must be called
+ * again to return a valid surface.
  *
  * You may not combine this with 3D or the rendering API on this window.
  *
