@@ -125,6 +125,15 @@ static SDL_Keymap *WIN_BuildKeymap(void)
         (SDL_KMOD_MODE | SDL_KMOD_SHIFT | SDL_KMOD_CAPS)
     };
 
+    // The dead key state is shared with other processes, so translating a dead key here
+    // can corrupt the keymap being built in another process, and vice versa.
+    // Windows 10 version 1607 and newer can translate keys without changing that state.
+    const UINT FLAG_DONT_CHANGE_STATE = 4;
+    UINT flags = 0;
+    if (WIN_IsWindows10Version1607OrGreater()) {
+        flags |= FLAG_DONT_CHANGE_STATE;
+    }
+
     WIN_ResetDeadKeys();
 
     SDL_Keymap *keymap = SDL_CreateKeymap(false);
@@ -170,7 +179,7 @@ static SDL_Keymap *WIN_BuildKeymap(void)
             keyboardState[VK_CONTROL] = (mods[m] & SDL_KMOD_MODE) ? 0x80 : 0x00;
             keyboardState[VK_MENU] = (mods[m] & SDL_KMOD_MODE) ? 0x80 : 0x00;
 
-            result = ToUnicode(vk, sc, keyboardState, buffer, 16, 0);
+            result = ToUnicode(vk, sc, keyboardState, buffer, 16, flags);
             buffer[SDL_abs(result)] = 0;
 
             // Convert UTF-16 to UTF-32 code points
@@ -188,7 +197,7 @@ static SDL_Keymap *WIN_BuildKeymap(void)
                 }
             }
 
-            if (result < 0) {
+            if (result < 0 && !(flags & FLAG_DONT_CHANGE_STATE)) {
                 WIN_ResetDeadKeys();
             }
         }
