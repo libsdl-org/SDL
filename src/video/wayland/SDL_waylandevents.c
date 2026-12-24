@@ -3455,7 +3455,7 @@ void Wayland_UpdatePointerGrab(Wayland_Seat *seat)
             }
 
             if (confine_rect || (window->flags & SDL_WINDOW_MOUSE_GRABBED)) {
-                if (window->mouse_rect.w != 1 && window->mouse_rect.h != 1) {
+                if (window->mouse_rect.w != 1 || window->mouse_rect.h != 1) {
                     seat->pointer.confined_pointer =
                         zwp_pointer_constraints_v1_confine_pointer(display->pointer_constraints,
                                                                    w->surface,
