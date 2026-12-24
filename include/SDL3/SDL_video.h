@@ -2686,7 +2686,10 @@ extern SDL_DECLSPEC bool SDLCALL SDL_DestroyWindowSurface(SDL_Window *window);
  * If the caller enables a grab while another window is currently grabbed, the
  * other window loses its grab in favor of the caller's window.
  *
- * On Windows, when raw keyboard input is enabled with `SDL_HINT_WINDOWS_RAW_KEYBOARD`, keyboard grab blocks the Windows key and other hotkeys using RIDEV_NOHOTKEYS, but Alt+Tab and Alt+Esc are still handled by the system.
+ * On Windows, when raw keyboard input is enabled with
+ * `SDL_HINT_WINDOWS_RAW_KEYBOARD`, keyboard grab blocks the Windows key and
+ * other hotkeys using RIDEV_NOHOTKEYS, but Alt+Tab and Alt+Esc are still
+ * handled by the system.
  *
  * \param window the window for which the keyboard grab mode should be set.
  * \param grabbed this is true to grab keyboard, and false to release.
