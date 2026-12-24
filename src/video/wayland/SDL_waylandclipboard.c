@@ -128,7 +128,7 @@ bool Wayland_SetPrimarySelectionText(SDL_VideoDevice *_this, const char *text)
         // Clear references to the primary selection held by other seats, as they are about to become invalid.
         Wayland_Seat *s;
         wl_list_for_each (s, &video_data->seat_list, link) {
-            if (s->data_device) {
+            if (s->primary_selection_device) {
                 if (s != seat) {
                     Wayland_SetPrimarySelectionDeviceText(s->primary_selection_device, NULL);
                 }
