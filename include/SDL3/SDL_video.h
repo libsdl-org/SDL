@@ -1417,6 +1417,21 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_CreatePopupWindow(SDL_Window *paren
  *   another window to share pixel format with, useful for OpenGL windows
  * - `SDL_PROP_WINDOW_CREATE_WIN32_STYLE_EX_NUMBER`: the window style
  *   (WS_EX_*) flags to use instead of the defaults. (since SDL 3.6.0)
+ * - `SDL_PROP_WINDOW_CREATE_WIN32_CORNER_PREFERENCE_NUMBER`: the window
+ *   corner preference (`DWM_WINDOW_CORNER_PREFERENCE`) enumeration to use
+ *   instead of system default. Ignored if the window is wrapping an existing
+ *   `HWND` via `SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER`.
+ *
+ *   The variable can be one of:
+ *
+ *   + 0 (`DWMWCP_DEFAULT`): Let the system decide whether or not to round
+ *     window corners (default)
+ *   + 1 (`DWMWCP_DONOTROUND`): Never round window corners
+ *   + 2 (`DWMWCP_ROUND`): Round the corners if appropriate
+ *   + 3 (`DWMWCP_ROUNDSMALL`): Round the corners if appropriate, with a small
+ *     radius
+ *
+ *   Effective only on Windows 11+.
  *
  * These are additional supported properties with X11:
  *
@@ -1515,6 +1530,7 @@ extern SDL_DECLSPEC SDL_Window * SDLCALL SDL_CreateWindowWithProperties(SDL_Prop
 #define SDL_PROP_WINDOW_CREATE_WIN32_HWND_POINTER                  "SDL.window.create.win32.hwnd"
 #define SDL_PROP_WINDOW_CREATE_WIN32_PIXEL_FORMAT_HWND_POINTER     "SDL.window.create.win32.pixel_format_hwnd"
 #define SDL_PROP_WINDOW_CREATE_WIN32_STYLE_EX_NUMBER               "SDL.window.create.win32.style_ex"
+#define SDL_PROP_WINDOW_CREATE_WIN32_CORNER_PREFERENCE_NUMBER      "SDL.window.create.win32.corner_preference"
 #define SDL_PROP_WINDOW_CREATE_X11_WINDOW_NUMBER                   "SDL.window.create.x11.window"
 #define SDL_PROP_WINDOW_CREATE_EMSCRIPTEN_CANVAS_ID_STRING         "SDL.window.create.emscripten.canvas_id"
 #define SDL_PROP_WINDOW_CREATE_EMSCRIPTEN_KEYBOARD_ELEMENT_STRING  "SDL.window.create.emscripten.keyboard_element"
