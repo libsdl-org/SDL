@@ -983,13 +983,13 @@ static WCHAR *BuildNotificationXml(SDL_PropertiesID props, const WCHAR *icon_pat
     if (SDL_WriteIO(dst, XML_TOAST_OPENING_STR, size) < size) {
         goto done;
     }
-    if (!AppendXmlImage(dst, icon_path)) {
+    if (icon_path && !AppendXmlImage(dst, icon_path)) {
         goto done;
     }
     if (!AppendXmlText(dst, title)) {
         goto done;
     }
-    if (!AppendXmlText(dst, message)) {
+    if (message && !AppendXmlText(dst, message)) {
         goto done;
     }
 
