@@ -3668,6 +3668,11 @@ void Wayland_SeatDestroy(SDL_WaylandSeat *seat, bool shutting_down)
         return;
     }
 
+    Wayland_SeatDestroyKeyboard(seat);
+    Wayland_SeatDestroyPointer(seat);
+    Wayland_SeatDestroyTouch(seat);
+    Wayland_SeatDestroyTablet(seat, shutting_down);
+
     SDL_free(seat->name);
 
     if (seat->data_device) {
@@ -3705,11 +3710,6 @@ void Wayland_SeatDestroy(SDL_WaylandSeat *seat, bool shutting_down)
     if (seat->text_input.zwp_text_input) {
         zwp_text_input_v3_destroy(seat->text_input.zwp_text_input);
     }
-
-    Wayland_SeatDestroyKeyboard(seat);
-    Wayland_SeatDestroyPointer(seat);
-    Wayland_SeatDestroyTouch(seat);
-    Wayland_SeatDestroyTablet(seat, shutting_down);
 
     if (wl_seat_get_version(seat->wl_seat) >= WL_SEAT_RELEASE_SINCE_VERSION) {
         wl_seat_release(seat->wl_seat);
