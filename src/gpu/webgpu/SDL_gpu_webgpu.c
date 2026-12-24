@@ -172,8 +172,8 @@ fn main(@location(0) tex: vec2<f32>) -> @location(0) vec4<f32> {\n\
     switch(u32(sourceRegion.layerOrDepth)) {\n\
         case 0u: { newCoord = vec3<f32>(1.0, -v, -u); }\n\
         case 1u: { newCoord = vec3<f32>(-1.0, -v, u); }\n\
-        case 2u: { newCoord = vec3<f32>(u, 1.0, -v); }\n\
-        case 3u: { newCoord = vec3<f32>(u, -1.0, v); }\n\
+        case 2u: { newCoord = vec3<f32>(u, 1.0, v); }\n\
+        case 3u: { newCoord = vec3<f32>(u, -1.0, -v); }\n\
         case 4u: { newCoord = vec3<f32>(u, -v, 1.0); }\n\
         case 5u: { newCoord = vec3<f32>(-u, -v, -1.0); }\n\
         default: { newCoord = vec3<f32>(0.0, 0.0, 0.0); }\n\
@@ -203,8 +203,8 @@ fn main(@location(0) tex: vec2<f32>) -> @location(0) vec4<f32> {\n\
     switch(u32(sourceRegion.layerOrDepth) % 6u) {\n\
         case 0u: { newCoord = vec3<f32>(1.0, -v, -u); }\n\
         case 1u: { newCoord = vec3<f32>(-1.0, -v, u); }\n\
-        case 2u: { newCoord = vec3<f32>(u, 1.0, -v); }\n\
-        case 3u: { newCoord = vec3<f32>(u, -1.0, v); }\n\
+        case 2u: { newCoord = vec3<f32>(u, 1.0, v); }\n\
+        case 3u: { newCoord = vec3<f32>(u, -1.0, -v); }\n\
         case 4u: { newCoord = vec3<f32>(u, -v, 1.0); }\n\
         case 5u: { newCoord = vec3<f32>(-u, -v, -1.0); }\n\
         default: { newCoord = vec3<f32>(0.0, 0.0, 0.0); }\n\
