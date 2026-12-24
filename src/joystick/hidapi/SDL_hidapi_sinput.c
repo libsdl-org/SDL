@@ -411,13 +411,7 @@ static void DeviceDynamicEncodingSetup(SDL_HIDAPI_Device *device)
         break;
     }
 
-    int version = analogStyle;
-    version = (version * (int)SINPUT_BUMPERSTYLE_MAX) + bumperStyle;
-    version = (version * (int)SINPUT_TRIGGERSTYLE_MAX) + triggerStyle;
-    version = (version * (int)SINPUT_PADDLESTYLE_MAX) + paddleStyle;
-    version = (version * (int)SINPUT_METASTYLE_MAX) + metaStyle;
-    version = (version * (int)SINPUT_TOUCHSTYLE_MAX) + touchStyle;
-    version = (version * (int)SINPUT_MISCSTYLE_MAX) + miscStyle;
+    Uint16 version = SINPUT_PACK_VERSION(miscStyle, touchStyle, metaStyle, paddleStyle, triggerStyle, bumperStyle, analogStyle);
 
     // Overwrite our button usage masks
     // with our sanitized masks
@@ -425,8 +419,6 @@ static void DeviceDynamicEncodingSetup(SDL_HIDAPI_Device *device)
     ctx->usage_masks[1] = mask[1];
     ctx->usage_masks[2] = mask[2];
     ctx->usage_masks[3] = mask[3];
-
-    version = SDL_clamp(version, 0, UINT16_MAX);
 
     // Overwrite 'Version' field of the GUID data
     device->guid.data[12] = (Uint8)(version & 0xFF);
@@ -460,10 +452,12 @@ static void ProcessSDLFeaturesResponse(SDL_HIDAPI_Device *device, Uint8 *data)
     // The gamepad type represents a style of gamepad that most closely
     // resembles the gamepad in question (Button style, button layout)
     SDL_GamepadType type = SDL_GAMEPAD_TYPE_UNKNOWN;
-    type = (SDL_GamepadType)SDL_clamp(data[4], SDL_GAMEPAD_TYPE_UNKNOWN, SDL_GAMEPAD_TYPE_COUNT);
+    if (data[4] < SDL_GAMEPAD_TYPE_COUNT) {
+        type = (SDL_GamepadType)data[4];
+    }
     device->type = type;
 
-    // The 3 MSB represent a button layout style SDL_GamepadFaceStyle
+    // The 3 MSB represent a face button layout style
     // The 5 LSB represent a device sub-type
     device->guid.data[15] = data[5];
 
@@ -688,11 +682,6 @@ static bool HIDAPI_DriverSInput_InitDevice(SDL_HIDAPI_Device *device)
     return HIDAPI_JoystickConnected(device, NULL);
 }
 
-static int HIDAPI_DriverSInput_GetDevicePlayerIndex(SDL_HIDAPI_Device *device, SDL_JoystickID instance_id)
-{
-    return -1;
-}
-
 static void HIDAPI_DriverSInput_SetDevicePlayerIndex(SDL_HIDAPI_Device *device, SDL_JoystickID instance_id, int player_index)
 {
     SDL_DriverSInput_Context *ctx = (SDL_DriverSInput_Context *)device->context;
@@ -792,11 +781,6 @@ static bool HIDAPI_DriverSInput_RumbleJoystick(SDL_HIDAPI_Device *device, SDL_Jo
     return SDL_Unsupported();
 }
 
-static bool HIDAPI_DriverSInput_RumbleJoystickTriggers(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 left_rumble, Uint16 right_rumble)
-{
-    return SDL_Unsupported();
-}
-
 static Uint32 HIDAPI_DriverSInput_GetJoystickCapabilities(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
 {
     SDL_DriverSInput_Context *ctx = (SDL_DriverSInput_Context *)device->context;
@@ -832,11 +816,6 @@ static bool HIDAPI_DriverSInput_SetJoystickLED(SDL_HIDAPI_Device *device, SDL_Jo
 
         return true;
     }
-    return SDL_Unsupported();
-}
-
-static bool HIDAPI_DriverSInput_SendJoystickEffect(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, const void *data, int size)
-{
     return SDL_Unsupported();
 }
 
@@ -1099,34 +1078,21 @@ static bool HIDAPI_DriverSInput_UpdateDevice(SDL_HIDAPI_Device *device)
     return (size >= 0);
 }
 
-static void HIDAPI_DriverSInput_CloseJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
-{
-}
-
-static void HIDAPI_DriverSInput_FreeDevice(SDL_HIDAPI_Device *device)
-{
-}
-
 SDL_HIDAPI_DeviceDriver SDL_HIDAPI_DriverSInput = {
-    SDL_HINT_JOYSTICK_HIDAPI_SINPUT,
-    true,
-    HIDAPI_DriverSInput_RegisterHints,
-    HIDAPI_DriverSInput_UnregisterHints,
-    HIDAPI_DriverSInput_IsEnabled,
-    HIDAPI_DriverSInput_IsSupportedDevice,
-    HIDAPI_DriverSInput_InitDevice,
-    HIDAPI_DriverSInput_GetDevicePlayerIndex,
-    HIDAPI_DriverSInput_SetDevicePlayerIndex,
-    HIDAPI_DriverSInput_UpdateDevice,
-    HIDAPI_DriverSInput_OpenJoystick,
-    HIDAPI_DriverSInput_RumbleJoystick,
-    HIDAPI_DriverSInput_RumbleJoystickTriggers,
-    HIDAPI_DriverSInput_GetJoystickCapabilities,
-    HIDAPI_DriverSInput_SetJoystickLED,
-    HIDAPI_DriverSInput_SendJoystickEffect,
-    HIDAPI_DriverSInput_SetJoystickSensorsEnabled,
-    HIDAPI_DriverSInput_CloseJoystick,
-    HIDAPI_DriverSInput_FreeDevice,
+    .name = SDL_HINT_JOYSTICK_HIDAPI_SINPUT,
+    .enabled = true,
+    .RegisterHints = HIDAPI_DriverSInput_RegisterHints,
+    .UnregisterHints = HIDAPI_DriverSInput_UnregisterHints,
+    .IsEnabled = HIDAPI_DriverSInput_IsEnabled,
+    .IsSupportedDevice = HIDAPI_DriverSInput_IsSupportedDevice,
+    .InitDevice = HIDAPI_DriverSInput_InitDevice,
+    .SetDevicePlayerIndex = HIDAPI_DriverSInput_SetDevicePlayerIndex,
+    .UpdateDevice = HIDAPI_DriverSInput_UpdateDevice,
+    .OpenJoystick = HIDAPI_DriverSInput_OpenJoystick,
+    .RumbleJoystick = HIDAPI_DriverSInput_RumbleJoystick,
+    .GetJoystickCapabilities = HIDAPI_DriverSInput_GetJoystickCapabilities,
+    .SetJoystickLED = HIDAPI_DriverSInput_SetJoystickLED,
+    .SetJoystickSensorsEnabled = HIDAPI_DriverSInput_SetJoystickSensorsEnabled,
 };
 
 #endif // SDL_JOYSTICK_HIDAPI_SINPUT

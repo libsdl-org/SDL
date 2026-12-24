@@ -30,7 +30,6 @@
 
 // This is the code used to generate the lookup tables below:
 #if 0
-#include <stdio.h>
 #include <SDL3/SDL.h>
 
 #define GENERATE_SHIFTS
@@ -38,10 +37,13 @@
 static Uint32 Calculate(int v, int bits, int vmax, int shift)
 {
 #if defined(GENERATE_FLOOR)
+    (void)bits;
     return (Uint32)SDL_floor(v * 255.0f / vmax) << shift;
 #elif defined(GENERATE_ROUND)
+    (void)bits;
     return (Uint32)SDL_roundf(v * 255.0f / vmax) << shift;
 #elif defined(GENERATE_SHIFTS)
+    (void)vmax;
     switch (bits) {
     case 1:
         v = (v << 7) | (v << 6) | (v << 5) | (v << 4) | (v << 3) | (v << 2) | (v << 1) | v;
@@ -74,17 +76,24 @@ static Uint32 Calculate(int v, int bits, int vmax, int shift)
 int main(int argc, char *argv[])
 {
     int i, b;
+    SDL_IOStream *io = SDL_IOFromDynamicMem();
 
+    (void)argc;
+    (void)argv;
     for (b = 1; b <= 8; ++b) {
-        printf("static const Uint8 lookup_%d[] = {\n    ", b);
+        SDL_IOprintf(io, "static const Uint8 lookup_%d[] = {\n    ", b);
         for (i = 0; i < (1 << b); ++i) {
             if (i > 0) {
-                printf(", ");
+                SDL_IOprintf(io, ", ");
             }
-            printf("%d", Calculate(i, b, (1 << b) - 1, 0));
+            SDL_IOprintf(io, "%d", Calculate(i, b, (1 << b) - 1, 0));
         }
-        printf("\n};\n\n");
+        SDL_Log("%s\n};\n\n", (const char *)SDL_GetPointerProperty(SDL_GetIOProperties(io), SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER, NULL));
+        SDL_SeekIO(io, 0, SDL_IO_SEEK_SET);
+        SDL_WriteIO(io, "", 1);
+        SDL_SeekIO(io, 0, SDL_IO_SEEK_SET);
     }
+    SDL_CloseIO(io);
     return 0;
 }
 #endif
@@ -215,8 +224,9 @@ const char *SDL_GetPixelFormatName(SDL_PixelFormat format)
         CASE(SDL_PIXELFORMAT_NV12)
         CASE(SDL_PIXELFORMAT_NV21)
         CASE(SDL_PIXELFORMAT_P010)
-        CASE(SDL_PIXELFORMAT_P408)
-        CASE(SDL_PIXELFORMAT_P416)
+        CASE(SDL_PIXELFORMAT_I444)
+        CASE(SDL_PIXELFORMAT_I0FL)
+        CASE(SDL_PIXELFORMAT_I4FL)
         CASE(SDL_PIXELFORMAT_EXTERNAL_OES)
         CASE(SDL_PIXELFORMAT_MJPG)
 
@@ -704,6 +714,83 @@ SDL_PixelFormat SDL_GetPixelFormatForMasks(int bpp, Uint32 Rmask, Uint32 Gmask, 
     return SDL_PIXELFORMAT_UNKNOWN;
 }
 
+SDL_PixelFormat SDL_PromotePixelFormatToAlpha(SDL_PixelFormat format)
+{
+    switch (format) {
+    case SDL_PIXELFORMAT_XRGB4444:
+        return SDL_PIXELFORMAT_ARGB4444;
+    case SDL_PIXELFORMAT_XBGR4444:
+        return SDL_PIXELFORMAT_ABGR4444;
+    case SDL_PIXELFORMAT_XRGB1555:
+        return SDL_PIXELFORMAT_ARGB1555;
+    case SDL_PIXELFORMAT_XBGR1555:
+        return SDL_PIXELFORMAT_ABGR1555;
+    case SDL_PIXELFORMAT_XRGB8888:
+        return SDL_PIXELFORMAT_ARGB8888;
+    case SDL_PIXELFORMAT_XBGR8888:
+        return SDL_PIXELFORMAT_ABGR8888;
+    case SDL_PIXELFORMAT_RGBX8888:
+        return SDL_PIXELFORMAT_RGBA8888;
+    case SDL_PIXELFORMAT_BGRX8888:
+        return SDL_PIXELFORMAT_BGRA8888;
+    case SDL_PIXELFORMAT_XRGB2101010:
+        return SDL_PIXELFORMAT_ARGB2101010;
+    case SDL_PIXELFORMAT_XBGR2101010:
+        return SDL_PIXELFORMAT_ABGR2101010;
+    default:
+        if (SDL_ISPIXELFORMAT_ALPHA(format)) {
+            return format;
+        } else {
+            return SDL_PIXELFORMAT_UNKNOWN;
+        }
+    }
+}
+
+SDL_PixelFormat SDL_PromotePixelFormatTo8888(SDL_PixelFormat format)
+{
+    if (SDL_ISPIXELFORMAT_PACKED(format)) {
+        switch (SDL_PIXELORDER(format)) {
+        case SDL_PACKEDORDER_BGRX:
+            return SDL_PIXELFORMAT_BGRX8888;
+        case SDL_PACKEDORDER_BGRA:
+            return SDL_PIXELFORMAT_BGRA8888;
+        case SDL_PACKEDORDER_RGBX:
+            return SDL_PIXELFORMAT_RGBX8888;
+        case SDL_PACKEDORDER_RGBA:
+            return SDL_PIXELFORMAT_RGBA8888;
+        case SDL_PACKEDORDER_XBGR:
+            return SDL_PIXELFORMAT_XBGR8888;
+        case SDL_PACKEDORDER_ABGR:
+            return SDL_PIXELFORMAT_ABGR8888;
+        case SDL_PACKEDORDER_XRGB:
+            return SDL_PIXELFORMAT_XRGB8888;
+        case SDL_PACKEDORDER_ARGB:
+            return SDL_PIXELFORMAT_ARGB8888;
+        default:
+            break;
+        }
+    } else if (SDL_ISPIXELFORMAT_ARRAY(format)) {
+        switch (SDL_PIXELORDER(format)) {
+        case SDL_ARRAYORDER_RGB:
+            return SDL_PIXELFORMAT_RGBX32;
+        case SDL_ARRAYORDER_RGBA:
+            return SDL_PIXELFORMAT_RGBA32;
+        case SDL_ARRAYORDER_ARGB:
+            return SDL_PIXELFORMAT_ARGB32;
+        case SDL_ARRAYORDER_BGR:
+            return SDL_PIXELFORMAT_BGRX32;
+        case SDL_ARRAYORDER_BGRA:
+            return SDL_PIXELFORMAT_BGRA32;
+        case SDL_ARRAYORDER_ABGR:
+            return SDL_PIXELFORMAT_ABGR32;
+        default:
+            break;
+        }
+    }
+
+    return SDL_PIXELFORMAT_ARGB8888;
+}
+
 static SDL_InitState SDL_format_details_init;
 static SDL_HashTable *SDL_format_details;
 
@@ -855,8 +942,8 @@ SDL_Colorspace SDL_GetDefaultColorspaceForFormat(SDL_PixelFormat format)
 {
     if (SDL_ISPIXELFORMAT_FOURCC(format)) {
         if (format == SDL_PIXELFORMAT_MJPG) {
-            return SDL_COLORSPACE_SRGB;
-        } else if (format == SDL_PIXELFORMAT_P010 || format == SDL_PIXELFORMAT_P416) {
+            return SDL_COLORSPACE_JPEG;
+        } else if (format == SDL_PIXELFORMAT_P010 || format == SDL_PIXELFORMAT_I0FL || format == SDL_PIXELFORMAT_I4FL) {
             return SDL_COLORSPACE_HDR10;
         } else {
             return SDL_COLORSPACE_YUV_DEFAULT;
@@ -1006,8 +1093,6 @@ static const float *SDL_GetBT2020ConversionMatrix(SDL_Colorspace colorspace)
 
 const float *SDL_GetYCbCRtoRGBConversionMatrix(SDL_Colorspace colorspace, int w, int h, int bits_per_pixel)
 {
-    const int YUV_SD_THRESHOLD = 576;
-
     switch (SDL_COLORSPACEMATRIX(colorspace)) {
     case SDL_MATRIX_COEFFICIENTS_BT601:
     case SDL_MATRIX_COEFFICIENTS_BT470BG:
@@ -1040,66 +1125,66 @@ const float *SDL_GetYCbCRtoRGBConversionMatrix(SDL_Colorspace colorspace, int w,
     return NULL;
 }
 
+/* Conversion matrices generated using gamescope color helpers and the primaries definitions at:
+    * https://www.itu.int/rec/T-REC-H.273-201612-S/en
+    *
+    * You can also generate these online using the RGB-XYZ matrix calculator, and then multiplying
+    * XYZ_to_dst * src_to_XYZ to get the combined conversion matrix:
+    * https://www.russellcottrell.com/photo/matrixCalculator.htm
+    */
+static const float mat601to709[] = {
+    0.939542f, 0.050181f, 0.010277f,
+    0.017772f, 0.965793f, 0.016435f,
+    -0.001622f, -0.004370f, 1.005991f,
+};
+static const float mat601to2020[] = {
+    0.595254f, 0.349314f, 0.055432f,
+    0.081244f, 0.891503f, 0.027253f,
+    0.015512f, 0.081912f, 0.902576f,
+};
+static const float mat709to601[] = {
+    1.065379f, -0.055401f, -0.009978f,
+    -0.019633f, 1.036363f, -0.016731f,
+    0.001632f, 0.004412f, 0.993956f,
+};
+static const float mat709to2020[] = {
+    0.627404f, 0.329283f, 0.043313f,
+    0.069097f, 0.919541f, 0.011362f,
+    0.016391f, 0.088013f, 0.895595f,
+};
+static const float mat2020to601[] = {
+    1.776133f, -0.687820f, -0.088313f,
+    -0.161376f, 1.187315f, -0.025940f,
+    -0.015881f, -0.095931f, 1.111812f,
+};
+static const float mat2020to709[] = {
+    1.660496f, -0.587656f, -0.072840f,
+    -0.124547f, 1.132895f, -0.008348f,
+    -0.018154f, -0.100597f, 1.118751f
+};
+static const float matSMPTE431to709[] = {
+    1.120713f, -0.234649f, 0.000000f,
+    -0.038478f, 1.087034f, 0.000000f,
+    -0.017967f, -0.082030f, 0.954576f,
+};
+static const float matSMPTE431to2020[] = {
+    0.689691f, 0.207169f, 0.041346f,
+    0.041852f, 0.982426f, 0.010846f,
+    -0.001107f, 0.018362f, 0.854914f,
+};
+static const float matSMPTE432to709[] = {
+    1.224940f, -0.224940f, -0.000000f,
+    -0.042057f, 1.042057f, 0.000000f,
+    -0.019638f, -0.078636f, 1.098273f,
+};
+static const float matSMPTE432to2020[] = {
+    0.753833f, 0.198597f, 0.047570f,
+    0.045744f, 0.941777f, 0.012479f,
+    -0.001210f, 0.017602f, 0.983609f,
+};
+
 const float *SDL_GetColorPrimariesConversionMatrix(SDL_ColorPrimaries src, SDL_ColorPrimaries dst)
 {
-    /* Conversion matrices generated using gamescope color helpers and the primaries definitions at:
-     * https://www.itu.int/rec/T-REC-H.273-201612-S/en
-     *
-     * You can also generate these online using the RGB-XYZ matrix calculator, and then multiplying
-     * XYZ_to_dst * src_to_XYZ to get the combined conversion matrix:
-     * https://www.russellcottrell.com/photo/matrixCalculator.htm
-     */
-    static const float mat601to709[] = {
-        0.939542f, 0.050181f, 0.010277f,
-        0.017772f, 0.965793f, 0.016435f,
-        -0.001622f, -0.004370f, 1.005991f,
-    };
-    static const float mat601to2020[] = {
-        0.595254f, 0.349314f, 0.055432f,
-        0.081244f, 0.891503f, 0.027253f,
-        0.015512f, 0.081912f, 0.902576f,
-    };
-    static const float mat709to601[] = {
-        1.065379f, -0.055401f, -0.009978f,
-        -0.019633f, 1.036363f, -0.016731f,
-        0.001632f, 0.004412f, 0.993956f,
-    };
-    static const float mat709to2020[] = {
-        0.627404f, 0.329283f, 0.043313f,
-        0.069097f, 0.919541f, 0.011362f,
-        0.016391f, 0.088013f, 0.895595f,
-    };
-    static const float mat2020to601[] = {
-        1.776133f, -0.687820f, -0.088313f,
-        -0.161376f, 1.187315f, -0.025940f,
-        -0.015881f, -0.095931f, 1.111812f,
-    };
-    static const float mat2020to709[] = {
-        1.660496f, -0.587656f, -0.072840f,
-        -0.124547f, 1.132895f, -0.008348f,
-        -0.018154f, -0.100597f, 1.118751f
-    };
-    static const float matSMPTE431to709[] = {
-        1.120713f, -0.234649f, 0.000000f,
-        -0.038478f, 1.087034f, 0.000000f,
-        -0.017967f, -0.082030f, 0.954576f,
-    };
-    static const float matSMPTE431to2020[] = {
-        0.689691f, 0.207169f, 0.041346f,
-        0.041852f, 0.982426f, 0.010846f,
-        -0.001107f, 0.018362f, 0.854914f,
-    };
-    static const float matSMPTE432to709[] = {
-        1.224940f, -0.224940f, -0.000000f,
-        -0.042057f, 1.042057f, 0.000000f,
-        -0.019638f, -0.078636f, 1.098273f,
-    };
-    static const float matSMPTE432to2020[] = {
-        0.753833f, 0.198597f, 0.047570f,
-        0.045744f, 0.941777f, 0.012479f,
-        -0.001210f, 0.017602f, 0.983609f,
-    };
-
     switch (dst) {
     case SDL_COLOR_PRIMARIES_BT601:
     case SDL_COLOR_PRIMARIES_SMPTE240:
@@ -1161,6 +1246,11 @@ void SDL_ConvertColorPrimaries(float *fR, float *fG, float *fB, const float *mat
     *fB = matrix[2 * 3 + 0] * v[0] + matrix[2 * 3 + 1] * v[1] + matrix[2 * 3 + 2] * v[2];
 }
 
+void SDL_ConvertColor709to2020(float *fR, float *fG, float *fB)
+{
+    SDL_ConvertColorPrimaries(fR, fG, fB, mat709to2020);
+}
+
 SDL_Palette *SDL_CreatePalette(int ncolors)
 {
     SDL_Palette *palette;
@@ -1191,15 +1281,12 @@ SDL_Palette *SDL_CreatePalette(int ncolors)
 
 bool SDL_SetPaletteColors(SDL_Palette *palette, const SDL_Color *colors, int firstcolor, int ncolors)
 {
-    bool result = true;
-
     // Verify the parameters
     if (!palette) {
         return false;
     }
     if (ncolors > (palette->ncolors - firstcolor)) {
         ncolors = (palette->ncolors - firstcolor);
-        result = false;
     }
 
     if (colors != (palette->colors + firstcolor)) {
@@ -1211,7 +1298,7 @@ bool SDL_SetPaletteColors(SDL_Palette *palette, const SDL_Color *colors, int fir
         palette->version = 1;
     }
 
-    return result;
+    return true;
 }
 
 void SDL_DestroyPalette(SDL_Palette *palette)
@@ -1574,8 +1661,13 @@ static Uint8 *Map1toN(const SDL_Palette *pal, Uint8 Rmod, Uint8 Gmod, Uint8 Bmod
         Uint8 G = (Uint8)((pal->colors[i].g * Gmod) / 255);
         Uint8 B = (Uint8)((pal->colors[i].b * Bmod) / 255);
         Uint8 A = (Uint8)((pal->colors[i].a * Amod) / 255);
-        ASSEMBLE_RGBA(&map[i * bpp], SDL_BYTESPERPIXEL(dst->format), dst, (Uint32)R,
-                      (Uint32)G, (Uint32)B, (Uint32)A);
+        if (SDL_ISPIXELFORMAT_10BIT(dst->format)) {
+            Uint32 pixel = SDL_MapRGBA(dst, NULL, R, G, B, A);
+            SDL_memcpy(&map[i * bpp], &pixel, sizeof(pixel));
+        } else {
+            ASSEMBLE_RGBA(&map[i * bpp], SDL_BYTESPERPIXEL(dst->format), dst, (Uint32)R,
+                          (Uint32)G, (Uint32)B, (Uint32)A);
+        }
     }
     return map;
 }
@@ -1593,11 +1685,12 @@ bool SDL_ValidateMap(SDL_Surface *src, SDL_Surface *dst)
         if (!SDL_MapSurface(src, dst)) {
             return false;
         }
+#if 0
         // just here for debugging
-        // printf
-        // ("src = 0x%08X src->flags = %08X map->info.flags = %08x\ndst = 0x%08X dst->flags = %08X dst->map.info.flags = %08X\nmap->blit = 0x%08x\n",
-        // src, dst->flags, map->info.flags, dst, dst->flags,
-        // dst->map.info.flags, map->blit);
+        SDL_Log("src = %p src->flags = %08X map->info.flags = %08x\ndst = %p dst->flags = %08X dst->map.info.flags = %08X\nmap->blit = %p",
+            src, dst->flags, map->info.flags, dst, dst->flags,
+            dst->map.info.flags, map->blit);
+#endif
     } else {
         map->info.dst_surface = dst;
     }

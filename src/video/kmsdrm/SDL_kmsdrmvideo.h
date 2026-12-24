@@ -127,7 +127,6 @@ struct SDL_DisplayModeData
 struct SDL_DisplayData
 {
     KMSDRM_plane *display_plane;
-    KMSDRM_plane *cursor_plane;
     KMSDRM_crtc crtc;
     KMSDRM_connector connector;
 
@@ -175,6 +174,8 @@ struct SDL_WindowData
     EGLSurface egl_surface;
     bool egl_surface_dirty;
 
+    bool fullscreen;
+
     /* This dictates what approach we'll use for SwapBuffers. */
     bool (*swap_window)(SDL_VideoDevice *_this, SDL_Window *window);
 };
@@ -202,6 +203,7 @@ typedef struct KMSDRM_PlaneInfo
 
 // Helper functions
 extern bool KMSDRM_CreateSurfaces(SDL_VideoDevice *_this, SDL_Window *window);
+extern bool KMSDRM_UpdateSurfaces(SDL_VideoDevice *_this, SDL_Window *window);
 extern KMSDRM_FBInfo *KMSDRM_FBFromBO(SDL_VideoDevice *_this, struct gbm_bo *bo);
 extern KMSDRM_FBInfo *KMSDRM_FBFromBO2(SDL_VideoDevice *_this, struct gbm_bo *bo, int w, int h);
 extern bool KMSDRM_WaitPageflip(SDL_VideoDevice *_this, SDL_WindowData *windata);
@@ -238,5 +240,6 @@ extern void KMSDRM_MinimizeWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern void KMSDRM_RestoreWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern void KMSDRM_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window);
 extern bool KMSDRM_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool focusable);
+extern bool KMSDRM_ReconfigureWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_WindowFlags flags);
 
 #endif // SDL_kmsdrmvideo_h

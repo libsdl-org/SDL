@@ -35,6 +35,7 @@
 
 #ifdef USE_UIKIT_DEVICE_ROTATION
 #import <UIKit/UIKit.h>
+#include "../../video/uikit/SDL_uikitvideo.h"
 #endif
 
 /*
@@ -238,10 +239,7 @@ static SDL_CameraFrameResult COREMEDIA_AcquireFrame(SDL_Camera *device, SDL_Surf
         hidden.last_device_orientation = device_orientation;  // update the last known-good orientation for later.
     }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    const UIInterfaceOrientation ui_orientation = [UIApplication sharedApplication].statusBarOrientation;
-#pragma clang diagnostic pop
+    const UIInterfaceOrientation ui_orientation = UIKit_GetInterfaceOrientation();
 
     // there is probably math for this, but this is easy to slap into a table.
     // rotation = rotations[uiorientation-1][devorientation-1];
@@ -297,7 +295,7 @@ static void COREMEDIA_CloseDevice(SDL_Camera *device)
     }
 }
 
-static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool COREMEDIA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     AVCaptureDevice *avdevice = (__bridge AVCaptureDevice *) device->handle;
 
@@ -306,6 +304,7 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
     const int h = spec->height;
     const float rate = (float)spec->framerate_numerator / spec->framerate_denominator;
     AVCaptureDeviceFormat *spec_format = nil;
+    AVFrameRateRange *spec_range = nil;
     NSArray<AVCaptureDeviceFormat *> *formats = [avdevice formats];
     for (AVCaptureDeviceFormat *format in formats) {
         CMFormatDescriptionRef formatDescription = [format formatDescription];
@@ -334,7 +333,7 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
                 if (spec_format == nil) {
                     should_select = true;
                 } else {
-                    AVFrameRateRange *current_range = spec_format.videoSupportedFrameRateRanges.firstObject;
+                    AVFrameRateRange *current_range = spec_range;
                     float current_range_width = current_range.maxFrameRate - current_range.minFrameRate;
                     float new_range_width = framerate.maxFrameRate - framerate.minFrameRate;
 
@@ -353,6 +352,7 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
 
                 if (should_select) {
                     spec_format = format;
+                    spec_range = framerate;
                 }
             }
         }
@@ -364,34 +364,15 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
 
     if (spec_format == nil) {
         return SDL_SetError("camera spec format not available");
-    } else if (![avdevice lockForConfiguration:NULL]) {
-        return SDL_SetError("Cannot lockForConfiguration");
     }
-
-    avdevice.activeFormat = spec_format;
-
-    // Try to set the frame duration to enforce the requested frame rate
-    const CMTime frameDuration = CMTimeMake(spec->framerate_denominator, spec->framerate_numerator);
-
-    // Check if the device supports setting frame duration
-    if ([avdevice respondsToSelector:@selector(setActiveVideoMinFrameDuration:)] &&
-        [avdevice respondsToSelector:@selector(setActiveVideoMaxFrameDuration:)]) {
-        @try {
-            avdevice.activeVideoMinFrameDuration = frameDuration;
-            avdevice.activeVideoMaxFrameDuration = frameDuration;
-        } @catch (NSException *exception) {
-            // Some devices don't support setting frame duration, that's okay
-        }
-    }
-
-    [avdevice unlockForConfiguration];
 
     AVCaptureSession *session = [[AVCaptureSession alloc] init];
     if (session == nil) {
         return SDL_SetError("Failed to allocate/init AVCaptureSession");
     }
 
-    session.sessionPreset = AVCaptureSessionPresetHigh;
+    [session beginConfiguration];
+
 #if defined(SDL_PLATFORM_IOS)
     if (@available(iOS 10.0, tvOS 17.0, *)) {
         session.automaticallyConfiguresCaptureDeviceForWideColor = NO;
@@ -439,23 +420,42 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
     }
     [session addOutput:output];
 
-    // Try to set the frame rate on the device (preferred modern approach)
-    if ([avdevice lockForConfiguration:nil]) {
-        @try {
-            avdevice.activeVideoMinFrameDuration = frameDuration;
-            avdevice.activeVideoMaxFrameDuration = frameDuration;
-        } @catch (NSException *exception) {
-            // Some devices don't support setting frame duration, that's okay
-        }
-        [avdevice unlockForConfiguration];
-    }
-
-    [session commitConfiguration];
-
     SDLPrivateCameraData *hidden = [[SDLPrivateCameraData alloc] init];
     if (hidden == nil) {
         return SDL_SetError("Cannot create SDLPrivateCameraData");
     }
+
+    // Set the format and frame rate after the device is part of the session, otherwise the session
+    // preset replaces them. We hold the configuration lock until the session is running so it
+    // doesn't reconfigure the device when it starts.
+    if (![avdevice lockForConfiguration:NULL]) {
+        return SDL_SetError("Cannot lockForConfiguration");
+    }
+
+    avdevice.activeFormat = spec_format;
+
+    // The frame rates we advertise are rounded, e.g. 24.000038 FPS is listed as 24/1, but the device
+    // only accepts durations inside the exact range, so snap to the range limits if we're outside it.
+    CMTime frameDuration = CMTimeMake(spec->framerate_denominator, spec->framerate_numerator);
+    if (CMTimeCompare(frameDuration, spec_range.minFrameDuration) < 0) {
+        frameDuration = spec_range.minFrameDuration;
+    } else if (CMTimeCompare(frameDuration, spec_range.maxFrameDuration) > 0) {
+        frameDuration = spec_range.maxFrameDuration;
+    }
+    @try {
+        avdevice.activeVideoMinFrameDuration = frameDuration;
+        avdevice.activeVideoMaxFrameDuration = frameDuration;
+    } @catch (NSException *exception) {
+        // Some devices don't support setting frame duration, that's okay
+    }
+
+    const CMTime actualDuration = avdevice.activeVideoMinFrameDuration;
+    if (actualDuration.value > 0 && actualDuration.timescale > 0) {
+        spec->framerate_numerator = actualDuration.timescale;
+        spec->framerate_denominator = (int)actualDuration.value;
+    }
+
+    [session commitConfiguration];
 
     hidden.session = session;
     hidden.delegate = delegate;
@@ -472,10 +472,7 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
     hidden.last_device_orientation = uidevice.orientation;
     if (!UIDeviceOrientationIsValidInterfaceOrientation(hidden.last_device_orientation)) {
         // accelerometer isn't ready yet or the phone is laying flat or something. Just try to guess from how the UI is oriented at the moment.
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-        switch ([UIApplication sharedApplication].statusBarOrientation) {
-#pragma clang diagnostic pop
+        switch (UIKit_GetInterfaceOrientation()) {
             case UIInterfaceOrientationPortrait: hidden.last_device_orientation = UIDeviceOrientationPortrait; break;
             case UIInterfaceOrientationPortraitUpsideDown: hidden.last_device_orientation = UIDeviceOrientationPortraitUpsideDown; break;
             case UIInterfaceOrientationLandscapeLeft: hidden.last_device_orientation = UIDeviceOrientationLandscapeRight; break;  // Apple docs say UI and device orientations are reversed in landscape.
@@ -488,6 +485,8 @@ static bool COREMEDIA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
     device->hidden = (struct SDL_PrivateCameraData *)CFBridgingRetain(hidden);
 
     [session startRunning];  // !!! FIXME: docs say this can block while camera warms up and shouldn't be done on main thread. Maybe push through `queue`?
+
+    [avdevice unlockForConfiguration];
 
     CheckCameraPermissions(device);  // check right away, in case the process is already granted permission.
 
@@ -535,7 +534,7 @@ static void GatherCameraSpecs(AVCaptureDevice *device, CameraFormatAddData *add_
     }
 }
 
-static bool FindCoreMediaCameraByUniqueID(SDL_Camera *device, void *userdata)
+static bool FindCoreMediaCameraByUniqueID(void *userdata, SDL_Camera *device)
 {
     NSString *uniqueid = (__bridge NSString *) userdata;
     AVCaptureDevice *avdev = (__bridge AVCaptureDevice *) device->handle;

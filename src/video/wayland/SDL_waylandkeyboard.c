@@ -51,7 +51,7 @@ void Wayland_QuitKeyboard(SDL_VideoDevice *_this)
 #endif
 }
 
-void Wayland_SeatUpdateTextInput(SDL_WaylandSeat *seat)
+void Wayland_UpdateTextInput(Wayland_Seat *seat)
 {
     if (seat->text_input.zwp_text_input) {
         SDL_WindowData *focus = seat->keyboard.focus;
@@ -62,6 +62,13 @@ void Wayland_SeatUpdateTextInput(SDL_WaylandSeat *seat)
             // Enabling will reset all state, so don't do it redundantly.
             if (!seat->text_input.enabled) {
                 seat->text_input.enabled = true;
+
+                // Hack to enable the OSK on old versions of GNOME, which requires two enable calls for whatever reason.
+                if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) < ZWP_TEXT_INPUT_V3_SHOW_INPUT_PANEL_SINCE_VERSION) {
+                    zwp_text_input_v3_enable(seat->text_input.zwp_text_input);
+                    zwp_text_input_v3_commit(seat->text_input.zwp_text_input);
+                }
+
                 zwp_text_input_v3_enable(seat->text_input.zwp_text_input);
 
                 // Now that it's enabled, set the input properties
@@ -92,6 +99,12 @@ void Wayland_SeatUpdateTextInput(SDL_WaylandSeat *seat)
                     WAYLAND_xkb_compose_state_reset(seat->keyboard.xkb.compose_state);
                 }
             }
+
+            if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) >= ZWP_TEXT_INPUT_V3_SHOW_INPUT_PANEL_SINCE_VERSION) {
+                if (focus->text_input_props.enable_panel) {
+                    zwp_text_input_v3_show_input_panel(seat->text_input.zwp_text_input);
+                }
+            }
         } else {
             if (seat->text_input.enabled) {
                 seat->text_input.enabled = false;
@@ -99,6 +112,10 @@ void Wayland_SeatUpdateTextInput(SDL_WaylandSeat *seat)
                 seat->text_input.text_input_cursor = 0;
                 zwp_text_input_v3_disable(seat->text_input.zwp_text_input);
                 zwp_text_input_v3_commit(seat->text_input.zwp_text_input);
+
+                if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) >= ZWP_TEXT_INPUT_V3_SHOW_INPUT_PANEL_SINCE_VERSION) {
+                    zwp_text_input_v3_hide_input_panel(seat->text_input.zwp_text_input);
+                }
             }
 
             if (seat->keyboard.xkb.compose_state) {
@@ -177,10 +194,10 @@ bool Wayland_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_Prop
 
         wind->text_input_props.active = true;
 
-        SDL_WaylandSeat *seat;
+        Wayland_Seat *seat;
         wl_list_for_each (seat, &display->seat_list, link) {
             if (seat->keyboard.focus == wind) {
-                Wayland_SeatUpdateTextInput(seat);
+                Wayland_UpdateTextInput(seat);
             }
         }
     }
@@ -196,13 +213,14 @@ bool Wayland_StopTextInput(SDL_VideoDevice *_this, SDL_Window *window)
     SDL_VideoData *display = _this->internal;
 
     if (display->text_input_manager) {
-        SDL_WaylandSeat *seat;
+        Wayland_Seat *seat;
         SDL_WindowData *wind = window->internal;
         wind->text_input_props.active = false;
+        wind->text_input_props.enable_panel = false;
 
         wl_list_for_each (seat, &display->seat_list, link) {
             if (seat->keyboard.focus == wind) {
-                Wayland_SeatUpdateTextInput(seat);
+                Wayland_UpdateTextInput(seat);
             }
         }
     }
@@ -219,7 +237,7 @@ bool Wayland_UpdateTextInputArea(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_VideoData *internal = _this->internal;
     if (internal->text_input_manager) {
-        SDL_WaylandSeat *seat;
+        Wayland_Seat *seat;
         SDL_WindowData *wind = window->internal;
 
         wl_list_for_each (seat, &internal->seat_list, link) {
@@ -255,6 +273,48 @@ bool Wayland_UpdateTextInputArea(SDL_VideoDevice *_this, SDL_Window *window)
     return true;
 }
 
+void Wayland_ShowScreenKeyboard(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID props)
+{
+    SDL_VideoData *viddata = _this->internal;
+    SDL_WindowData *wind = window->internal;
+
+    if (!viddata->text_input_manager) {
+        return;
+    }
+
+    wind->text_input_props.enable_panel = true;
+
+    Wayland_Seat *seat;
+    wl_list_for_each (seat, &viddata->seat_list, link) {
+        if (seat->keyboard.focus && seat->keyboard.focus == wind) {
+            if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) >= ZWP_TEXT_INPUT_V3_SHOW_INPUT_PANEL_SINCE_VERSION) {
+                zwp_text_input_v3_show_input_panel(seat->text_input.zwp_text_input);
+            }
+        }
+    }
+}
+
+void Wayland_HideScreenKeyboard(SDL_VideoDevice *_this, SDL_Window *window)
+{
+    SDL_VideoData *viddata = _this->internal;
+    SDL_WindowData *wind = window->internal;
+
+    if (!viddata->text_input_manager) {
+        return;
+    }
+
+    wind->text_input_props.enable_panel = false;
+
+    Wayland_Seat *seat;
+    wl_list_for_each (seat, &viddata->seat_list, link) {
+        if (seat->keyboard.focus && seat->keyboard.focus == wind) {
+            if (zwp_text_input_v3_get_version(seat->text_input.zwp_text_input) >= ZWP_TEXT_INPUT_V3_HIDE_INPUT_PANEL_SINCE_VERSION) {
+                zwp_text_input_v3_hide_input_panel(seat->text_input.zwp_text_input);
+            }
+        }
+    }
+}
+
 bool Wayland_HasScreenKeyboardSupport(SDL_VideoDevice *_this)
 {
     /* In reality, we just want to return true when the screen keyboard is the
@@ -262,7 +322,7 @@ bool Wayland_HasScreenKeyboardSupport(SDL_VideoDevice *_this)
      * input protocol, make sure we don't have any physical keyboards either.
      */
     SDL_VideoData *internal = _this->internal;
-    SDL_WaylandSeat *seat;
+    Wayland_Seat *seat;
     bool hastextmanager = (internal->text_input_manager != NULL);
     bool haskeyboard = false;
 

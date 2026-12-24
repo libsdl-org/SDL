@@ -303,7 +303,9 @@ X11_PenHandle *X11_MaybeAddPenByDeviceID(SDL_VideoDevice *_this, int deviceid)
     if (X11_Xinput2IsInitialized()) {
         SDL_VideoData *data = _this->internal;
         int num_device_info = 0;
+        XErrorHandler prev_handler = X11_Xinput2SetBadDeviceHandler();
         XIDeviceInfo *device_info = X11_XIQueryDevice(data->display, deviceid, &num_device_info);
+        X11_XSetErrorHandler(prev_handler);
         if (device_info) {
             SDL_assert(num_device_info == 1);
             X11_PenHandle *handle = X11_MaybeAddPen(_this, device_info);
@@ -348,6 +350,9 @@ void X11_InitPen(SDL_VideoDevice *_this)
     data->atoms.pen_atom_abs_tilt_x = LOOKUP_PEN_ATOM("Abs Tilt X");
     data->atoms.pen_atom_abs_tilt_y = LOOKUP_PEN_ATOM("Abs Tilt Y");
     #undef LOOKUP_PEN_ATOM
+
+    // X11 requires the Unix-style mouse emulation mappings for pens.
+    SDL_SetPenUnixMouseButtonMapping(true);
 
     // Do an initial check on devices. After this, we'll add/remove individual pens when XI_HierarchyChanged events alert us.
     int num_device_info = 0;

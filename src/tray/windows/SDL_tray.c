@@ -23,6 +23,7 @@
 
 #include "../SDL_tray_utils.h"
 #include "../../core/windows/SDL_windows.h"
+#include "../../video/SDL_surface_c.h"
 
 #include <windowsx.h>
 #include <shellapi.h>
@@ -33,8 +34,30 @@
 #ifndef NIF_SHOWTIP
 #define NIF_SHOWTIP 0x00000080
 #endif
+#ifndef NIN_SELECT
+#define NIN_SELECT (WM_USER + 0)
+#endif
+#ifndef NIN_KEYSELECT
+#define NIN_KEYSELECT (NIN_SELECT | 0x1)
+#endif
+
+// Shell_NotifyIconGetRect() requires Windows 7, so it's loaded dynamically
+typedef struct SDL_NOTIFYICONIDENTIFIER
+{
+    DWORD cbSize;
+    HWND hWnd;
+    UINT uID;
+    GUID guidItem;
+} SDL_NOTIFYICONIDENTIFIER;
+
+typedef HRESULT (WINAPI *pfnShell_NotifyIconGetRect)(const SDL_NOTIFYICONIDENTIFIER *identifier, RECT *iconLocation);
+
+// SetThreadDpiAwarenessContext() requires Windows 10 version 1607, so it's loaded dynamically
+typedef HANDLE (WINAPI *pfnSetThreadDpiAwarenessContext)(HANDLE context);
+#define SDL_DPI_AWARENESS_CONTEXT_SYSTEM_AWARE ((HANDLE)-2)
 
 #define WM_TRAYICON (WM_USER + 1)
+#define WM_TRAYSHOWMENU (WM_USER + 2)
 
 struct SDL_TrayMenu {
     HMENU hMenu;
@@ -44,6 +67,9 @@ struct SDL_TrayMenu {
 
     SDL_Tray *parent_tray;
     SDL_TrayEntry *parent_entry;
+
+    void *userdata;
+    SDL_TrayMenuOpenCallback callback;
 };
 
 struct SDL_TrayEntry {
@@ -64,10 +90,18 @@ struct SDL_Tray {
     SDL_TrayMenu *menu;
 
     void *userdata;
-    SDL_TrayClickCallback left_click_callback;
-    SDL_TrayClickCallback right_click_callback;
-    SDL_TrayClickCallback middle_click_callback;
+    SDL_TrayActivateCallback activate_callback;
+    SDL_TrayActivateCallback context_menu_callback;
+    SDL_TrayActivateCallback secondary_activate_callback;
+    bool menu_pending;
+    POINT menu_position;
 };
+
+static void ShowTrayMenuAt(SDL_Tray *tray, int x, int y)
+{
+    SetForegroundWindow(tray->hwnd);
+    TrackPopupMenu(tray->menu->hMenu, TPM_BOTTOMALIGN | TPM_RIGHTALIGN, x, y, 0, tray->hwnd, NULL);
+}
 
 static UINT_PTR get_next_id(void)
 {
@@ -105,8 +139,30 @@ static SDL_TrayEntry *find_entry_with_id(SDL_Tray *tray, UINT_PTR id)
     return find_entry_in_menu(tray->menu, id);
 }
 
+static SDL_TrayMenu *find_menu_from_hmenu(SDL_TrayMenu *menu, HMENU hMenu)
+{
+    if (menu->hMenu == hMenu) {
+        return menu;
+    }
+
+    for (int i = 0; i < menu->nEntries; i++) {
+        SDL_TrayEntry *entry = menu->entries[i];
+
+        if (entry->submenu) {
+            SDL_TrayMenu *m = find_menu_from_hmenu(entry->submenu, hMenu);
+
+            if (m) {
+                return m;
+            }
+        }
+    }
+
+    return NULL;
+}
+
 LRESULT CALLBACK TrayWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lParam) {
     SDL_Tray *tray = (SDL_Tray *) GetWindowLongPtr(hwnd, GWLP_USERDATA);
+    SDL_TrayMenu *menu = NULL;
     SDL_TrayEntry *entry = NULL;
 
     if (!tray) {
@@ -125,36 +181,49 @@ LRESULT CALLBACK TrayWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
     switch (uMsg) {
         case WM_TRAYICON:
             {
+                SDL_TrayActivateCallback callback = NULL;
                 bool show_menu = false;
 
                 switch (LOWORD(lParam)) {
-                    case WM_LBUTTONUP:
-                        if (tray->left_click_callback) {
-                            show_menu = tray->left_click_callback(tray->userdata, tray);
-                        } else {
+                    case NIN_SELECT:
+                    case NIN_KEYSELECT:
+                        callback = tray->activate_callback;
+                        if (!callback) {
                             show_menu = true;
                         }
                         break;
 
                     case WM_CONTEXTMENU:
-                        if (tray->right_click_callback) {
-                            show_menu = tray->right_click_callback(tray->userdata, tray);
-                        } else {
+                        callback = tray->context_menu_callback;
+                        if (!callback) {
                             show_menu = true;
                         }
                         break;
 
                     case WM_MBUTTONUP:
-                        if (tray->middle_click_callback) {
-                            tray->middle_click_callback(tray->userdata, tray);
-                        }
+                        callback = tray->secondary_activate_callback;
                         break;
                 }
 
-                if (show_menu && tray->menu) {
-                    SetForegroundWindow(hwnd);
-                    TrackPopupMenu(tray->menu->hMenu, TPM_BOTTOMALIGN | TPM_RIGHTALIGN, GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam), 0, hwnd, NULL);
+                // With NOTIFYICON_VERSION_4, wParam has the anchor point in screen coordinates
+                if (callback) {
+                    SDL_FPoint position;
+
+                    position.x = (float)GET_X_LPARAM(wParam);
+                    position.y = (float)GET_Y_LPARAM(wParam);
+
+                    // The callback may destroy the tray, so don't touch it after this
+                    callback(tray->userdata, tray, &position);
+                } else if (show_menu && tray->menu) {
+                    ShowTrayMenuAt(tray, GET_X_LPARAM(wParam), GET_Y_LPARAM(wParam));
                 }
+            }
+            break;
+
+        case WM_TRAYSHOWMENU:
+            tray->menu_pending = false;
+            if (tray->menu) {
+                ShowTrayMenuAt(tray, tray->menu_position.x, tray->menu_position.y);
             }
             break;
 
@@ -173,6 +242,31 @@ LRESULT CALLBACK TrayWindowProc(HWND hwnd, UINT uMsg, WPARAM wParam, LPARAM lPar
         case WM_SETTINGCHANGE:
             if (wParam == 0 && lParam != 0 && SDL_wcscmp((wchar_t *)lParam, L"ImmersiveColorSet") == 0) {
                 WIN_UpdateDarkModeForHWND(hwnd);
+            }
+            break;
+
+
+        case WM_INITMENUPOPUP:
+            if (!tray->menu) {
+                break;
+            }
+
+            menu = find_menu_from_hmenu(tray->menu, (HMENU) wParam);
+
+            if (menu && menu->callback) {
+                menu->callback(menu->userdata, menu, true);
+            }
+            break;
+
+        case WM_UNINITMENUPOPUP:
+            if (!tray->menu) {
+                break;
+            }
+
+            menu = find_menu_from_hmenu(tray->menu, (HMENU) wParam);
+
+            if (menu && menu->callback) {
+                menu->callback(menu->userdata, menu, false);
             }
             break;
 
@@ -226,7 +320,7 @@ static wchar_t *escape_label(const char *in)
     return out;
 }
 
-static HICON load_default_icon(void)
+static HICON LoadDefaultIcon(void)
 {
     HINSTANCE hInstance = GetModuleHandle(NULL);
     if (!hInstance) {
@@ -246,6 +340,36 @@ static HICON load_default_icon(void)
     }
 
     return LoadIcon(NULL, IDI_APPLICATION);
+}
+
+static HICON CreateTrayIcon(SDL_Surface *icon)
+{
+    HICON hicon = NULL;
+    const int icon_size = SDL_max(icon->w, icon->h);
+
+    if (icon_size <= 0) {
+        return NULL;
+    }
+
+    // The notification area shows small square icons, so use the image closest to that size.
+    // The taskbar uses the system DPI even if we're not DPI aware, so get the size for that.
+    int size;
+    pfnSetThreadDpiAwarenessContext pSetThreadDpiAwarenessContext = (pfnSetThreadDpiAwarenessContext)GetProcAddress(GetModuleHandle(TEXT("user32.dll")), "SetThreadDpiAwarenessContext");
+    if (pSetThreadDpiAwarenessContext) {
+        HANDLE previous_context = pSetThreadDpiAwarenessContext(SDL_DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+        size = GetSystemMetrics(SM_CXSMICON);
+        if (previous_context) {
+            pSetThreadDpiAwarenessContext(previous_context);
+        }
+    } else {
+        size = GetSystemMetrics(SM_CXSMICON);
+    }
+    SDL_Surface *image = SDL_GetSurfaceImage(icon, (float)size / icon_size);
+    if (image) {
+        hicon = WIN_CreateIconFromSurface(image);
+        SDL_DestroySurface(image);
+    }
+    return hicon;
 }
 
 void SDL_UpdateTrays(void)
@@ -314,9 +438,9 @@ SDL_Tray *SDL_CreateTrayWithProperties(SDL_PropertiesID props)
     const char *tooltip = SDL_GetStringProperty(props, SDL_PROP_TRAY_CREATE_TOOLTIP_STRING, NULL);
 
     tray->userdata = SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_USERDATA_POINTER, NULL);
-    tray->left_click_callback = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER, NULL);
-    tray->right_click_callback = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER, NULL);
-    tray->middle_click_callback = (SDL_TrayClickCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER, NULL);
+    tray->activate_callback = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER, NULL);
+    tray->context_menu_callback = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER, NULL);
+    tray->secondary_activate_callback = (SDL_TrayActivateCallback)SDL_GetPointerProperty(props, SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER, NULL);
 
     tray->menu = NULL;
     if (!SDL_RegisterTrayClass(TEXT("SDL_TRAY"))) {
@@ -333,7 +457,9 @@ SDL_Tray *SDL_CreateTrayWithProperties(SDL_PropertiesID props)
     tray->nid.cbSize = sizeof(NOTIFYICONDATAW);
     tray->nid.hWnd = tray->hwnd;
     tray->nid.uID = (UINT) get_next_id();
-    tray->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP;
+    tray->nid.uFlags = NIF_ICON | NIF_MESSAGE | NIF_TIP | NIF_SHOWTIP | NIF_STATE;
+    tray->nid.dwStateMask = NIS_HIDDEN;
+    tray->nid.dwState = 0;
     tray->nid.uCallbackMessage = WM_TRAYICON;
     tray->nid.uVersion = NOTIFYICON_VERSION_4;
     if (tooltip) {
@@ -344,17 +470,14 @@ SDL_Tray *SDL_CreateTrayWithProperties(SDL_PropertiesID props)
         }
     }
 
+    // Only icons we create are owned by the tray, the default icon is shared
     if (icon) {
-        tray->nid.hIcon = WIN_CreateIconFromSurface(icon);
-
-        if (!tray->nid.hIcon) {
-            tray->nid.hIcon = load_default_icon();
-        }
-
-        tray->icon = tray->nid.hIcon;
+        tray->icon = CreateTrayIcon(icon);
+    }
+    if (tray->icon) {
+        tray->nid.hIcon = tray->icon;
     } else {
-        tray->nid.hIcon = load_default_icon();
-        tray->icon = tray->nid.hIcon;
+        tray->nid.hIcon = LoadDefaultIcon();
     }
 
     Shell_NotifyIconW(NIM_ADD, &tray->nid);
@@ -391,24 +514,24 @@ void SDL_SetTrayIcon(SDL_Tray *tray, SDL_Surface *icon)
         return;
     }
 
-    if (tray->icon) {
-        DestroyIcon(tray->icon);
-    }
+    HICON old_icon = tray->icon;
 
+    // Only icons we create are owned by the tray, the default icon is shared
+    tray->icon = NULL;
     if (icon) {
-        tray->nid.hIcon = WIN_CreateIconFromSurface(icon);
-
-        if (!tray->nid.hIcon) {
-            tray->nid.hIcon = load_default_icon();
-        }
-
-        tray->icon = tray->nid.hIcon;
+        tray->icon = CreateTrayIcon(icon);
+    }
+    if (tray->icon) {
+        tray->nid.hIcon = tray->icon;
     } else {
-        tray->nid.hIcon = load_default_icon();
-        tray->icon = tray->nid.hIcon;
+        tray->nid.hIcon = LoadDefaultIcon();
     }
 
     Shell_NotifyIconW(NIM_MODIFY, &tray->nid);
+
+    if (old_icon) {
+        DestroyIcon(old_icon);
+    }
 }
 
 void SDL_SetTrayTooltip(SDL_Tray *tray, const char *tooltip)
@@ -686,6 +809,101 @@ void SDL_SetTrayEntryChecked(SDL_TrayEntry *entry, bool checked)
     CheckMenuItem(entry->parent->hMenu, (UINT) entry->id, checked ? MF_CHECKED : MF_UNCHECKED);
 }
 
+bool SDL_SetTrayVisible(SDL_Tray *tray, bool visible)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        return SDL_InvalidParamError("tray");
+    }
+
+    if (visible) {
+        tray->nid.dwState = 0;
+    } else {
+        tray->nid.dwState = NIS_HIDDEN;
+    }
+    if (!Shell_NotifyIconW(NIM_MODIFY, &tray->nid)) {
+        return WIN_SetError("Shell_NotifyIcon");
+    }
+    return true;
+}
+
+bool SDL_GetTrayVisible(SDL_Tray *tray)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        SDL_InvalidParamError("tray");
+        return false;
+    }
+
+    return !(tray->nid.dwState & NIS_HIDDEN);
+}
+
+bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
+{
+    POINT pt;
+
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        return SDL_InvalidParamError("tray");
+    }
+
+    if (!tray->menu) {
+        return SDL_SetError("The tray doesn't have a menu");
+    }
+
+    if (position) {
+        pt.x = (LONG)SDL_floorf(position->x);
+        pt.y = (LONG)SDL_floorf(position->y);
+    } else if (!GetCursorPos(&pt)) {
+        return WIN_SetError("GetCursorPos");
+    }
+    tray->menu_position = pt;
+
+    if (tray->menu_pending) {
+        return true;
+    }
+
+    // Show the menu after control returns to the event loop
+    if (!PostMessage(tray->hwnd, WM_TRAYSHOWMENU, 0, 0)) {
+        return WIN_SetError("PostMessage");
+    }
+    tray->menu_pending = true;
+    return true;
+}
+
+bool SDL_GetTrayIconRect(SDL_Tray *tray, SDL_Rect *rect)
+{
+    CHECK_PARAM(!SDL_ObjectValid(tray, SDL_OBJECT_TYPE_TRAY)) {
+        return SDL_InvalidParamError("tray");
+    }
+    CHECK_PARAM(!rect) {
+        return SDL_InvalidParamError("rect");
+    }
+
+    pfnShell_NotifyIconGetRect pShell_NotifyIconGetRect = NULL;
+    HMODULE lib = GetModuleHandle(TEXT("shell32.dll"));
+    if (lib) {
+        pShell_NotifyIconGetRect = (pfnShell_NotifyIconGetRect)GetProcAddress(lib, "Shell_NotifyIconGetRect");
+    }
+    if (!pShell_NotifyIconGetRect) {
+        return SDL_Unsupported();
+    }
+
+    RECT location;
+    SDL_NOTIFYICONIDENTIFIER identifier;
+    SDL_zero(identifier);
+    identifier.cbSize = sizeof(identifier);
+    identifier.hWnd = tray->hwnd;
+    identifier.uID = tray->nid.uID;
+    HRESULT result = pShell_NotifyIconGetRect(&identifier, &location);
+    if (FAILED(result)) {
+        return WIN_SetErrorFromHRESULT("Shell_NotifyIconGetRect", result);
+    }
+
+    rect->x = location.left;
+    rect->y = location.top;
+    rect->w = location.right - location.left;
+    rect->h = location.bottom - location.top;
+    return true;
+}
+
 bool SDL_GetTrayEntryChecked(SDL_TrayEntry *entry)
 {
     if (!entry || !(entry->flags & SDL_TRAYENTRY_CHECKBOX)) {
@@ -733,6 +951,17 @@ void SDL_SetTrayEntryCallback(SDL_TrayEntry *entry, SDL_TrayCallback callback, v
 
     entry->callback = callback;
     entry->userdata = userdata;
+}
+
+bool SDL_SetTrayMenuOpenCallback(SDL_TrayMenu *menu, SDL_TrayMenuOpenCallback callback, void *userdata)
+{
+    CHECK_PARAM(!menu) {
+        return SDL_InvalidParamError("menu");
+    }
+
+    menu->callback = callback;
+    menu->userdata = userdata;
+    return true;
 }
 
 void SDL_ClickTrayEntry(SDL_TrayEntry *entry)

@@ -80,29 +80,27 @@ static bool STEAM_StorageReady(void *userdata)
     return true;
 }
 
-static char *GetNormalizedStoragePath(const char *path, bool add_separator)
+// Steam normalizes file names passed to the file functions, but enumeration
+// compares against the stored names, so normalize the directory the same way:
+// no leading or repeated separators, and a trailing separator unless it's the root.
+static char *GetNormalizedStoragePath(const char *path)
 {
-    if (SDL_strcmp(path, ".") == 0) {
-        path = "";
-    } else {
-        while (*path == '/') {
-            ++path;
-        }
+    char *normalized = (char *)SDL_malloc(SDL_strlen(path) + 2);
+    if (!normalized) {
+        return NULL;
     }
 
-    size_t pathlen = SDL_strlen(path);
-    while (pathlen > 0 && path[pathlen - 1] == '/') {
-        --pathlen;
-    }
-
-    char *normalized = (char *)SDL_malloc(pathlen + add_separator + 1);
-    if (normalized) {
-        SDL_memcpy(normalized, path, pathlen);
-        if (add_separator) {
-            normalized[pathlen++] = '/';
+    size_t len = 0;
+    for (; *path; ++path) {
+        if (*path == '/' && (len == 0 || normalized[len - 1] == '/')) {
+            continue;
         }
-        normalized[pathlen] = '\0';
+        normalized[len++] = *path;
     }
+    if (len > 0 && normalized[len - 1] != '/') {
+        normalized[len++] = '/';
+    }
+    normalized[len] = '\0';
     return normalized;
 }
 
@@ -115,7 +113,7 @@ static bool STEAM_EnumerateStorageDirectory(void *userdata, const char *path, SD
         return SDL_SetError("SteamRemoteStorage unavailable");
     }
 
-    char *dirname = GetNormalizedStoragePath(path, true);
+    char *dirname = GetNormalizedStoragePath(path);
     if (!dirname) {
         return false;
     }
@@ -130,9 +128,9 @@ static bool STEAM_EnumerateStorageDirectory(void *userdata, const char *path, SD
         }
 
         const char *fname;
-        if (dirlen > 1) {
+        if (dirlen > 0) {
             // Make sure the directory matches
-            if (SDL_strncmp(dirname, file, dirlen) != 0) {
+            if (SDL_strncasecmp(dirname, file, dirlen) != 0) {
                 continue;
             }
             fname = file + dirlen;

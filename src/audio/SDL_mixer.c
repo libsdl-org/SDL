@@ -82,16 +82,90 @@ static const Uint8 mix8[] = {
 #define ADJUST_VOLUME(type, s, v) ((s) = (type)(((s) * (v)) / MIX_MAXVOLUME))
 #define ADJUST_VOLUME_U8(s, v)    ((s) = (Uint8)(((((s) - 128) * (v)) / MIX_MAXVOLUME) + 128))
 
-// !!! FIXME: This needs some SIMD magic.
 // !!! FIXME: Add fast-path for volume = 1
 // !!! FIXME: Use larger scales for 16-bit/32-bit integers
+
+#ifdef SDL_SSE_INTRINSICS
+static void SDL_TARGETING("sse") SDL_MixAudio_F32_SSE(float *dst, const float *src, Uint32 num_samples, float fvolume)
+{
+    const __m128 volume = _mm_set1_ps(fvolume);
+    const __m128 max_audioval = _mm_set1_ps(1.0f);
+    const __m128 min_audioval = _mm_set1_ps(-1.0f);
+    Uint32 i = 0;
+
+    for (; i + 4 <= num_samples; i += 4) {
+        __m128 sample = _mm_add_ps(_mm_mul_ps(_mm_loadu_ps(&src[i]), volume), _mm_loadu_ps(&dst[i]));
+        sample = _mm_min_ps(max_audioval, sample);
+        sample = _mm_max_ps(min_audioval, sample);
+        _mm_storeu_ps(&dst[i], sample);
+    }
+
+    for (; i < num_samples; ++i) {
+        float sample = src[i] * fvolume + dst[i];
+        if (sample > 1.0f) {
+            sample = 1.0f;
+        } else if (sample < -1.0f) {
+            sample = -1.0f;
+        }
+        dst[i] = sample;
+    }
+}
+#endif
+
+#ifdef SDL_NEON_INTRINSICS
+static void SDL_MixAudio_F32_NEON(float *dst, const float *src, Uint32 num_samples, float fvolume)
+{
+    const float32x4_t max_audioval = vdupq_n_f32(1.0f);
+    const float32x4_t min_audioval = vdupq_n_f32(-1.0f);
+    Uint32 i = 0;
+
+    // vminq_f32/vmaxq_f32 propagate NaN regardless of operand order.
+    for (; i + 4 <= num_samples; i += 4) {
+        float32x4_t sample = vaddq_f32(vmulq_n_f32(vld1q_f32(&src[i]), fvolume), vld1q_f32(&dst[i]));
+        sample = vminq_f32(max_audioval, sample);
+        sample = vmaxq_f32(min_audioval, sample);
+        vst1q_f32(&dst[i], sample);
+    }
+
+    for (; i < num_samples; ++i) {
+        float sample = src[i] * fvolume + dst[i];
+        if (sample > 1.0f) {
+            sample = 1.0f;
+        } else if (sample < -1.0f) {
+            sample = -1.0f;
+        }
+        dst[i] = sample;
+    }
+}
+#endif
 
 bool SDL_MixAudio(Uint8 *dst, const Uint8 *src, SDL_AudioFormat format, Uint32 len, float fvolume)
 {
     int volume = (int)SDL_roundf(fvolume * MIX_MAXVOLUME);
 
-    if (volume == 0) {
-        return true;
+    if (SDL_AUDIO_ISFLOAT(format)) {
+        if (fvolume == 0.0f) {
+            return true;
+        }
+    } else {
+        if (volume == 0) {
+            return true;
+        }
+    }
+
+    if (format == SDL_AUDIO_F32) {
+#ifdef SDL_SSE_INTRINSICS
+        if (SDL_HasSSE()) {
+            SDL_MixAudio_F32_SSE((float *)dst, (const float *)src, len / sizeof(float), fvolume);
+            return true;
+        }
+#endif
+#ifdef SDL_NEON_INTRINSICS
+        if (SDL_HasNEON()) {
+            SDL_MixAudio_F32_NEON((float *)dst, (const float *)src, len / sizeof(float), fvolume);
+            return true;
+        }
+#endif
     }
 
     switch (format) {

@@ -25,6 +25,7 @@
 #include "../SDL_syshaptic.h"
 #include "../../joystick/SDL_sysjoystick.h"         // For the real SDL_Joystick
 #include "../../joystick/linux/SDL_sysjoystick_c.h" // For joystick hwdata
+#include "../../core/linux/SDL_evdev.h"
 #include "../../core/linux/SDL_evdev_capabilities.h"
 #include "../../core/linux/SDL_udev.h"
 
@@ -260,7 +261,7 @@ static bool MaybeAddDevice(const char *path)
     }
 
 #ifdef DEBUG_INPUT_EVENTS
-    printf("Checking %s\n", path);
+    SDL_Log("Checking %s", path);
 #endif
 
     // see if it works
@@ -996,7 +997,7 @@ bool SDL_SYS_HapticRunEffect(SDL_Haptic *haptic, struct haptic_effect *effect,
     // We don't actually have infinity here, so we just do INT_MAX which is pretty damn close.
     run.value = (iterations > INT_MAX) ? INT_MAX : iterations;
 
-    if (write(haptic->hwdata->fd, (const void *)&run, sizeof(run)) < 0) {
+    if (!SDL_EVDEV_WriteEvent(haptic->hwdata->fd, &run)) {
         return SDL_SetError("Haptic: Unable to run the effect: %s", strerror(errno));
     }
 
@@ -1014,7 +1015,7 @@ bool SDL_SYS_HapticStopEffect(SDL_Haptic *haptic, struct haptic_effect *effect)
     stop.code = effect->hweffect->effect.id;
     stop.value = 0;
 
-    if (write(haptic->hwdata->fd, (const void *)&stop, sizeof(stop)) < 0) {
+    if (!SDL_EVDEV_WriteEvent(haptic->hwdata->fd, &stop)) {
         return SDL_SetError("Haptic: Unable to stop the effect: %s",
                             strerror(errno));
     }
@@ -1048,7 +1049,7 @@ int SDL_SYS_HapticGetEffectStatus(SDL_Haptic *haptic,
     ie.type = EV_FF_STATUS;
     ie.code = effect->hweffect->effect.id;
 
-    if (write(haptic->hwdata->fd, &ie, sizeof(ie)) < 0) {
+    if (!SDL_EVDEV_WriteEvent(haptic->hwdata->fd, &ie)) {
         SDL_SetError("Haptic: Error getting device status.");
         return -1;
     }
@@ -1071,7 +1072,7 @@ bool SDL_SYS_HapticSetGain(SDL_Haptic *haptic, int gain)
     ie.code = FF_GAIN;
     ie.value = (0xFFFFUL * gain) / 100;
 
-    if (write(haptic->hwdata->fd, &ie, sizeof(ie)) < 0) {
+    if (!SDL_EVDEV_WriteEvent(haptic->hwdata->fd, &ie)) {
         return SDL_SetError("Haptic: Error setting gain: %s", strerror(errno));
     }
 
@@ -1089,7 +1090,7 @@ bool SDL_SYS_HapticSetAutocenter(SDL_Haptic *haptic, int autocenter)
     ie.code = FF_AUTOCENTER;
     ie.value = (0xFFFFUL * autocenter) / 100;
 
-    if (write(haptic->hwdata->fd, &ie, sizeof(ie)) < 0) {
+    if (!SDL_EVDEV_WriteEvent(haptic->hwdata->fd, &ie)) {
         return SDL_SetError("Haptic: Error setting autocenter: %s", strerror(errno));
     }
 

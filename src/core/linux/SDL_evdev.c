@@ -32,11 +32,14 @@
 #include "SDL_evdev.h"
 #include "SDL_evdev_kbd.h"
 
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <limits.h> // For the definition of PATH_MAX
 #include <unistd.h>
 #include <sys/ioctl.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <linux/input.h>
 
 #include "../../events/SDL_events_c.h"
@@ -58,6 +61,9 @@
 #ifndef REL_WHEEL_HI_RES
 #define REL_WHEEL_HI_RES  0x0b
 #define REL_HWHEEL_HI_RES 0x0c
+#endif
+#ifndef EVIOCSCLOCKID
+#define EVIOCSCLOCKID _IOW('E', 0xa0, int)
 #endif
 
 // The field to look up in struct input_event for integer seconds
@@ -127,6 +133,7 @@ typedef struct SDL_EVDEV_PrivateData
     SDL_evdevlist_item *first;
     SDL_evdevlist_item *last;
     SDL_EVDEV_keyboard_state *kbd;
+    bool using_udev;
 } SDL_EVDEV_PrivateData;
 
 static SDL_EVDEV_PrivateData *_this = NULL;
@@ -165,6 +172,83 @@ static void SDL_EVDEV_UpdateKeyboardMute(void)
     }
 }
 
+static bool SDL_EVDEV_IsInputDeviceClass(int udev_class)
+{
+    if (!(udev_class & (SDL_UDEV_DEVICE_MOUSE | SDL_UDEV_DEVICE_HAS_KEYS | SDL_UDEV_DEVICE_TOUCHSCREEN | SDL_UDEV_DEVICE_TOUCHPAD))) {
+        return false;
+    }
+
+    if (udev_class & SDL_UDEV_DEVICE_JOYSTICK) {
+        return false;
+    }
+
+    return true;
+}
+
+static int SDL_EVDEV_FilterEventNodes(const struct dirent *entry)
+{
+    if (!SDL_startswith(entry->d_name, "event")) {
+        return 0;
+    }
+
+    for (const char *p = entry->d_name + 5; *p; ++p) {
+        if (*p < '0' || *p > '9') {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+static int SDLCALL SDL_EVDEV_SortEventNodes(const void *_a, const void *_b)
+{
+    const struct dirent **a = (const struct dirent **)_a;
+    const struct dirent **b = (const struct dirent **)_b;
+    return SDL_atoi((*a)->d_name + 5) - SDL_atoi((*b)->d_name + 5);
+}
+
+static void SDL_EVDEV_ScanDevices(void)
+{
+    // Allow the user to specify a list of devices explicitly of the form:
+    //    deviceclass:path[,deviceclass:path[,...]]
+    // where device class is an integer representing the SDL_UDEV_deviceclass
+    // and path is the full path to the event device.
+    const char *hint = SDL_GetHint(SDL_HINT_EVDEV_DEVICES);
+    if (hint) {
+        char *devices = SDL_strdup(hint);
+        if (devices) {
+            char *rest = devices;
+            char *spec;
+            while ((spec = SDL_strtok_r(rest, ",", &rest))) {
+                char *endofcls = NULL;
+                long cls = SDL_strtol(spec, &endofcls, 0);
+                if (endofcls && *endofcls == ':') {
+                    SDL_EVDEV_device_added(endofcls + 1, (int)cls);
+                }
+            }
+            SDL_free(devices);
+        }
+    } else {
+        char path[PATH_MAX];
+        struct dirent **entries = NULL;
+
+        int count = scandir("/dev/input", &entries, SDL_EVDEV_FilterEventNodes, NULL);
+        if (count > 1) {
+            SDL_qsort(entries, count, sizeof(*entries), SDL_EVDEV_SortEventNodes);
+        }
+        for (int i = 0; i < count; ++i) {
+            int udev_class;
+
+            (void)SDL_snprintf(path, sizeof(path), "/dev/input/%s", entries[i]->d_name);
+            udev_class = SDL_EVDEV_GuessDeviceClassFromPath(path);
+            if (SDL_EVDEV_IsInputDeviceClass(udev_class)) {
+                SDL_EVDEV_device_added(path, udev_class);
+            }
+            free(entries[i]); // This should NOT be SDL_free()
+        }
+        free(entries); // This should NOT be SDL_free()
+    }
+}
+
 bool SDL_EVDEV_Init(void)
 {
     if (!_this) {
@@ -174,47 +258,22 @@ bool SDL_EVDEV_Init(void)
         }
 
 #ifdef SDL_USE_LIBUDEV
-        if (!SDL_UDEV_Init()) {
-            SDL_free(_this);
-            _this = NULL;
-            return false;
-        }
-
-        // Set up the udev callback
-        if (!SDL_UDEV_AddCallback(SDL_EVDEV_udev_callback)) {
-            SDL_UDEV_Quit();
-            SDL_free(_this);
-            _this = NULL;
-            return false;
-        }
-
-        // Force a scan to build the initial device list
-        SDL_UDEV_Scan();
-#else
-        {
-            /* Allow the user to specify a list of devices explicitly of
-               the form:
-                  deviceclass:path[,deviceclass:path[,...]]
-               where device class is an integer representing the
-               SDL_UDEV_deviceclass and path is the full path to
-               the event device. */
-            const char *devices = SDL_GetHint(SDL_HINT_EVDEV_DEVICES);
-            if (devices) {
-                /* Assume this is the old use of the env var and it is not in
-                   ROM. */
-                char *rest = (char *)devices;
-                char *spec;
-                while ((spec = SDL_strtok_r(rest, ",", &rest))) {
-                    char *endofcls = 0;
-                    long cls = SDL_strtol(spec, &endofcls, 0);
-                    if (endofcls) {
-                        SDL_EVDEV_device_added(endofcls + 1, cls);
-                    }
-                }
+        if (SDL_UDEV_Init()) {
+            if (SDL_UDEV_AddCallback(SDL_EVDEV_udev_callback)) {
+                _this->using_udev = true;
             } else {
-                // TODO: Scan the devices manually, like a caveman
+                SDL_UDEV_Quit();
             }
         }
+
+        if (_this->using_udev) {
+            // Force a scan to build the initial device list
+            SDL_UDEV_Scan();
+        } else {
+            SDL_EVDEV_ScanDevices();
+        }
+#else
+        SDL_EVDEV_ScanDevices();
 #endif // SDL_USE_LIBUDEV
 
         _this->kbd = SDL_EVDEV_kbd_init();
@@ -239,8 +298,10 @@ void SDL_EVDEV_Quit(void)
 
     if (_this->ref_count < 1) {
 #ifdef SDL_USE_LIBUDEV
-        SDL_UDEV_DelCallback(SDL_EVDEV_udev_callback);
-        SDL_UDEV_Quit();
+        if (_this->using_udev) {
+            SDL_UDEV_DelCallback(SDL_EVDEV_udev_callback);
+            SDL_UDEV_Quit();
+        }
 #endif // SDL_USE_LIBUDEV
 
         // Remove existing devices
@@ -269,11 +330,7 @@ static void SDL_EVDEV_udev_callback(SDL_UDEV_deviceevent udev_event, int udev_cl
 
     switch (udev_event) {
     case SDL_UDEV_DEVICEADDED:
-        if (!(udev_class & (SDL_UDEV_DEVICE_MOUSE | SDL_UDEV_DEVICE_HAS_KEYS | SDL_UDEV_DEVICE_TOUCHSCREEN | SDL_UDEV_DEVICE_TOUCHPAD))) {
-            return;
-        }
-
-        if (udev_class & SDL_UDEV_DEVICE_JOYSTICK) {
+        if (!SDL_EVDEV_IsInputDeviceClass(udev_class)) {
             return;
         }
 
@@ -516,11 +573,10 @@ void SDL_EVDEV_Poll(void)
 
                         if (item->mouse_wheel != 0 || item->mouse_hwheel != 0) {
                             Uint64 timestamp = SDL_EVDEV_GetEventTimestamp(event);
-                            const float denom = (item->high_res_hwheel ? 120.0f : 1.0f);
                             SDL_SendMouseWheel(timestamp,
                                                mouse->focus, (SDL_MouseID)item->fd,
-                                               item->mouse_hwheel / denom,
-                                               item->mouse_wheel / denom,
+                                               item->mouse_hwheel / (item->high_res_hwheel ? 120.0f : 1.0f),
+                                               item->mouse_wheel / (item->high_res_wheel ? 120.0f : 1.0f),
                                                SDL_MOUSEWHEEL_NORMAL);
                             item->mouse_wheel = item->mouse_hwheel = 0;
                         }
@@ -677,12 +733,8 @@ static bool SDL_EVDEV_init_touchscreen(SDL_evdevlist_item *item, int udev_class)
         return false;
     }
 
-    ret = ioctl(item->fd, EVIOCGNAME(sizeof(name)), name);
-    if (ret < 0) {
-        SDL_free(item->touchscreen_data);
-        SDL_LogError(SDL_LOG_CATEGORY_INPUT, "Failed to get evdev touchscreen name");
-        return false;
-    }
+    name[0] = '\0';
+    ioctl(item->fd, EVIOCGNAME(sizeof(name)), name);
 
     item->touchscreen_data->name = SDL_strdup(name);
     if (!item->touchscreen_data->name) {
@@ -917,7 +969,7 @@ static bool SDL_EVDEV_device_added(const char *dev_path, int udev_class)
         return false;
     }
 
-    item->fd = open(dev_path, O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+    item->fd = SDL_EVDEV_OpenInput(dev_path, O_RDONLY);
     if (item->fd < 0) {
         SDL_LogError(SDL_LOG_CATEGORY_INPUT, "Couldn't open %s: %s", dev_path, strerror(errno));
         SDL_free(item);
@@ -1023,28 +1075,52 @@ static bool SDL_EVDEV_device_removed(const char *dev_path)
     return false;
 }
 
+int SDL_EVDEV_OpenInput(const char *path, int mode)
+{
+    int fd = open(path, mode | O_NONBLOCK | O_CLOEXEC);
+    if (fd < 0) {
+        return -1;
+    }
+
+    // Set the input timestamp to CLOCK_MONOTONIC so it doesn't change with clock adjustments
+    int clock_id = CLOCK_MONOTONIC;
+    ioctl(fd, EVIOCSCLOCKID, &clock_id);
+
+    return fd;
+}
+
 Uint64 SDL_EVDEV_GetEventTimestamp(struct input_event *event)
 {
-    static Uint64 timestamp_offset;
-    Uint64 timestamp;
-    Uint64 now = SDL_GetTicksNS();
+    Uint64 timestamp = SDL_GetTicksNS();
 
-    /* The kernel internally has nanosecond timestamps, but converts it
-       to microseconds when delivering the events */
-    timestamp = event->input_event_sec;
-    timestamp *= SDL_NS_PER_SECOND;
-    timestamp += SDL_US_TO_NS(event->input_event_usec);
-
-    if (!timestamp_offset) {
-        timestamp_offset = (now - timestamp);
-    }
-    timestamp += timestamp_offset;
-
-    if (timestamp > now) {
-        timestamp_offset -= (timestamp - now);
-        timestamp = now;
+    // The event time is in CLOCK_MONOTONIC, so convert to SDL's time based on its age
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) == 0) {
+        Uint64 current_time = (Uint64)now.tv_sec * SDL_NS_PER_SECOND + now.tv_nsec;
+        Uint64 event_time = (Uint64)event->input_event_sec * SDL_NS_PER_SECOND + SDL_US_TO_NS(event->input_event_usec);
+        if (event_time < current_time) {
+            timestamp -= (current_time - event_time);
+        }
     }
     return timestamp;
+}
+
+bool SDL_EVDEV_WriteEvent(int fd, const struct input_event *event)
+{
+    struct input_event events[2];
+
+    // Add EV_SYN so it's delivered immediately and not mixed with other reports
+    SDL_zeroa(events);
+    events[0].type = event->type;
+    events[0].code = event->code;
+    events[0].value = event->value;
+    events[1].type = EV_SYN;
+    events[1].code = SYN_REPORT;
+    events[1].value = 0;
+    if (write(fd, events, sizeof(events)) < 0) {
+        return false;
+    }
+    return true;
 }
 
 #endif // SDL_INPUT_LINUXEV

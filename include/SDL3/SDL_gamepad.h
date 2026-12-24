@@ -103,26 +103,40 @@ typedef struct SDL_Gamepad SDL_Gamepad;
  * Standard gamepad types.
  *
  * This type does not necessarily map to first-party controllers from
- * Microsoft/Sony/Nintendo; in many cases, third-party controllers can report
- * as these, either because they were designed for a specific console, or they
- * simply most closely match that console's controllers (does it have A/B/X/Y
- * buttons or X/O/Square/Triangle? Does it have a touchpad? etc).
+ * Microsoft/Sony/Nintendo/etc.; in many cases, third-party controllers can
+ * report as these, either because they were designed for a specific console,
+ * or they simply most closely match that console's controllers (does it have
+ * A/B/X/Y buttons or X/O/Square/Triangle? Does it have a touchpad? etc).
+ *
+ * Each gamepad type has a minimum set of features that they're supposed to
+ * offer, but application developers should note that the gamepad type could
+ * be misreported; SDL relies on various heuristics for gamepad type detection
+ * when it's not specified, and not all physical gamepads can be reliably
+ * distinguished.
+ *
+ * Face buttons are listed in the description comments in
+ * South/East/West/North order where applicable.
  */
 typedef enum SDL_GamepadType
 {
-    SDL_GAMEPAD_TYPE_UNKNOWN = 0,
-    SDL_GAMEPAD_TYPE_STANDARD,
-    SDL_GAMEPAD_TYPE_XBOX360,
-    SDL_GAMEPAD_TYPE_XBOXONE,
-    SDL_GAMEPAD_TYPE_PS3,
-    SDL_GAMEPAD_TYPE_PS4,
-    SDL_GAMEPAD_TYPE_PS5,
-    SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO,
+    SDL_GAMEPAD_TYPE_UNKNOWN = 0, /**< Not a gamepad / error / etc. */
+    SDL_GAMEPAD_TYPE_STANDARD, /**< A non-specific gamepad with no particular guarantees */
+    SDL_GAMEPAD_TYPE_XBOX360, /**< Official XBox 360 gamepad or compatible third-party controller. At least A/B/X/Y, d-pad, two bumpers, two clickable sticks, two analog triggers, back, start, and guide */
+    SDL_GAMEPAD_TYPE_XBOXONE, /**< Official XBox One gamepad or compatible third-party controller. At least A/B/X/Y, d-pad, two bumpers, two clickable sticks, two analog triggers, view, menu, and guide */
+    SDL_GAMEPAD_TYPE_PS3, /**< Official DualShock 3 or compatible third-party controller. At least Cross/Circle/Square/Triangle, d-pad, two bumpers, two clickable sticks, two analog triggers, select, start, guide */
+    SDL_GAMEPAD_TYPE_PS4, /**< Official DualShock 4 or compatible third-party controller. At least Cross/Circle/Square/Triangle, d-pad, two bumpers, two clickable sticks, two analog triggers, share, start, touchpad, guide */
+    SDL_GAMEPAD_TYPE_PS5, /**< Official DualSense or compatible third-party controller. At least Cross/Circle/Square/Triangle, d-pad, two bumpers, two clickable sticks, two adaptive triggers, create, start, touchpad, guide, mic */
+    SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO, /**< A Nintendo Switch Pro controller or compatible third-party controller. At least B/A/Y/X face buttons, d-pad, two bumpers, two clickable sticks, two triggers (digital or better), -, +, and guide */
     SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT,
     SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT,
     SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR,
-    SDL_GAMEPAD_TYPE_GAMECUBE,
+    SDL_GAMEPAD_TYPE_GAMECUBE, /**< A Nintendo GameCube or compatible third party controller. This has at least A/X/B/Y, d-pad, one bumper, two sticks, two analog triggers, and start button, but may have more controls mapped. */
     SDL_GAMEPAD_TYPE_STEAM,
+    SDL_GAMEPAD_TYPE_NES, /**< At least B/A, d-pad, select, start */
+    SDL_GAMEPAD_TYPE_SNES, /**< At least B/A/Y/X, two bumpers, d-pad, select, start */
+    SDL_GAMEPAD_TYPE_N64, /**< An official N64-style controller (such as N64 NSO gamepad) or third party equivalent, such as via an N64-to-usb adapter. */
+    SDL_GAMEPAD_TYPE_WII, /**< An official Wii Remote or third party equivalent. At least A/B/1/2, d-pad, -/+, and guide. (If a nunchuk is attached, a left stick and "C"/"Z" buttons, mapped to the left shoulder and left trigger) */
+    SDL_GAMEPAD_TYPE_SEGA_GENESIS, /**< An official Sega Genesis-styled or Saturn-styled controller, such as a Sega Nintendo Switch Online controller, or a third-party equivalent, such as via an adapter. At least d-pad, start, A/B face buttons, and a "C" button (mapped to the right trigger). The 6-button variant also exposes X/Y face buttons, a "Z" button (mapped to the right shoulder), and a "mode" aka "select" button. Sega Saturn gamepads also have "L" and "R" buttons (mapped to the left shoulder and left trigger) */
     SDL_GAMEPAD_TYPE_COUNT
 } SDL_GamepadType;
 
@@ -136,14 +150,25 @@ typedef enum SDL_GamepadType
  * would be A/X/B/Y, for PlayStation controllers this would be
  * Cross/Circle/Square/Triangle.
  *
+ * Gamepads which use a Sega Genesis-style layout (3 button or 6-button both)
+ * should map the bottom (or only) row to South, East, and Right Trigger, and
+ * the top row to West, North, and Right Button. L and R, if present, should
+ * be mapped to Left Button and Left Trigger respectively.
+ *
  * For controllers that don't use a diamond pattern for the face buttons, the
  * south/east/west/north buttons indicate the buttons labeled A, B, C, D, or
  * 1, 2, 3, 4, or for controllers that aren't labeled, they are the primary,
  * secondary, etc. buttons.
  *
  * The activate action is often the south button and the cancel action is
- * often the east button, but in some regions this is reversed, so your game
- * should allow remapping actions based on user preferences.
+ * often the east button, but in some regions and on some gamepads this is
+ * reversed, so your game should allow remapping actions based on user
+ * preferences, and you should check the gamepad type and region for the
+ * default mapping.
+ *
+ * On some controllers, what would conventionally be considered buttons are
+ * instead considered axes by SDL, such as the R and C buttons on the genesis
+ * controller, or the ZL and ZR buttons on the Switch Pro controller.
  *
  * You can query the labels for the face buttons using
  * SDL_GetGamepadButtonLabel()
@@ -732,6 +757,7 @@ extern SDL_DECLSPEC SDL_GamepadType SDLCALL SDL_GetGamepadTypeForID(SDL_Joystick
  * \since This function is available since SDL 3.2.0.
  *
  * \sa SDL_GetGamepadTypeForID
+ * \sa SDL_GetGamepadStringForType
  * \sa SDL_GetGamepads
  * \sa SDL_GetRealGamepadType
  */
@@ -807,6 +833,10 @@ extern SDL_DECLSPEC SDL_Gamepad * SDLCALL SDL_GetGamepadFromPlayerIndex(int play
  *
  * The following read-only properties are provided by SDL:
  *
+ * - `SDL_PROP_GAMEPAD_CONTAINER_ID_STRING`: a string identifying the
+ *   container for this gamepad, if available. This can be compared with
+ *   SDL_PROP_AUDIO_DEVICE_CONTAINER_ID_STRING to find associated audio
+ *   devices. (since SDL 3.6.0)
  * - `SDL_PROP_GAMEPAD_CAP_MONO_LED_BOOLEAN`: true if this gamepad has an LED
  *   that has adjustable brightness
  * - `SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN`: true if this gamepad has an LED
@@ -817,6 +847,10 @@ extern SDL_DECLSPEC SDL_Gamepad * SDLCALL SDL_GetGamepadFromPlayerIndex(int play
  *   left/right rumble
  * - `SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN`: true if this gamepad has
  *   simple trigger rumble
+ * - `SDL_PROP_GAMEPAD_SYSTEM_GUIDE_BUTTON_BOOLEAN`: true if the system can
+ *   use the guide button on this gamepad, for example to open the Xbox Game
+ *   Bar on Windows or launch Apple Games on macOS. While the system uses it,
+ *   SDL doesn't report guide button presses. (since SDL 3.6.0)
  *
  * \param gamepad a gamepad identifier previously returned by
  *                SDL_OpenGamepad().
@@ -829,11 +863,13 @@ extern SDL_DECLSPEC SDL_Gamepad * SDLCALL SDL_GetGamepadFromPlayerIndex(int play
  */
 extern SDL_DECLSPEC SDL_PropertiesID SDLCALL SDL_GetGamepadProperties(SDL_Gamepad *gamepad);
 
+#define SDL_PROP_GAMEPAD_CONTAINER_ID_STRING        SDL_PROP_JOYSTICK_CONTAINER_ID_STRING
 #define SDL_PROP_GAMEPAD_CAP_MONO_LED_BOOLEAN       SDL_PROP_JOYSTICK_CAP_MONO_LED_BOOLEAN
 #define SDL_PROP_GAMEPAD_CAP_RGB_LED_BOOLEAN        SDL_PROP_JOYSTICK_CAP_RGB_LED_BOOLEAN
 #define SDL_PROP_GAMEPAD_CAP_PLAYER_LED_BOOLEAN     SDL_PROP_JOYSTICK_CAP_PLAYER_LED_BOOLEAN
 #define SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN         SDL_PROP_JOYSTICK_CAP_RUMBLE_BOOLEAN
 #define SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN SDL_PROP_JOYSTICK_CAP_TRIGGER_RUMBLE_BOOLEAN
+#define SDL_PROP_GAMEPAD_SYSTEM_GUIDE_BUTTON_BOOLEAN SDL_PROP_JOYSTICK_SYSTEM_GUIDE_BUTTON_BOOLEAN
 
 /**
  * Get the instance ID of an opened gamepad.
@@ -893,6 +929,7 @@ extern SDL_DECLSPEC const char * SDLCALL SDL_GetGamepadPath(SDL_Gamepad *gamepad
  * \since This function is available since SDL 3.2.0.
  *
  * \sa SDL_GetGamepadTypeForID
+ * \sa SDL_GetGamepadStringForType
  */
 extern SDL_DECLSPEC SDL_GamepadType SDLCALL SDL_GetGamepadType(SDL_Gamepad *gamepad);
 
@@ -1367,7 +1404,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_GetGamepadButton(SDL_Gamepad *gamepad, SDL_
  *
  * \param type the type of gamepad to check.
  * \param button a button index (one of the SDL_GamepadButton values).
- * \returns the SDL_GamepadButtonLabel enum corresponding to the button label.
+ * \returns the SDL_GamepadButtonLabel enum corresponding to the button label,
+ *          or SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN.
  *
  * \threadsafety It is safe to call this function from any thread.
  *
@@ -1382,7 +1420,8 @@ extern SDL_DECLSPEC SDL_GamepadButtonLabel SDLCALL SDL_GetGamepadButtonLabelForT
  *
  * \param gamepad a gamepad.
  * \param button a button index (one of the SDL_GamepadButton values).
- * \returns the SDL_GamepadButtonLabel enum corresponding to the button label.
+ * \returns the SDL_GamepadButtonLabel enum corresponding to the button label,
+ *          or SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN.
  *
  * \threadsafety It is safe to call this function from any thread.
  *
@@ -1450,6 +1489,9 @@ extern SDL_DECLSPEC bool SDLCALL SDL_GetGamepadTouchpadFinger(SDL_Gamepad *gamep
 /**
  * Return whether a gamepad has a particular sensor.
  *
+ * Sensors are disabled by default and SDL_SetGamepadSensorEnabled() is used
+ * to enable them.
+ *
  * \param gamepad the gamepad to query.
  * \param type the type of sensor to query.
  * \returns true if the sensor exists, false otherwise.
@@ -1466,6 +1508,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_GamepadHasSensor(SDL_Gamepad *gamepad, SDL_
 
 /**
  * Set whether data reporting for a gamepad sensor is enabled.
+ *
+ * Sensors are disabled by default and this function is used to enable them.
  *
  * \param gamepad the gamepad to update.
  * \param type the type of sensor to enable/disable.

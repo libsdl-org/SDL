@@ -287,7 +287,7 @@ parse_settings (unsigned char *data,
             goto out;
 
           pad_len = XSETTINGS_PAD (v_int, 4);
-          if (v_int + 1 == 0 || /* Guard against wrap-around */
+          if (v_int + 3 < 3 || /* Guard against wrap-around */
               BYTES_LEFT (&buffer) < pad_len)
             {
               result = XSETTINGS_ACCESS;
@@ -508,7 +508,7 @@ xsettings_client_new_with_grab_funcs (Display             *display,
   client->manager_window = None;
   client->settings = NULL;
 
-  sprintf(buffer, "_XSETTINGS_S%d", screen);
+  SDL_snprintf(buffer, sizeof(buffer), "_XSETTINGS_S%d", screen);
   atom_names[0] = buffer;
   atom_names[1] = "_XSETTINGS_SETTINGS";
   atom_names[2] = "MANAGER";

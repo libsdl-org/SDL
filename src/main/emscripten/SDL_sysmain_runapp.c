@@ -33,6 +33,20 @@ EMSCRIPTEN_KEEPALIVE int CallSDLEmscriptenMainFunction(int argc, char *argv[], S
     return SDL_CallMainFunction(argc, argv, mainFunction);
 }
 
+#ifdef SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING
+EM_ASYNC_JS(void, EmscriptenMountPersistentStorage, (const char *path), {
+    const persistent_path = UTF8ToString(path);
+    FS.mkdirTree(persistent_path);
+    FS.mount(IDBFS, { autoPersist: true }, persistent_path);
+    await new Promise(resolve => FS.syncfs(true, function(err) {
+        if (err) {
+            console.error(`WARNING: Failed to populate persistent store at '${persistent_path}' (${err.name}: ${err.message}). Save games likely lost?`);
+        }
+        resolve();
+    }));
+});
+#endif // SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING
+
 int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void * reserved)
 {
     (void)reserved;
@@ -58,6 +72,15 @@ int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void * reserv
     }, SDL_setenv_unsafe);
 
     #ifdef SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING
+    // With JSPI, wasm can only suspend while it was called through a promising
+    // export like main(), so wait for the sync here instead of calling SDL_main()
+    // from the FS.syncfs() callback.
+    // emscripten_has_asyncify(): 0 = nothing, 1 = ASYNCIFY, 2 = JSPI
+    if (emscripten_has_asyncify() == 2) {
+        EmscriptenMountPersistentStorage(SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING);
+        return SDL_CallMainFunction(argc, argv, mainFunction);
+    }
+
     MAIN_THREAD_EM_ASM({
         const persistent_path = UTF8ToString($0);
         const argc = $1;
@@ -70,7 +93,7 @@ int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void * reserv
             if (err) {
                 console.error(`WARNING: Failed to populate persistent store at '${persistent_path}' (${err.name}: ${err.message}). Save games likely lost?`);
             }
-            _CallSDLEmscriptenMainFunction(argc, argv, mainFunction);   // error or not, start the actual SDL_main().
+            _CallSDLEmscriptenMainFunction(argc, argv, mainFunction);
         });
     }, SDL_EMSCRIPTEN_PERSISTENT_PATH_STRING, argc, argv, mainFunction);
 
@@ -79,7 +102,7 @@ int SDL_RunApp(int argc, char *argv[], SDL_main_func mainFunction, void * reserv
     emscripten_exit_with_live_runtime();
     return 0;
     #else
-    return CallSDLEmscriptenMainFunction(argc, argv, mainFunction);
+    return SDL_CallMainFunction(argc, argv, mainFunction);
     #endif
 }
 

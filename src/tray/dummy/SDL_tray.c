@@ -142,8 +142,39 @@ SDL_Tray *SDL_GetTrayMenuParentTray(SDL_TrayMenu *menu)
     return NULL;
 }
 
+bool SDL_SetTrayMenuOpenCallback(SDL_TrayMenu *menu, SDL_TrayMenuOpenCallback callback, void *userdata)
+{
+    return SDL_Unsupported();
+}
+
+bool SDL_SetTrayVisible(SDL_Tray *tray, bool visible)
+{
+    return SDL_Unsupported();
+}
+
+bool SDL_GetTrayVisible(SDL_Tray *tray)
+{
+    SDL_Unsupported();
+    return false;
+}
+
+bool SDL_ShowTrayMenu(SDL_Tray *tray, const SDL_FPoint *position)
+{
+    return SDL_Unsupported();
+}
+
+bool SDL_GetTrayIconRect(SDL_Tray *tray, SDL_Rect *rect)
+{
+    return SDL_Unsupported();
+}
+
 void SDL_DestroyTray(SDL_Tray *tray)
 {
+}
+
+const char *SDL_GetTrayActivationToken(void)
+{
+    return NULL;
 }
 
 #endif // SDL_TRAY_DUMMY

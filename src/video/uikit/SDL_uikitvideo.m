@@ -93,6 +93,12 @@ static SDL_VideoDevice *UIKit_CreateDevice(void)
         device->HideWindow = UIKit_HideWindow;
         device->RaiseWindow = UIKit_RaiseWindow;
         device->SetWindowBordered = UIKit_SetWindowBordered;
+        device->GetDisplayForWindow = UIKit_GetDisplayForWindow;
+#if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
+        if (@available(iOS 13.0, *)) {
+            device->SetWindowResizable = UIKit_SetWindowResizable;
+        }
+#endif
         device->SetWindowFullscreen = UIKit_SetWindowFullscreen;
         device->DestroyWindow = UIKit_DestroyWindow;
         device->GetDisplayUsableBounds = UIKit_GetDisplayUsableBounds;
@@ -163,17 +169,22 @@ static bool UIKit_VideoInit(SDL_VideoDevice *_this)
 
     UIKit_InitClipboard(_this);
 
+    UIKit_InitWindowFocus();
+
     return true;
 }
 
 static void UIKit_VideoQuit(SDL_VideoDevice *_this)
 {
+    UIKit_QuitWindowFocus();
+
     UIKit_QuitClipboard(_this);
 
     SDL_QuitGCKeyboard();
     SDL_QuitGCMouse();
     UIKit_QuitPen(_this);
 
+    UIKit_UnregisterExternalDisplayAccessory();
     UIKit_QuitModes(_this);
 }
 
@@ -238,21 +249,25 @@ CGRect UIKit_ComputeViewFrame(SDL_Window *window, UIScreen *screen)
      * This is a workaround until a better solution can be found.
      * https://bugzilla.libsdl.org/show_bug.cgi?id=3505
      * https://bugzilla.libsdl.org/show_bug.cgi?id=3465
-     * https://forums.developer.apple.com/thread/65337 */
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
-    UIInterfaceOrientation orient = [UIApplication sharedApplication].statusBarOrientation;
-#pragma clang diagnostic pop
-    BOOL landscape = UIInterfaceOrientationIsLandscape(orient) ||
-                    !(UIKit_GetSupportedOrientations(window) & (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown));
-    BOOL fullscreen = CGRectEqualToRect(screen.bounds, frame);
+     * https://forums.developer.apple.com/thread/65337
+     *
+     * On iOS 13 and newer the window bounds match the interface orientation,
+     * which may not be known yet at launch, and iPadOS 26 doesn't let resizable
+     * applications lock the orientation, so we use the window bounds as-is there.
+     */
+    if (!UIKit_IsSystemVersionAtLeast(13.0)) {
+        UIInterfaceOrientation orientation = UIKit_GetInterfaceOrientation();
+        BOOL landscape = UIInterfaceOrientationIsLandscape(orientation) ||
+                         !(UIKit_GetSupportedOrientations(window) & (UIInterfaceOrientationMaskPortrait | UIInterfaceOrientationMaskPortraitUpsideDown));
+        BOOL fullscreen = CGRectEqualToRect(screen.bounds, frame);
 
-    /* The orientation flip doesn't make sense when the window is smaller
-     * than the screen (iPad Split View, for example). */
-    if (fullscreen && (landscape != (frame.size.width > frame.size.height))) {
-        float height = frame.size.width;
-        frame.size.width = frame.size.height;
-        frame.size.height = height;
+        /* The orientation flip doesn't make sense when the window is smaller
+         * than the screen (iPad Split View, for example). */
+        if (fullscreen && (landscape != (frame.size.width > frame.size.height))) {
+            float height = frame.size.width;
+            frame.size.width = frame.size.height;
+            frame.size.height = height;
+        }
     }
 #endif
 
@@ -260,9 +275,90 @@ CGRect UIKit_ComputeViewFrame(SDL_Window *window, UIScreen *screen)
 }
 #endif // SDL_PLATFORM_VISIONOS
 
+#if !defined(SDL_PLATFORM_TVOS) && !defined(SDL_PLATFORM_VISIONOS)
+UIInterfaceOrientation UIKit_GetInterfaceOrientation(void)
+{
+#if __IPHONE_OS_VERSION_MAX_ALLOWED >= 270000
+    if (@available(iOS 27.0, *)) {
+        UIWindowScene *windowScene = UIKit_GetActiveWindowScene();
+        if (windowScene != nil) {
+            return windowScene.effectiveGeometry.interfaceOrientation;
+        }
+        return UIInterfaceOrientationUnknown;
+    }
+#endif
+
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    return [UIApplication sharedApplication].statusBarOrientation;
+#pragma clang diagnostic pop
+}
+#endif // !SDL_PLATFORM_TVOS && !SDL_PLATFORM_VISIONOS
+
+#ifndef SDL_PLATFORM_VISIONOS
+// Find a foreground scene, optionally on a specific screen and a specific role, preferring an active one.
+static UIWindowScene *UIKit_FindForegroundWindowScene(UIScreen *screen, NSString *role) API_AVAILABLE(ios(13.0), tvos(13.0));
+static UIWindowScene *UIKit_FindForegroundWindowScene(UIScreen *screen, NSString *role)
+{
+    NSSet<UIScene *> *connectedScenes = [UIApplication sharedApplication].connectedScenes;
+    UIWindowScene *foregroundScene = nil;
+
+    for (UIScene *scene in connectedScenes) {
+        if (![scene isKindOfClass:[UIWindowScene class]]) {
+            continue;
+        }
+
+        UIWindowScene *windowScene = (UIWindowScene *)scene;
+        if (screen && windowScene.screen != screen) {
+            continue;
+        }
+        if (role && ![windowScene.session.role isEqualToString:role]) {
+            continue;
+        }
+
+        if (windowScene.activationState == UISceneActivationStateForegroundActive) {
+            foregroundScene = windowScene;
+            break;
+        }
+        if (windowScene.activationState == UISceneActivationStateForegroundInactive && !foregroundScene) {
+            foregroundScene = windowScene;
+        }
+    }
+    return foregroundScene;
+}
+
+UIWindowScene *UIKit_GetWindowSceneForScreen(UIScreen *screen)
+{
+    if (@available(iOS 13.0, tvOS 13.0, *)) {
+        UIWindowScene *foregroundScene = UIKit_FindForegroundWindowScene(screen, nil);
+        if (foregroundScene) {
+            return foregroundScene;
+        }
+
+        // A scene that just connected may not be in the foreground yet,
+        // e.g. an external display scene right after its display was added,
+        // but it's better than one on another screen
+        for (UIScene *scene in [UIApplication sharedApplication].connectedScenes) {
+            if ([scene isKindOfClass:[UIWindowScene class]] && ((UIWindowScene *)scene).screen == screen) {
+                return (UIWindowScene *)scene;
+            }
+        }
+    }
+    return nil;
+}
+#endif // !SDL_PLATFORM_VISIONOS
+
 UIWindowScene *UIKit_GetActiveWindowScene(void)
 {
     if (@available(iOS 13.0, tvOS 13.0, *)) {
+#ifndef SDL_PLATFORM_VISIONOS
+        // Return the application scene, if possible
+        UIWindowScene *applicationScene = UIKit_FindForegroundWindowScene(nil, UIWindowSceneSessionRoleApplication);
+        if (applicationScene) {
+            return applicationScene;
+        }
+#endif
+
         NSSet<UIScene *> *connectedScenes = [UIApplication sharedApplication].connectedScenes;
 
         // First, try to find an active foreground scene
@@ -385,7 +481,7 @@ void SDL_NSLog(const char *prefix, const char *text)
  * subsystem, but we need to stuff this into an Objective-C source code file.
  */
 
-bool SDL_GetUIKitDeviceFormFactor(void)
+SDL_FormFactor SDL_GetUIKitDeviceFormFactor(void)
 {
     // TODO: Apple Watch
     switch ([UIDevice currentDevice].userInterfaceIdiom) {

@@ -163,8 +163,8 @@ bool WIN_SetErrorFromHRESULT(const char *prefix, HRESULT hr)
     TCHAR buffer[1024];
     char *message;
     TCHAR *p = buffer;
-    DWORD c = FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM, NULL, hr, 0,
-                            buffer, SDL_arraysize(buffer), NULL);
+    DWORD c = FormatMessage(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+                            NULL, hr, 0, buffer, SDL_arraysize(buffer), NULL);
     buffer[c] = 0;
     // kill CR/LF that FormatMessage() sticks at the end
     while (*p) {
@@ -605,7 +605,7 @@ HICON WIN_CreateIconFromSurface(SDL_Surface *surface)
         for (int x = 0; x < width; x++) {
             BYTE* pixel = (BYTE*)pBits + (y * width + x) * 4;
             BYTE alpha = pixel[3];
-            COLORREF maskColor = (alpha == 0) ? RGB(0, 0, 0) : RGB(255, 255, 255);
+            COLORREF maskColor = (alpha == 0) ? RGB(255, 255, 255) : RGB(0, 0, 0);
             SetPixel(hdcMem, x, y, maskColor);
         }
     }
@@ -772,5 +772,71 @@ char *WIN_GetModulePath(HMODULE handle)
 
     return retval;
 }
+
+bool WIN_HasBrokenEZFRD64DLL(void)
+{
+    static bool checked = false;
+    static bool has_broken_EZFRD64_DLL = false;
+
+    if (!checked) {
+#ifdef _WIN64
+        if (SDL_GetHintBoolean("SDL_CHECK_BROKEN_EZFRD64", true)) {
+            // The 64-bit version of EZFRD64.DLL crashes after being loaded,
+            // which happens implicitly when querying the device capabilities,
+            // so make sure we don't do that if there's a possibility of crashing
+            static const char *directories[] = {
+                "C:/Windows/USB_Vibration",
+                "C:/Windows/USB Vibration"
+            };
+            for (int i = 0; i < SDL_arraysize(directories) && !has_broken_EZFRD64_DLL; ++i) {
+                int count = 0;
+                char **files = SDL_GlobDirectory(directories[i], "*/EZFRD64.DLL", SDL_GLOB_CASEINSENSITIVE, &count);
+                if (count > 0) {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_INPUT, "Broken EZFRD64.DLL detected, disabling GameInput and DirectInput force feedback");
+                    has_broken_EZFRD64_DLL = true;
+                }
+                SDL_free(files);
+            }
+        }
+#endif
+        checked = true;
+    }
+    return has_broken_EZFRD64_DLL;
+}
+
+#if defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES)
+
+bool WIN_SystemGuideButtonAvailable(void)
+{
+    // The system reserves the Xbox Nexus button
+    return false;
+}
+
+#else
+
+bool WIN_SystemGuideButtonAvailable(void)
+{
+    bool available;
+    HKEY hKey;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\GameBar", 0, KEY_READ, &hKey) == ERROR_SUCCESS) {
+        DWORD type;
+        DWORD value = 0;
+        DWORD size = sizeof(value);
+        if (RegQueryValueExW(hKey, L"UseNexusForGameBarEnabled", NULL, &type, (LPBYTE)&value, &size) == ERROR_SUCCESS &&
+            type == REG_DWORD && value == 0) {
+            available = true;
+        } else {
+            // UseNexusForGameBarEnabled defaults to true
+            available = false;
+        }
+        RegCloseKey(hKey);
+    } else {
+        // The Xbox Game Bar isn't installed
+        available = true;
+    }
+    return available;
+}
+
+#endif // SDL_PLATFORM_XBOXONE || SDL_PLATFORM_XBOXSERIES
 
 #endif // defined(SDL_PLATFORM_WINDOWS)

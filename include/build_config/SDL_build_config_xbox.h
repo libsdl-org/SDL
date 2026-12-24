@@ -38,7 +38,6 @@
 /* No SDK version checks needed for these because the SDK has to be new. */
 /* #define HAVE_DXGI_H 1 */
 #define HAVE_XINPUT_H 1
-/*#define HAVE_WINDOWS_GAMING_INPUT_H 1*/
 /*#define HAVE_ROAPI_H 1*/
 /*#define HAVE_SHELLSCALINGAPI_H 1*/
 #define HAVE_MMDEVICEAPI_H 1
@@ -62,7 +61,6 @@
 #define HAVE_SIGNAL_H 1
 #define HAVE_STDARG_H 1
 #define HAVE_STDDEF_H 1
-#define HAVE_STDINT_H 1
 #define HAVE_STDIO_H 1
 #define HAVE_STDLIB_H 1
 #define HAVE_STRING_H 1

@@ -35,6 +35,7 @@
 #include "SDL_windowsmessagebox.h"
 #include "SDL_windowsrawinput.h"
 #include "SDL_windowsvulkan.h"
+#include "SDL_windowswgpu.h"
 
 #if !(defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
 #include <shobjidl.h>
@@ -136,6 +137,7 @@ struct ITaskbarList3
 // Initialization/Query functions
 static bool WIN_VideoInit(SDL_VideoDevice *_this);
 static void WIN_VideoQuit(SDL_VideoDevice *_this);
+static void WIN_VideoPreQuit(SDL_VideoDevice *_this);
 
 // Hints
 bool g_WindowsEnableMessageLoop = true;
@@ -223,6 +225,9 @@ static void WIN_DeleteDevice(SDL_VideoDevice *device)
     if (data->dwmapiDLL) {
         SDL_UnloadObject(data->dwmapiDLL);
     }
+    if (data->shlwapiDLL) {
+        SDL_UnloadObject(data->shlwapiDLL);
+    }
 #endif
 #ifdef HAVE_DXGI_H
     if (data->pDXGIFactory) {
@@ -274,6 +279,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
         data->EnableNonClientDpiScaling = (BOOL (WINAPI *)(HWND))SDL_LoadFunction(data->userDLL, "EnableNonClientDpiScaling");
         data->AdjustWindowRectExForDpi = (BOOL (WINAPI *)(LPRECT, DWORD, BOOL, DWORD, UINT))SDL_LoadFunction(data->userDLL, "AdjustWindowRectExForDpi");
         data->GetDpiForWindow = (UINT (WINAPI *)(HWND))SDL_LoadFunction(data->userDLL, "GetDpiForWindow");
+        data->GetSystemMetricsForDpi = (int (WINAPI *)(int, UINT))SDL_LoadFunction(data->userDLL, "GetSystemMetricsForDpi");
         data->AreDpiAwarenessContextsEqual = (BOOL (WINAPI *)(DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT))SDL_LoadFunction(data->userDLL, "AreDpiAwarenessContextsEqual");
         data->IsValidDpiAwarenessContext = (BOOL (WINAPI *)(DPI_AWARENESS_CONTEXT))SDL_LoadFunction(data->userDLL, "IsValidDpiAwarenessContext");
         data->GetDisplayConfigBufferSizes = (LONG (WINAPI *)(UINT32,UINT32 *,UINT32 *))SDL_LoadFunction(data->userDLL, "GetDisplayConfigBufferSizes");
@@ -307,6 +313,13 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
     } else {
         SDL_ClearError();
     }
+
+    data->shlwapiDLL = SDL_LoadObject("SHLWAPI.DLL");
+    if (data->shlwapiDLL) {
+        data->UrlCreateFromPathW = (HRESULT (WINAPI *)(PCWSTR, PWSTR, DWORD*, DWORD))SDL_LoadFunction(data->shlwapiDLL, "UrlCreateFromPathW");
+        data->UrlCreateFromPathA = (HRESULT (WINAPI *)(PCSTR, PSTR, DWORD*, DWORD))SDL_LoadFunction(data->shlwapiDLL, "UrlCreateFromPathA");
+        data->PathCreateFromUrlW = (HRESULT (WINAPI *)(PCWSTR, PWSTR,DWORD*, DWORD))SDL_LoadFunction(data->shlwapiDLL, "PathCreateFromUrlW");
+    }
 #endif // #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
 
 #ifdef HAVE_DXGI_H
@@ -327,6 +340,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
 
     // Set the function pointers
     device->VideoInit = WIN_VideoInit;
+    device->VideoPreQuit = WIN_VideoPreQuit;
     device->VideoQuit = WIN_VideoQuit;
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
     device->RefreshDisplays = WIN_RefreshDisplays;
@@ -350,6 +364,7 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
     device->GetWindowBordersSize = WIN_GetWindowBordersSize;
     device->GetWindowSizeInPixels = WIN_GetWindowSizeInPixels;
     device->SetWindowOpacity = WIN_SetWindowOpacity;
+    device->SetWindowMousePassthrough = WIN_SetWindowMousePassthrough;
     device->ShowWindow = WIN_ShowWindow;
     device->HideWindow = WIN_HideWindow;
     device->RaiseWindow = WIN_RaiseWindow;
@@ -422,6 +437,10 @@ static SDL_VideoDevice *WIN_CreateDevice(void)
     device->Vulkan_DestroySurface = WIN_Vulkan_DestroySurface;
     device->Vulkan_GetPresentationSupport = WIN_Vulkan_GetPresentationSupport;
 #endif
+#ifdef SDL_VIDEO_WEBGPU
+    device->WGPU_CreateSurface = WIN_WGPU_CreateSurface;
+    device->WGPU_DestroySurface = WIN_WGPU_DestroySurface;
+#endif
 
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
     device->StartTextInput = WIN_StartTextInput;
@@ -471,7 +490,10 @@ static BOOL WIN_DeclareDPIAwareUnaware(SDL_VideoDevice *_this)
     SDL_VideoData *data = _this->internal;
 
     if (data->SetProcessDpiAwarenessContext) {
-        return data->SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
+        if (data->SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE)) {
+            data->dpi_unaware_context_declared = true;
+            return TRUE;
+        }
     } else if (data->SetProcessDpiAwareness) {
         // Windows 8.1
         return SUCCEEDED(data->SetProcessDpiAwareness(PROCESS_DPI_UNAWARE));
@@ -649,7 +671,7 @@ static bool WIN_VideoInit(SDL_VideoDevice *_this)
 
     WIN_InitKeyboard(_this);
     WIN_InitMouse(_this);
-    WIN_InitDeviceNotification();
+    WIN_InitKeyboardAndMouseHotplug();
 #endif
 
     SDL_AddHintCallback(SDL_HINT_WINDOWS_RAW_KEYBOARD, UpdateWindowsRawKeyboard, _this);
@@ -668,6 +690,13 @@ static bool WIN_VideoInit(SDL_VideoDevice *_this)
     return true;
 }
 
+void WIN_VideoPreQuit(SDL_VideoDevice *_this)
+{
+#if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
+    WIN_QuitKeyboardAndMouseHotplug();  // stop hotplug thread before the rest of the video subsystem cleans up.
+#endif
+}
+
 void WIN_VideoQuit(SDL_VideoDevice *_this)
 {
     SDL_VideoData *data = _this->internal;
@@ -684,7 +713,6 @@ void WIN_VideoQuit(SDL_VideoDevice *_this)
 
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
     WIN_QuitModes(_this);
-    WIN_QuitDeviceNotification();
     WIN_QuitKeyboard(_this);
     WIN_QuitMouse(_this);
 

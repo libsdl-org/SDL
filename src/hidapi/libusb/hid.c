@@ -76,6 +76,11 @@ extern "C" {
 #pragma warning(disable:5287) /* operands are different enum types */
 #endif
 
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wenum-enum-conversion"
+#endif
+
 /* Uncomment to enable the retrieval of Usage and Usage Page in
 hid_enumerate(). Warning, on platforms different from FreeBSD
 this is very invasive as it requires the detach
@@ -138,6 +143,10 @@ struct hid_device_ {
 #ifdef DETACH_KERNEL_DRIVER
 	int is_driver_detached;
 #endif
+#ifdef SDL_PLATFORM_MACOS
+	char *dev_path;
+	hid_device *next;
+#endif
 };
 
 static struct hid_api_version api_version = {
@@ -147,6 +156,45 @@ static struct hid_api_version api_version = {
 };
 
 static libusb_context *usb_context = NULL;
+
+#ifdef SDL_PLATFORM_MACOS
+
+static hid_device *open_devices;
+
+static void add_open_device(hid_device *dev)
+{
+	if (open_devices) {
+		dev->next = open_devices;
+	}
+    open_devices = dev;
+}
+
+static void remove_open_device(hid_device *dev)
+{
+	hid_device *prev = NULL;
+	for (hid_device *curr = open_devices; curr; prev = curr, curr = curr->next) {
+		if (curr == dev) {
+			if (prev) {
+				prev->next = dev->next;
+			} else {
+				open_devices = dev->next;
+			}
+			break;
+		}
+	}
+}
+
+static bool has_open_path(const char *path)
+{
+	for (hid_device *curr = open_devices; curr; curr = curr->next) {
+		if (curr->dev_path && strcmp(curr->dev_path, path) == 0) {
+			return true;
+		}
+	}
+	return false;
+}
+
+#endif /* SDL_PLATFORM_MACOS */
 
 uint16_t get_usb_code_for_current_locale(void);
 static int return_data(hid_device *dev, unsigned char *data, size_t length);
@@ -609,10 +657,10 @@ static int LIBUSB_CALL hotplug_callback(struct libusb_context *ctx, struct libus
 {
 	switch (event) {
 	case LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED:
-		++SDL_HIDAPI_discovery.m_unDeviceChangeCounter;
+		HIDAPI_DeviceChanged();
 		break;
 	case LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT:
-		++SDL_HIDAPI_discovery.m_unDeviceChangeCounter;
+		HIDAPI_DeviceChanged();
 		break;
 	default:
 		break;
@@ -633,7 +681,7 @@ static void *event_thread(void *param)
 	return NULL;
 }
 
-static void start_event_thread()
+static void start_event_thread(void)
 {
 	if (libusb_has_capability(LIBUSB_CAP_HAS_HOTPLUG)) {
 		int res = libusb_hotplug_register_callback(usb_context, LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED | LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT, 0, LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY, LIBUSB_HOTPLUG_MATCH_ANY, hotplug_callback, NULL, &hotplug_callback_handle);
@@ -645,7 +693,7 @@ static void start_event_thread()
 	hidapi_thread_create(&event_thread_state, event_thread, NULL);
 }
 
-static void stop_event_thread()
+static void stop_event_thread(void)
 {
 	shutdown_event_thread = 1;
 	libusb_interrupt_event_handler(usb_context);
@@ -895,8 +943,10 @@ static int is_xbox360(unsigned short vendor_id, const struct libusb_interface_de
 	static const int xb360_iface_subclass = 93;
 	static const int xb360_iface_protocol = 1; /* Wired */
 	static const int xb360w_iface_protocol = 129; /* Wireless */
+	static const int xb360bb_iface_protocol = 4; /* Wireless */
 	static const int supported_vendors[] = {
 		0x0079, /* GPD Win 2 */
+		0x0351, /* CRKD */
 		0x044f, /* Thrustmaster */
 		0x045e, /* Microsoft */
 		0x046d, /* Logitech */
@@ -907,7 +957,9 @@ static int is_xbox360(unsigned short vendor_id, const struct libusb_interface_de
 		0x0e6f, /* PDP */
 		0x0f0d, /* Hori */
 		0x1038, /* SteelSeries */
+		0x10f5, /* Turtle Beach */
 		0x11c9, /* Nacon */
+		0x1209, /* Generic */
 		0x12ab, /* Unknown */
 		0x1430, /* RedOctane */
 		0x146b, /* BigBen */
@@ -922,14 +974,17 @@ static int is_xbox360(unsigned short vendor_id, const struct libusb_interface_de
 		0x2c22, /* Qanba */
 		0x2dc8, /* 8BitDo */
 		0x3537, /* GameSir */
+		0x3651, /* CRKD */
 		0x37d7, /* Flydigi */
+		0x3958, /* Red Octane Games */
 		0x9886, /* ASTRO Gaming */
 	};
 
 	if (intf_desc->bInterfaceClass == LIBUSB_CLASS_VENDOR_SPEC &&
 	    intf_desc->bInterfaceSubClass == xb360_iface_subclass &&
 	    (intf_desc->bInterfaceProtocol == xb360_iface_protocol ||
-	     intf_desc->bInterfaceProtocol == xb360w_iface_protocol)) {
+	     intf_desc->bInterfaceProtocol == xb360w_iface_protocol ||
+	     intf_desc->bInterfaceProtocol == xb360bb_iface_protocol)) {
 		size_t i;
 		for (i = 0; i < sizeof(supported_vendors)/sizeof(supported_vendors[0]); ++i) {
 			if (vendor_id == supported_vendors[i]) {
@@ -945,6 +1000,7 @@ static int is_xboxone(unsigned short vendor_id, const struct libusb_interface_de
 	static const int xb1_iface_subclass = 71;
 	static const int xb1_iface_protocol = 208;
 	static const int supported_vendors[] = {
+		0x0351, /* CRKD */
 		0x03f0, /* HP */
 		0x044f, /* Thrustmaster */
 		0x045e, /* Microsoft */
@@ -953,6 +1009,7 @@ static int is_xboxone(unsigned short vendor_id, const struct libusb_interface_de
 		0x0e6f, /* PDP */
 		0x0f0d, /* Hori */
 		0x10f5, /* Turtle Beach */
+		0x1209, /* Generic */
 		0x1532, /* Razer Wildcat */
 		0x20d6, /* PowerA */
 		0x24c6, /* PowerA */
@@ -962,7 +1019,9 @@ static int is_xboxone(unsigned short vendor_id, const struct libusb_interface_de
 		0x2e95, /* SCUF */
 		0x3285, /* Nacon */
 		0x3537, /* GameSir */
+		0x3651, /* CRKD */
 		0x366c, /* ByoWave */
+		0x3958, /* Red Octane Games */
 	};
 
 	if (intf_desc->bInterfaceNumber == 0 &&
@@ -988,7 +1047,7 @@ static int should_enumerate_interface(unsigned short vendor_id, unsigned short p
 	printf("Checking interface 0x%x %d/%d/%d/%d\n", vendor_id, intf_desc->bInterfaceNumber, intf_desc->bInterfaceClass, intf_desc->bInterfaceSubClass, intf_desc->bInterfaceProtocol);
 #endif
 
-#ifdef HIDAPI_IGNORE_DEVICE
+#if defined(HIDAPI_IGNORE_DEVICE) && defined(SDL_PLATFORM_MACOS)
 	/* See if there are any devices we should skip in enumeration */
 	if (HIDAPI_IGNORE_DEVICE(HID_API_BUS_USB, vendor_id, product_id, 0, 0, true, is_xbox)) {
 		return 0;
@@ -1056,6 +1115,13 @@ struct hid_device_info  HID_API_EXPORT *hid_enumerate(unsigned short vendor_id, 
 			continue;
 		}
 
+#if defined(HIDAPI_IGNORE_DEVICE) && !defined(SDL_PLATFORM_MACOS)
+		/* See if there are any devices we should skip in enumeration */
+		if (HIDAPI_IGNORE_DEVICE(HID_API_BUS_USB, dev_vid, dev_pid, 0, 0, true, false)) {
+			continue;
+		}
+#endif
+
 		res = libusb_get_active_config_descriptor(dev, &conf_desc);
 		if (res < 0)
 			libusb_get_config_descriptor(dev, 0, &conf_desc);
@@ -1071,12 +1137,16 @@ struct hid_device_info  HID_API_EXPORT *hid_enumerate(unsigned short vendor_id, 
 						res = libusb_open(dev, &handle);
 #ifdef SDL_PLATFORM_MACOS
 						if (res == 0) {
-							/* Do not enumerate XInput devices already owned by a kernel driver */
+							/* Do not enumerate XInput devices already owned by a kernel driver and not opened by us */
 							int is_xbox = is_xbox360(dev_vid, intf_desc) || is_xboxone(dev_vid, intf_desc);
 							if (is_xbox && libusb_kernel_driver_active(handle, intf_desc->bInterfaceNumber) == 1) {
-								libusb_close(handle);
-								handle = NULL;
-								continue;
+								char dev_path[64];
+								get_path(&dev_path, dev, conf_desc->bConfigurationValue, intf_desc->bInterfaceNumber);
+								if (!has_open_path(dev_path)) {
+									libusb_close(handle);
+									handle = NULL;
+									continue;
+								}
 							}
 						}
 #endif
@@ -1610,6 +1680,10 @@ HID_API_EXPORT hid_device *hid_open_path(const char *path)
 
 	/* If we have a good handle, return it. */
 	if (good_open) {
+#ifdef SDL_PLATFORM_MACOS
+		dev->dev_path = strdup(path);
+		add_open_device(dev);
+#endif
 		return dev;
 	}
 	else {
@@ -2002,6 +2076,11 @@ void HID_API_EXPORT hid_close(hid_device *dev)
 	}
 	hidapi_thread_mutex_unlock(&dev->thread_state);
 
+#ifdef SDL_PLATFORM_MACOS
+	remove_open_device(dev);
+	free(dev->dev_path);
+#endif
+
 	free_hid_device(dev);
 }
 
@@ -2273,6 +2352,10 @@ uint16_t get_usb_code_for_current_locale(void)
 	/* Found nothing. */
 	return 0x0;
 }
+
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
 
 #if defined(_MSC_VER)
 #pragma warning (pop)

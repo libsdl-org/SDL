@@ -420,6 +420,11 @@ void SDL_SendTouch(Uint64 timestamp, SDL_TouchID id, SDL_FingerID fingerid, SDL_
                 SDL_SendTouch(timestamp, id, fingerid, window, SDL_EVENT_FINGER_CANCELED, x, y, pressure);
             }
 
+            if (SDL_IsMousePassthroughWindow(window)) {
+                SDL_UnlockTouch();
+                return;
+            }
+
             if (!SDL_AddFinger(touch, fingerid, x, y, pressure)) {
                 SDL_UnlockTouch();
                 return;
@@ -534,7 +539,7 @@ void SDL_SendTouchMotion(Uint64 timestamp, SDL_TouchID id, SDL_FingerID fingerid
         // Drop events that don't change state
         if (xrel == 0.0f && yrel == 0.0f && prel == 0.0f) {
     #if 0
-            printf("Touch event didn't change state - dropped!\n");
+            SDL_Log("Touch event didn't change state - dropped!");
     #endif
             SDL_UnlockTouch();
             return;
@@ -544,6 +549,11 @@ void SDL_SendTouchMotion(Uint64 timestamp, SDL_TouchID id, SDL_FingerID fingerid
         finger->x = x;
         finger->y = y;
         finger->pressure = pressure;
+
+        if (SDL_IsMousePassthroughWindow(window)) {
+            SDL_UnlockTouch();
+            return;
+        }
 
         // Post the event, if desired
         if (SDL_EventEnabled(SDL_EVENT_FINGER_MOTION)) {
@@ -633,3 +643,17 @@ int SDL_SendPinch(SDL_EventType type, Uint64 timestamp, SDL_Window *window, floa
     return posted;
 }
 
+int SDL_SendHold(SDL_EventType type, Uint64 timestamp, SDL_Window *window, Uint32 fingers)
+{
+    /* Post the event, if desired */
+    int posted = 0;
+    if (SDL_EventEnabled(type)) {
+        SDL_Event event;
+        event.type = type;
+        event.common.timestamp = timestamp;
+        event.hold.windowID = window ? SDL_GetWindowID(window) : 0;
+        event.hold.fingers = fingers;
+        posted = (SDL_PushEvent(&event) > 0);
+    }
+    return posted;
+}

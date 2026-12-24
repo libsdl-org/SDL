@@ -589,24 +589,13 @@ SDL_Surface *SDL_GetSurfaceImage(SDL_Surface *surface, float display_scale)
         return closest;
     }
 
-    // We need to scale the image to the correct size. To maintain good image quality, downscaling
-    // is done in steps, never reducing the width and height by more than half each time.
-    SDL_Surface *scaled = closest;
-    do {
-        int next_scaled_w = SDL_max(desired_w, (scaled->w + 1) / 2);
-        int next_scaled_h = SDL_max(desired_h, (scaled->h + 1) / 2);
-        SDL_Surface *next_scaled = SDL_ScaleSurface(scaled, next_scaled_w, next_scaled_h, SDL_SCALEMODE_LINEAR);
-        if (scaled != closest) {
-            SDL_DestroySurface(scaled);
-        }
-        scaled = next_scaled;
-        if (!scaled) {
-            // Failure, fall back to the closest surface
-            ++closest->refcount;
-            return closest;
-        }
-    } while (scaled->w != desired_w || scaled->h != desired_h);
-
+    // We need to scale the image to the correct size
+    SDL_Surface *scaled = SDL_ScaleSurface(closest, desired_w, desired_h, SDL_SCALEMODE_LINEAR);
+    if (!scaled) {
+        // Failure, fall back to the closest surface
+        ++closest->refcount;
+        return closest;
+    }
     return scaled;
 }
 
@@ -1123,6 +1112,8 @@ bool SDL_BlitSurface(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst
     return SDL_BlitSurfaceUnchecked(src, &r_src, dst, &r_dst);
 }
 
+static SDL_Surface *SDL_ScaleSurfaceInternal(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode);
+
 static bool SDL_BlitSurfaceClippedScaled(SDL_Surface *src, const SDL_Rect *srcrect, SDL_Surface *dst, const SDL_Rect *dstrect, SDL_ScaleMode scaleMode)
 {
     // We need to scale first, then blit into dst because we're clipping in the destination surface pixel coordinates
@@ -1133,7 +1124,7 @@ static bool SDL_BlitSurfaceClippedScaled(SDL_Surface *src, const SDL_Rect *srcre
     src->w = srcrect->w;
     src->h = srcrect->h;
     src->pixels = (Uint8 *)src->pixels + srcrect->y * src->pitch + srcrect->x * SDL_BYTESPERPIXEL(src->format);
-    SDL_Surface *scaled = SDL_ScaleSurface(src, dstrect->w, dstrect->h, scaleMode);
+    SDL_Surface *scaled = SDL_ScaleSurfaceInternal(src, dstrect->w, dstrect->h, scaleMode);
     if (scaled) {
         result = SDL_BlitSurface(scaled, NULL, dst, dstrect);
         SDL_DestroySurface(scaled);
@@ -1302,9 +1293,7 @@ bool SDL_BlitSurfaceUncheckedScaled(SDL_Surface *src, const SDL_Rect *srcrect, S
     } else {
         if (!(src->map.info.flags & complex_copy_flags) &&
             src->format == dst->format &&
-            !SDL_ISPIXELFORMAT_INDEXED(src->format) &&
-            SDL_BYTESPERPIXEL(src->format) == 4 &&
-            src->format != SDL_PIXELFORMAT_ARGB2101010) {
+            SDL_ISPIXELFORMAT_PACKED_8888(src->format)) {
             // fast path
             return SDL_StretchSurface(src, srcrect, dst, dstrect, SDL_SCALEMODE_LINEAR);
         } else if (SDL_BITSPERPIXEL(src->format) < 8) {
@@ -1337,15 +1326,14 @@ bool SDL_BlitSurfaceUncheckedScaled(SDL_Surface *src, const SDL_Rect *srcrect, S
             srcrect2.h = srcrect->h;
 
             // Change source format if not appropriate for scaling
-            if (SDL_BYTESPERPIXEL(src->format) != 4 || src->format == SDL_PIXELFORMAT_ARGB2101010) {
-                SDL_PixelFormat fmt;
-                if (SDL_BYTESPERPIXEL(dst->format) == 4 && dst->format != SDL_PIXELFORMAT_ARGB2101010 &&
-                    (SDL_ISPIXELFORMAT_ALPHA(dst->format) || !is_complex_copy_flags)) {
-                    fmt = dst->format;
-                } else {
-                    fmt = SDL_PIXELFORMAT_ARGB8888;
+            if (!SDL_ISPIXELFORMAT_PACKED_8888(src->format)) {
+                SDL_PixelFormat fmt = SDL_PromotePixelFormatTo8888(dst->format);
+                if (is_complex_copy_flags && !SDL_ISPIXELFORMAT_ALPHA(fmt)) {
+                    fmt = SDL_PromotePixelFormatToAlpha(fmt);
                 }
-                tmp1 = SDL_ConvertSurfaceRect(src, srcrect, fmt);
+
+                // Keep the source colorspace, the final blit will convert to the destination colorspace
+                tmp1 = SDL_ConvertSurfaceRectAndColorspace(src, srcrect, fmt, NULL, src->colorspace, src->props);
                 if (!tmp1) {
                     return false;
                 }
@@ -1358,6 +1346,16 @@ bool SDL_BlitSurfaceUncheckedScaled(SDL_Surface *src, const SDL_Rect *srcrect, S
             if (is_complex_copy_flags || src->format != dst->format) {
                 SDL_Rect tmprect;
                 SDL_Surface *tmp2 = SDL_CreateSurfaceUninitialized(dstrect->w, dstrect->h, src->format);
+                if (!tmp2) {
+                    SDL_DestroySurface(tmp1);
+                    return false;
+                }
+                SDL_SetSurfaceColorspace(tmp2, src->colorspace);
+                if (src->props) {
+                    SDL_PropertiesID tmp2_props = SDL_GetSurfaceProperties(tmp2);
+                    SDL_CopyProperties(src->props, tmp2_props);
+                    SDL_ClearProperty(tmp2_props, "sdl2-compat.surface2");
+                }
                 SDL_StretchSurface(src, &srcrect2, tmp2, NULL, SDL_SCALEMODE_LINEAR);
 
                 SDL_SetSurfaceColorMod(tmp2, r, g, b);
@@ -1885,7 +1883,7 @@ bool SDL_FlipSurface(SDL_Surface *surface, SDL_FlipMode flip)
     return result;
 }
 
-static SDL_Surface *SDL_ConvertSurfaceRectAndColorspace(SDL_Surface *surface, const SDL_Rect *rect, SDL_PixelFormat format, SDL_Palette *palette, SDL_Colorspace colorspace, SDL_PropertiesID props)
+SDL_Surface *SDL_ConvertSurfaceRectAndColorspace(SDL_Surface *surface, const SDL_Rect *rect, SDL_PixelFormat format, SDL_Palette *palette, SDL_Colorspace colorspace, SDL_PropertiesID props)
 {
     SDL_Palette *temp_palette = NULL;
     SDL_Surface *convert = NULL;
@@ -2249,7 +2247,28 @@ SDL_Surface *SDL_DuplicateSurface(SDL_Surface *surface)
     return SDL_ConvertSurfaceAndColorspace(surface, surface->format, surface->palette, surface->colorspace, surface->props);
 }
 
-SDL_Surface *SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode)
+SDL_Surface *SDL_ConvertSurfaceImages(SDL_Surface *surface, SDL_PixelFormat format)
+{
+    SDL_Surface *convert = SDL_ConvertSurface(surface, format);
+    if (!convert) {
+        return NULL;
+    }
+
+    // SDL_ConvertSurface() shares the alternate images, so replace them with converted copies
+    for (int i = 0; i < convert->num_images; ++i) {
+        SDL_Surface *image = convert->images[i];
+        SDL_Surface *converted = SDL_ConvertSurface(image, format);
+        if (!converted) {
+            SDL_DestroySurface(convert);
+            return NULL;
+        }
+        convert->images[i] = converted;
+        SDL_DestroySurface(image);
+    }
+    return convert;
+}
+
+static SDL_Surface *SDL_ScaleSurfaceInternal(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode)
 {
     SDL_Surface *convert = NULL;
     Uint32 copy_flags;
@@ -2268,7 +2287,7 @@ SDL_Surface *SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_S
             return NULL;
         }
 
-        SDL_Surface *scaled = SDL_ScaleSurface(tmp, width, height, scaleMode);
+        SDL_Surface *scaled = SDL_ScaleSurfaceInternal(tmp, width, height, scaleMode);
         SDL_DestroySurface(tmp);
         if (!scaled) {
             return NULL;
@@ -2282,6 +2301,26 @@ SDL_Surface *SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_S
     if (SDL_ISPIXELFORMAT_INDEXED(surface->format)) {
         // Linear scaling requires conversion to RGBA and then slow pixel color lookup
         scaleMode = SDL_SCALEMODE_NEAREST;
+    }
+
+    if (scaleMode == SDL_SCALEMODE_LINEAR &&
+        (surface->w > (width * 2) || surface->h > (height * 2)) && width > 0 && height > 0) {
+        // Reduce width and height in steps to preserve image quality
+        int step_width = SDL_max(width, (surface->w + 1) / 2);
+        int step_height = SDL_max(height, (surface->h + 1) / 2);
+        SDL_Surface *scaled = SDL_ScaleSurfaceInternal(surface, step_width, step_height, scaleMode);
+        if (!scaled) {
+            return NULL;
+        }
+
+        SDL_Surface *result;
+        if (width == step_width && height == step_height) {
+            result = scaled;
+        } else {
+            result = SDL_ScaleSurfaceInternal(scaled, width, height, scaleMode);
+            SDL_DestroySurface(scaled);
+        }
+        return result;
     }
 
     // Create a new surface with the desired size
@@ -2342,6 +2381,132 @@ error:
         SDL_DestroySurface(convert);
     }
     return NULL;
+}
+
+static bool SDL_SurfaceHasUniformAlpha8888(SDL_Surface *surface)
+{
+    bool uniform = true;
+
+    if (surface->w <= 0 || surface->h <= 0) {
+        return true;
+    }
+
+    if (!SDL_LockSurface(surface)) {
+        return false;
+    }
+
+    const Uint32 Amask = surface->fmt->Amask;
+    const Uint32 alpha = (*(const Uint32 *)surface->pixels & Amask);
+    const Uint8 *row = (const Uint8 *)surface->pixels;
+    for (int y = 0; y < surface->h && uniform; ++y) {
+        const Uint32 *pixels = (const Uint32 *)row;
+        for (int x = 0; x < surface->w; ++x) {
+            if ((pixels[x] & Amask) != alpha) {
+                uniform = false;
+                break;
+            }
+        }
+        row += surface->pitch;
+    }
+
+    SDL_UnlockSurface(surface);
+
+    return uniform;
+}
+
+SDL_Surface *SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode)
+{
+    CHECK_PARAM(!SDL_SurfaceValid(surface)) {
+        SDL_InvalidParamError("surface");
+        return NULL;
+    }
+
+    SDL_Surface *scaled;
+    if (scaleMode != SDL_SCALEMODE_LINEAR ||
+        !SDL_ISPIXELFORMAT_ALPHA(surface->format) ||
+        (surface->map.info.flags & (SDL_COPY_BLEND_PREMULTIPLIED | SDL_COPY_ADD_PREMULTIPLIED))) {
+        scaled = SDL_ScaleSurfaceInternal(surface, width, height, scaleMode);
+        if (!scaled) {
+            return NULL;
+        }
+    } else {
+        // Premultiply the alpha so transparent pixel color doesn't bleed in while scaling
+
+        SDL_BlendMode blend_mode;
+        if (!SDL_GetSurfaceBlendMode(surface, &blend_mode)) {
+            return NULL;
+        }
+
+        SDL_PixelFormat format = SDL_PromotePixelFormatTo8888(surface->format);
+        SDL_Surface *premultiplied = SDL_ConvertSurfaceAndColorspace(surface, format, NULL, surface->colorspace, surface->props);
+        if (!premultiplied) {
+            return NULL;
+        }
+
+        // If the alpha is the same everywhere, weighting by alpha doesn't change anything and would lose precision
+        if (SDL_SurfaceHasUniformAlpha8888(premultiplied)) {
+            SDL_DestroySurface(premultiplied);
+
+            scaled = SDL_ScaleSurfaceInternal(surface, width, height, scaleMode);
+            if (!scaled) {
+                return NULL;
+            }
+        } else {
+            if (!SDL_PremultiplySurfaceAlpha(premultiplied, false)) {
+                SDL_DestroySurface(premultiplied);
+                return NULL;
+            }
+
+            scaled = SDL_ScaleSurfaceInternal(premultiplied, width, height, scaleMode);
+            SDL_DestroySurface(premultiplied);
+            if (!scaled) {
+                return NULL;
+            }
+
+            if (!SDL_UnPremultiplySurfaceAlpha(scaled)) {
+                SDL_DestroySurface(scaled);
+                return NULL;
+            }
+
+            if (scaled->format != surface->format) {
+                SDL_Surface *result = SDL_ConvertSurfaceAndColorspace(scaled, surface->format, NULL, surface->colorspace, surface->props);
+                SDL_DestroySurface(scaled);
+                if (!result) {
+                    return NULL;
+                }
+                scaled = result;
+            }
+
+            // Converting to a format with alpha sets the blend mode to SDL_BLENDMODE_BLEND
+            SDL_SetSurfaceBlendMode(scaled, blend_mode);
+        }
+    }
+
+    if (surface->props) {
+        SDL_PropertiesID props = SDL_GetSurfaceProperties(scaled);
+
+        if (!SDL_CopyProperties(surface->props, props)) {
+            SDL_DestroySurface(scaled);
+            return NULL;
+        }
+
+        // Make sure the new surface doesn't reference an old SDL2 surface.
+        SDL_ClearProperty(props, "sdl2-compat.surface2");
+
+        // The hot spot is in surface coordinates, so scale it along with the surface
+        if (surface->w > 0 && SDL_HasProperty(props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER)) {
+            Sint64 hot_x = SDL_GetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, 0);
+            hot_x = hot_x * scaled->w / surface->w;
+            SDL_SetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_X_NUMBER, hot_x);
+        }
+        if (surface->h > 0 && SDL_HasProperty(props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER)) {
+            Sint64 hot_y = SDL_GetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, 0);
+            hot_y = hot_y * scaled->h / surface->h;
+            SDL_SetNumberProperty(props, SDL_PROP_SURFACE_HOTSPOT_Y_NUMBER, hot_y);
+        }
+    }
+
+    return scaled;
 }
 
 SDL_Surface *SDL_ConvertSurfaceRect(SDL_Surface *surface, const SDL_Rect *rect, SDL_PixelFormat format)
@@ -2705,6 +2870,50 @@ bool SDL_PremultiplySurfaceAlpha(SDL_Surface *surface, bool linear)
     return SDL_PremultiplyAlphaPixelsAndColorspace(surface->w, surface->h, surface->format, colorspace, surface->props, surface->pixels, surface->pitch, surface->format, colorspace, surface->props, surface->pixels, surface->pitch, linear);
 }
 
+bool SDL_UnPremultiplySurfaceAlpha(SDL_Surface *surface)
+{
+    if (!SDL_ISPIXELFORMAT_PACKED_8888(surface->format) ||
+        !SDL_ISPIXELFORMAT_ALPHA(surface->format)) {
+        return SDL_Unsupported();
+    }
+
+    if (!SDL_LockSurface(surface)) {
+        return false;
+    }
+
+    const Uint32 Amask = surface->fmt->Amask;
+    const Uint32 Ashift = surface->fmt->Ashift;
+    Uint8 *row = (Uint8 *)surface->pixels;
+    for (int y = 0; y < surface->h; ++y) {
+        Uint32 *pixels = (Uint32 *)row;
+        for (int x = 0; x < surface->w; ++x) {
+            Uint32 pixel = pixels[x];
+            Uint32 a = (pixel & Amask) >> Ashift;
+            if (a == 0 || a == 255) {
+                continue;
+            }
+
+            Uint32 result = (pixel & Amask);
+            for (Uint32 shift = 0; shift < 32; shift += 8) {
+                if (shift == Ashift) {
+                    continue;
+                }
+                Uint32 c = (((pixel >> shift) & 0xFF) * 255 + a / 2) / a;
+                if (c > 255) {
+                    c = 255;
+                }
+                result |= (c << shift);
+            }
+            pixels[x] = result;
+        }
+        row += surface->pitch;
+    }
+
+    SDL_UnlockSurface(surface);
+
+    return true;
+}
+
 bool SDL_ClearSurface(SDL_Surface *surface, float r, float g, float b, float a)
 {
     SDL_Rect clip_rect;
@@ -2781,9 +2990,11 @@ Uint32 SDL_MapSurfaceRGBA(SDL_Surface *surface, Uint8 r, Uint8 g, Uint8 b, Uint8
 bool SDL_ReadSurfacePixel(SDL_Surface *surface, int x, int y, Uint8 *r, Uint8 *g, Uint8 *b, Uint8 *a)
 {
     Uint32 pixel = 0;
+    Uint32 mask = 0xffffffff;
+    Uint32 shift = 0;
     size_t bytes_per_pixel;
     Uint8 unused;
-    Uint8 *p;
+    const Uint8 *p;
     bool result = false;
 
     if (r) {
@@ -2830,9 +3041,57 @@ bool SDL_ReadSurfacePixel(SDL_Surface *surface, int x, int y, Uint8 *r, Uint8 *g
         }
     }
 
-    p = (Uint8 *)surface->pixels + y * surface->pitch + x * bytes_per_pixel;
+    if (bytes_per_pixel == 0) {
+        switch (surface->format) {
+        case SDL_PIXELFORMAT_INDEX4MSB:
+            p = (Uint8 *)surface->pixels + y * surface->pitch + x / 2;
+            shift = 4 * (1 - (x & 0x1));
+            mask = 0xf << shift;
+            bytes_per_pixel = 1;
+            break;
+        case SDL_PIXELFORMAT_INDEX4LSB:
+            p = (Uint8 *)surface->pixels + y * surface->pitch + x / 2;
+            shift = 4 * (x & 0x1);
+            mask = 0xf << shift;
+            bytes_per_pixel = 1;
+            break;
+        case SDL_PIXELFORMAT_INDEX2MSB:
+            p = (Uint8 *)surface->pixels + y * surface->pitch + x / 4;
+            shift = 2 * (3 - (x & 0x3));
+            mask = 0x3 << shift;
+            bytes_per_pixel = 1;
+            break;
+        case SDL_PIXELFORMAT_INDEX2LSB:
+            p = (Uint8 *)surface->pixels + y * surface->pitch + x / 4;
+            shift = 2 * (x & 0x3);
+            mask = 0x3 << shift;
+            bytes_per_pixel = 1;
+            break;
+        case SDL_PIXELFORMAT_INDEX1MSB:
+            p = (Uint8 *)surface->pixels + y * surface->pitch + x / 8;
+            shift = 7 - (x & 0x7);
+            mask = 0x1 << shift;
+            bytes_per_pixel = 1;
+            break;
+        case SDL_PIXELFORMAT_INDEX1LSB:
+            p = (Uint8 *)surface->pixels + y * surface->pitch + x / 8;
+            shift = x & 0x7;
+            mask = 0x1 << shift;
+            bytes_per_pixel = 1;
+            break;
+        default:
+            if (SDL_MUSTLOCK(surface)) {
+                SDL_UnlockSurface(surface);
+            }
+            return SDL_SetError("Unsupported format with 0 bpp");
+        }
+    } else {
+        p = (Uint8 *)surface->pixels + y * surface->pitch + x * bytes_per_pixel;
+    }
 
-    if (bytes_per_pixel <= sizeof(pixel) && !SDL_ISPIXELFORMAT_FOURCC(surface->format)) {
+    if (bytes_per_pixel > 0 && bytes_per_pixel <= sizeof(pixel) &&
+        !SDL_ISPIXELFORMAT_FOURCC(surface->format) &&
+        SDL_COLORSPACEPRIMARIES(surface->colorspace) == SDL_COLOR_PRIMARIES_BT709) {
         /* Fill the appropriate number of least-significant bytes of pixel,
          * leaving the most-significant bytes set to zero */
 #if SDL_BYTEORDER == SDL_BIG_ENDIAN
@@ -2840,9 +3099,10 @@ bool SDL_ReadSurfacePixel(SDL_Surface *surface, int x, int y, Uint8 *r, Uint8 *g
 #else
         SDL_memcpy(&pixel, p, bytes_per_pixel);
 #endif
+        pixel = (pixel & mask) >> shift;
         SDL_GetRGBA(pixel, surface->fmt, surface->palette, r, g, b, a);
         result = true;
-    } else if (SDL_ISPIXELFORMAT_FOURCC(surface->format)) {
+    } else if (bytes_per_pixel == 0 || SDL_ISPIXELFORMAT_FOURCC(surface->format)) {
         // FIXME: We need code to extract a single macroblock from a YUV surface
         SDL_Surface *converted = SDL_ConvertSurface(surface, SDL_PIXELFORMAT_ARGB8888);
         if (converted) {
@@ -2909,7 +3169,9 @@ bool SDL_ReadSurfacePixelFloat(SDL_Surface *surface, int x, int y, float *r, flo
         return SDL_InvalidParamError("y");
     }
 
-    if (SDL_BYTESPERPIXEL(surface->format) <= sizeof(Uint32) && !SDL_ISPIXELFORMAT_FOURCC(surface->format)) {
+    if (SDL_BYTESPERPIXEL(surface->format) <= sizeof(Uint32) &&
+        !SDL_ISPIXELFORMAT_FOURCC(surface->format) &&
+        SDL_COLORSPACEPRIMARIES(surface->colorspace) == SDL_COLOR_PRIMARIES_BT709) {
         Uint8 r8, g8, b8, a8;
 
         if (SDL_ReadSurfacePixel(surface, x, y, &r8, &g8, &b8, &a8)) {

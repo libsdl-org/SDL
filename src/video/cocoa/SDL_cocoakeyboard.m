@@ -45,15 +45,28 @@
     int _pendingRawCode;
     SDL_Scancode _pendingScancode;
     Uint64 _pendingTimestamp;
+    BOOL _pendingWhileComposing;
+    BOOL _pendingPassedOn;
 }
 - (void)doCommandBySelector:(SEL)myselector;
 - (void)setInputRect:(const SDL_Rect *)rect;
 - (void)setPendingKey:(int)rawcode scancode:(SDL_Scancode)scancode timestamp:(Uint64)timestamp;
 - (void)sendPendingKey;
+- (void)finishPendingKey;
 - (void)clearPendingKey;
 @end
 
 @implementation SDL3TranslatorResponder
+
+- (instancetype)initWithFrame:(NSRect)frameRect
+{
+    self = [super initWithFrame:frameRect];
+    if (self) {
+        _markedRange = NSMakeRange(NSNotFound, 0);
+        _pendingRawCode = -1;
+    }
+    return self;
+}
 
 - (void)setInputRect:(const SDL_Rect *)rect
 {
@@ -98,6 +111,10 @@
        selectors to handle special keys, instead we use SDL
        key events to do the same job.
     */
+    DEBUG_IME(@"doCommandBySelector: %@", NSStringFromSelector(myselector));
+
+    // The input method passed this key on, so it belongs to the application
+    _pendingPassedOn = YES;
 }
 
 - (BOOL)hasMarkedText
@@ -107,6 +124,10 @@
 
 - (NSRange)markedRange
 {
+    // NSTextInputClient requires {NSNotFound, 0} when there is no marked text
+    if (!_markedText) {
+        return NSMakeRange(NSNotFound, 0);
+    }
     return _markedRange;
 }
 
@@ -151,6 +172,8 @@
 - (void)unmarkText
 {
     _markedText = nil;
+    _markedRange = NSMakeRange(NSNotFound, 0);
+    _selectedRange = NSMakeRange(0, 0);
 
     // This key event was consumed by the IME
     [self clearPendingKey];
@@ -214,6 +237,8 @@
     _pendingRawCode = rawcode;
     _pendingScancode = scancode;
     _pendingTimestamp = timestamp;
+    _pendingWhileComposing = [self hasMarkedText];
+    _pendingPassedOn = NO;
 }
 
 - (void)sendPendingKey
@@ -224,6 +249,20 @@
 
     SDL_SendKeyboardKey(_pendingTimestamp, SDL_DEFAULT_KEYBOARD_ID, _pendingRawCode, _pendingScancode, true);
     [self clearPendingKey];
+}
+
+- (void)finishPendingKey
+{
+    // If text was being composed when the key was pressed, the input method
+    // owns the key unless it passed it on with doCommandBySelector:. Some input
+    // methods use a key without changing the composition during the call, e.g.
+    // the Japanese input method settles a conversion with Return and commits
+    // the text later.
+    if (_pendingWhileComposing && !_pendingPassedOn) {
+        [self clearPendingKey];
+        return;
+    }
+    [self sendPendingKey];
 }
 
 - (void)clearPendingKey
@@ -248,43 +287,56 @@ static bool IsModifierKeyPressed(unsigned int flags,
     return target_pressed;
 }
 
-static void HandleModifiers(SDL_VideoDevice *_this, SDL_Scancode code, unsigned int modifierFlags)
+static void SyncModifierKey(SDL_Scancode code, const bool *keys, bool pressed)
 {
-    bool pressed = false;
-
-    if (code == SDL_SCANCODE_LSHIFT) {
-        pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICELSHIFTKEYMASK,
-                                       NX_DEVICERSHIFTKEYMASK, NX_SHIFTMASK);
-    } else if (code == SDL_SCANCODE_LCTRL) {
-        pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICELCTLKEYMASK,
-                                       NX_DEVICERCTLKEYMASK, NX_CONTROLMASK);
-    } else if (code == SDL_SCANCODE_LALT) {
-        pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICELALTKEYMASK,
-                                       NX_DEVICERALTKEYMASK, NX_ALTERNATEMASK);
-    } else if (code == SDL_SCANCODE_LGUI) {
-        pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICELCMDKEYMASK,
-                                       NX_DEVICERCMDKEYMASK, NX_COMMANDMASK);
-    } else if (code == SDL_SCANCODE_RSHIFT) {
-        pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICERSHIFTKEYMASK,
-                                       NX_DEVICELSHIFTKEYMASK, NX_SHIFTMASK);
-    } else if (code == SDL_SCANCODE_RCTRL) {
-        pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICERCTLKEYMASK,
-                                       NX_DEVICELCTLKEYMASK, NX_CONTROLMASK);
-    } else if (code == SDL_SCANCODE_RALT) {
-        pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICERALTKEYMASK,
-                                       NX_DEVICELALTKEYMASK, NX_ALTERNATEMASK);
-    } else if (code == SDL_SCANCODE_RGUI) {
-        pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICERCMDKEYMASK,
-                                       NX_DEVICELCMDKEYMASK, NX_COMMANDMASK);
-    } else {
-        return;
+    if (pressed != keys[code]) {
+        SDL_SendKeyboardKey(0, SDL_DEFAULT_KEYBOARD_ID, 0, code, pressed);
     }
+}
 
-    if (pressed) {
-        SDL_SendKeyboardKey(0, SDL_DEFAULT_KEYBOARD_ID, 0, code, true);
-    } else {
-        SDL_SendKeyboardKey(0, SDL_DEFAULT_KEYBOARD_ID, 0, code, false);
-    }
+static void SyncModifierKeys(unsigned int modifierFlags)
+{
+    bool pressed;
+    const bool *keys = SDL_GetKeyboardState(NULL);
+
+    pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICELSHIFTKEYMASK,
+                                   NX_DEVICERSHIFTKEYMASK, NX_SHIFTMASK);
+    SyncModifierKey(SDL_SCANCODE_LSHIFT, keys, pressed);
+
+    pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICELCTLKEYMASK,
+                                   NX_DEVICERCTLKEYMASK, NX_CONTROLMASK);
+    SyncModifierKey(SDL_SCANCODE_LCTRL, keys, pressed);
+
+    pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICELALTKEYMASK,
+                                   NX_DEVICERALTKEYMASK, NX_ALTERNATEMASK);
+    SyncModifierKey(SDL_SCANCODE_LALT, keys, pressed);
+
+    pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICELCMDKEYMASK,
+                                   NX_DEVICERCMDKEYMASK, NX_COMMANDMASK);
+    SyncModifierKey(SDL_SCANCODE_LGUI, keys, pressed);
+
+    pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICERSHIFTKEYMASK,
+                                   NX_DEVICELSHIFTKEYMASK, NX_SHIFTMASK);
+    SyncModifierKey(SDL_SCANCODE_RSHIFT, keys, pressed);
+
+    pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICERCTLKEYMASK,
+                                   NX_DEVICELCTLKEYMASK, NX_CONTROLMASK);
+    SyncModifierKey(SDL_SCANCODE_RCTRL, keys, pressed);
+
+    pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICERALTKEYMASK,
+                                   NX_DEVICELALTKEYMASK, NX_ALTERNATEMASK);
+    SyncModifierKey(SDL_SCANCODE_RALT, keys, pressed);
+
+    pressed = IsModifierKeyPressed(modifierFlags, NX_DEVICERCMDKEYMASK,
+                                   NX_DEVICELCMDKEYMASK, NX_COMMANDMASK);
+    SyncModifierKey(SDL_SCANCODE_RGUI, keys, pressed);
+}
+
+void Cocoa_SyncModifierKeysWithSystem(void)
+{
+    // CGEventSourceFlagsState() provides the correct left/right modifier state
+    unsigned int modifierFlags = (unsigned int)CGEventSourceFlagsState(kCGEventSourceStateCombinedSessionState);
+    SyncModifierKeys(modifierFlags);
 }
 
 static void UpdateKeymap(SDL_CocoaVideoData *data, bool send_event)
@@ -553,7 +605,12 @@ void Cocoa_HandleKeyEvent(SDL_VideoDevice *_this, NSEvent *event)
         if (SDL_TextInputActive(SDL_GetKeyboardFocus())) {
             [data.fieldEdit setPendingKey:scancode scancode:code timestamp:Cocoa_GetEventTimestamp([event timestamp])];
             [data.fieldEdit interpretKeyEvents:[NSArray arrayWithObject:event]];
-            [data.fieldEdit sendPendingKey];
+            if ([event modifierFlags] & NSEventModifierFlagCommand) {
+                // Command key shortcuts belong to the application, even while composing
+                [data.fieldEdit sendPendingKey];
+            } else {
+                [data.fieldEdit finishPendingKey];
+            }
         } else if (SDL_GetKeyboardFocus()) {
             SDL_SendKeyboardKey(Cocoa_GetEventTimestamp([event timestamp]), SDL_DEFAULT_KEYBOARD_ID, scancode, code, true);
         }
@@ -561,19 +618,10 @@ void Cocoa_HandleKeyEvent(SDL_VideoDevice *_this, NSEvent *event)
     case NSEventTypeKeyUp:
         SDL_SendKeyboardKey(Cocoa_GetEventTimestamp([event timestamp]), SDL_DEFAULT_KEYBOARD_ID, scancode, code, false);
         break;
-    case NSEventTypeFlagsChanged: {
+    case NSEventTypeFlagsChanged:
         // see if the new modifierFlags mean any existing keys should be pressed/released...
-        const unsigned int modflags = (unsigned int)[event modifierFlags];
-        HandleModifiers(_this, SDL_SCANCODE_LSHIFT, modflags);
-        HandleModifiers(_this, SDL_SCANCODE_LCTRL, modflags);
-        HandleModifiers(_this, SDL_SCANCODE_LALT, modflags);
-        HandleModifiers(_this, SDL_SCANCODE_LGUI, modflags);
-        HandleModifiers(_this, SDL_SCANCODE_RSHIFT, modflags);
-        HandleModifiers(_this, SDL_SCANCODE_RCTRL, modflags);
-        HandleModifiers(_this, SDL_SCANCODE_RALT, modflags);
-        HandleModifiers(_this, SDL_SCANCODE_RGUI, modflags);
+        SyncModifierKeys((unsigned int)[event modifierFlags]);
         break;
-    }
     default: // just to avoid compiler warnings
         break;
     }

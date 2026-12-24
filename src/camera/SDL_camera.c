@@ -44,6 +44,9 @@ static const CameraBootStrap *const bootstrap[] = {
 #ifdef SDL_CAMERA_DRIVER_ANDROID
     &ANDROIDCAMERA_bootstrap,
 #endif
+#ifdef SDL_CAMERA_DRIVER_OPENHARMONY
+    &OPENHARMONYCAMERA_bootstrap,
+#endif
 #ifdef SDL_CAMERA_DRIVER_EMSCRIPTEN
     &EMSCRIPTENCAMERA_bootstrap,
 #endif
@@ -90,6 +93,9 @@ char *SDL_GetCameraThreadName(SDL_Camera *device, char *buf, size_t buflen)
 bool SDL_AddCameraFormat(CameraFormatAddData *data, SDL_PixelFormat format, SDL_Colorspace colorspace, int w, int h, int framerate_numerator, int framerate_denominator)
 {
     SDL_assert(data != NULL);
+    if (w <= 0 || h <= 0 || framerate_numerator < 0 || framerate_denominator <= 0) {
+        return false;
+    }
     if (data->allocated_specs <= data->num_specs) {
         const int newalloc = data->allocated_specs ? (data->allocated_specs * 2) : 16;
         void *ptr = SDL_realloc(data->specs, sizeof (SDL_CameraSpec) * newalloc);
@@ -623,7 +629,7 @@ void SDL_CameraPermissionOutcome(SDL_Camera *device, bool approved)
 
 typedef struct FindOnePhysicalCameraByCallbackData
 {
-    bool (*callback)(SDL_Camera *device, void *userdata);
+    bool (*callback)(void *userdata, SDL_Camera *device);
     void *userdata;
     SDL_Camera *device;
 } FindOnePhysicalCameraByCallbackData;
@@ -632,21 +638,19 @@ static bool SDLCALL FindOnePhysicalCameraByCallback(void *userdata, const SDL_Ha
 {
     FindOnePhysicalCameraByCallbackData *data = (FindOnePhysicalCameraByCallbackData *) userdata;
     SDL_Camera *device = (SDL_Camera *) value;
-    if (data->callback(device, data->userdata)) {
+    if (data->callback(data->userdata, device)) {
         data->device = device;
         return false;  // stop iterating.
     }
     return true;  // keep iterating.
 }
 
-// !!! FIXME: this doesn't follow SDL convention of `userdata` being the first param of the callback.
-SDL_Camera *SDL_FindPhysicalCameraByCallback(bool (*callback)(SDL_Camera *device, void *userdata), void *userdata)
+SDL_Camera *SDL_FindPhysicalCameraByCallback(bool (*callback)(void *userdata, SDL_Camera *device), void *userdata)
 {
     if (!SDL_GetCurrentCameraDriver()) {
         SDL_SetError("Camera subsystem is not initialized");
         return NULL;
     }
-
 
     FindOnePhysicalCameraByCallbackData data = { callback, userdata, NULL };
     SDL_LockRWLockForReading(camera_driver.device_hash_lock);
@@ -892,6 +896,7 @@ bool SDL_CameraThreadIterate(SDL_Camera *device)
         SDL_CameraDisconnected(device);  // doh.
     } else if (acquired) {  // we have a new frame, scale/convert if necessary and queue it for the app!
         SDL_assert(slist != NULL);
+        bool result = true;
         if (!device->needs_scaling && !device->needs_conversion) {  // no conversion needed? Just move the pointer/pitch into the output surface.
             #if DEBUG_CAMERA
             SDL_Log("CAMERA: Frame is going through without conversion!");
@@ -907,35 +912,49 @@ bool SDL_CameraThreadIterate(SDL_Camera *device)
             SDL_Surface *srcsurf = acquired;
             if (device->needs_scaling == -1) {  // downscaling? Do it first.  -1: downscale, 0: no scaling, 1: upscale
                 SDL_Surface *dstsurf = device->needs_conversion ? device->conversion_surface : output_surface;
-                SDL_StretchSurface(srcsurf, NULL, dstsurf, NULL, SDL_SCALEMODE_NEAREST);  // !!! FIXME: linear scale? letterboxing?
+                result = SDL_StretchSurface(srcsurf, NULL, dstsurf, NULL, SDL_SCALEMODE_NEAREST);  // !!! FIXME: linear scale? letterboxing?
                 srcsurf = dstsurf;
             }
-            if (device->needs_conversion) {
+            if (result && device->needs_conversion) {
                 SDL_Surface *dstsurf = (device->needs_scaling == 1) ? device->conversion_surface : output_surface;
-                SDL_ConvertPixels(srcsurf->w, srcsurf->h,
-                                  srcsurf->format, srcsurf->pixels, srcsurf->pitch,
-                                  dstsurf->format, dstsurf->pixels, dstsurf->pitch);
+                result = SDL_ConvertPixelsAndColorspace(srcsurf->w, srcsurf->h,
+                                               srcsurf->format, device->actual_spec.colorspace, 0, srcsurf->pixels, srcsurf->pitch,
+                                               dstsurf->format, device->spec.colorspace, 0, dstsurf->pixels, dstsurf->pitch);
                 srcsurf = dstsurf;
             }
-            if (device->needs_scaling == 1) {  // upscaling? Do it last.  -1: downscale, 0: no scaling, 1: upscale
-                SDL_StretchSurface(srcsurf, NULL, output_surface, NULL, SDL_SCALEMODE_NEAREST);  // !!! FIXME: linear scale? letterboxing?
+            if (result && device->needs_scaling == 1) {  // upscaling? Do it last.  -1: downscale, 0: no scaling, 1: upscale
+                result = SDL_StretchSurface(srcsurf, NULL, output_surface, NULL, SDL_SCALEMODE_NEAREST);  // !!! FIXME: linear scale? letterboxing?
             }
 
             // we made a copy, so we can give the driver back its resources.
             device->ReleaseFrame(device, acquired);
+
+            #if DEBUG_CAMERA
+            if (!result) {
+                SDL_Log("CAMERA: Dropping frame that couldn't be converted: %s", SDL_GetError());
+            }
+            #endif
         }
 
         // we either released these already after we copied the data, or the pointer was migrated to output_surface.
         acquired->pixels = NULL;
         acquired->pitch = 0;
 
-        SDL_SetFloatProperty(SDL_GetSurfaceProperties(output_surface), SDL_PROP_SURFACE_ROTATION_FLOAT, rotation);
+        if (result) {
+            SDL_SetFloatProperty(SDL_GetSurfaceProperties(output_surface), SDL_PROP_SURFACE_ROTATION_FLOAT, rotation);
 
-        // make the filled output surface available to the app.
-        SDL_LockMutex(device->lock);
-        slist->next = device->filled_output_surfaces.next;
-        device->filled_output_surfaces.next = slist;
-        SDL_UnlockMutex(device->lock);
+            // make the filled output surface available to the app.
+            SDL_LockMutex(device->lock);
+            slist->next = device->filled_output_surfaces.next;
+            device->filled_output_surfaces.next = slist;
+            SDL_UnlockMutex(device->lock);
+        } else {
+            // the frame was dropped, put the output surface back on the empty list.
+            SDL_LockMutex(device->lock);
+            slist->next = device->empty_output_surfaces.next;
+            device->empty_output_surfaces.next = slist;
+            SDL_UnlockMutex(device->lock);
+        }
     }
 
     return true;  // always go on if not shutting down, even if device failed.
@@ -979,6 +998,49 @@ static int SDLCALL CameraThread(void *devicep)
     return 0;
 }
 
+static bool IsRawYUVFormat(SDL_PixelFormat format)
+{
+    return (SDL_ISPIXELFORMAT_FOURCC(format) && format != SDL_PIXELFORMAT_MJPG);
+}
+
+static bool IsCompatibleColorspace(SDL_Colorspace colorspace, SDL_PixelFormat format)
+{
+    if (SDL_ISPIXELFORMAT_FOURCC(format)) {
+        if (SDL_COLORSPACETYPE(colorspace) == SDL_COLOR_TYPE_YCBCR) {
+            return true;
+        }
+    } else {
+        if (SDL_COLORSPACETYPE(colorspace) == SDL_COLOR_TYPE_RGB) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static SDL_Colorspace GetOutputColorspace(const SDL_CameraSpec *devspec, const SDL_CameraSpec *appspec)
+{
+    if (appspec->format == SDL_PIXELFORMAT_MJPG) {
+        // MJPG support doesn't handle colorspace conversion
+        return devspec->colorspace;
+    }
+
+    // SDL can't change the colorspace when converting between YUV formats
+    if (IsRawYUVFormat(appspec->format)) {
+        if (IsRawYUVFormat(devspec->format) ||
+            devspec->format == SDL_PIXELFORMAT_MJPG) {
+            return devspec->colorspace;
+        }
+    }
+
+    if (IsCompatibleColorspace(appspec->colorspace, appspec->format)) {
+        return appspec->colorspace;
+    } else if (appspec->format == devspec->format) {
+        return devspec->colorspace;
+    } else {
+        return SDL_GetDefaultColorspaceForFormat(appspec->format);
+    }
+}
+
 bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
 {
     SDL_CameraSpec *appspec = &device->spec;           // the app wants this format.
@@ -998,13 +1060,25 @@ bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
         appspec->format = devspec->format;
     }
 
-    if (appspec->framerate_denominator == 0) {
-        appspec->framerate_numerator = devspec->framerate_numerator;
-        appspec->framerate_denominator = devspec->framerate_denominator;
+    // We can't encode or scale MJPG, it can only be passed through
+    if (appspec->format == SDL_PIXELFORMAT_MJPG) {
+        if (devspec->format == SDL_PIXELFORMAT_MJPG) {
+            appspec->width = devspec->width;
+            appspec->height = devspec->height;
+        } else {
+            appspec->format = devspec->format;
+        }
     }
+
+    // We don't convert framerate, so let the app know what it's getting
+    appspec->framerate_numerator = devspec->framerate_numerator;
+    appspec->framerate_denominator = devspec->framerate_denominator;
 
     if ((devspec->width == appspec->width) && (devspec->height == appspec->height)) {
         device->needs_scaling = 0;
+    } else if (devspec->format == SDL_PIXELFORMAT_MJPG) {
+        // MJPG has to be decoded before it can be scaled
+        device->needs_scaling = 1;
     } else {
         const Uint64 srcarea = ((Uint64) devspec->width) * ((Uint64) devspec->height);
         const Uint64 dstarea = ((Uint64) appspec->width) * ((Uint64) appspec->height);
@@ -1015,7 +1089,13 @@ bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
         }
     }
 
-    device->needs_conversion = (devspec->format != appspec->format);
+    appspec->colorspace = GetOutputColorspace(devspec, appspec);
+
+    if (devspec->format != appspec->format || devspec->colorspace != appspec->colorspace) {
+        device->needs_conversion = true;
+    } else {
+        device->needs_conversion = false;
+    }
 
     device->acquire_surface = SDL_CreateSurfaceFrom(devspec->width, devspec->height, devspec->format, NULL, 0);
     if (!device->acquire_surface) {
@@ -1032,7 +1112,11 @@ bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
         if (!device->conversion_surface) {
             goto failed;
         }
-        SDL_SetSurfaceColorspace(device->conversion_surface, devspec->colorspace);
+        if (downscaling_first) {
+            SDL_SetSurfaceColorspace(device->conversion_surface, devspec->colorspace);
+        } else {
+            SDL_SetSurfaceColorspace(device->conversion_surface, appspec->colorspace);
+        }
     }
 
     // output surfaces are in the app-requested format. If no conversion is necessary, we'll just use the pointers
@@ -1054,7 +1138,7 @@ bool SDL_PrepareCameraSurfaces(SDL_Camera *device)
         if (!surf) {
             goto failed;
         }
-        SDL_SetSurfaceColorspace(surf, devspec->colorspace);
+        SDL_SetSurfaceColorspace(surf, appspec->colorspace);
 
         device->output_surfaces[i].surface = surf;
     }
@@ -1110,6 +1194,17 @@ static void ChooseBestCameraSpec(SDL_Camera *device, const SDL_CameraSpec *spec,
         int wantw = spec->width;
         int wanth = spec->height;
 
+        // We can't convert to MJPG, so if that's what the app wants, skip other formats if MJPG is available
+        const SDL_CameraSpec *first_mjpg = NULL;
+        if (spec->format == SDL_PIXELFORMAT_MJPG) {
+            for (int i = 0; i < num_specs; i++) {
+                if (device->all_specs[i].format == SDL_PIXELFORMAT_MJPG) {
+                    first_mjpg = &device->all_specs[i];
+                    break;
+                }
+            }
+        }
+
         if (wantw > 0 && wanth > 0) {
             // Find the sizes with the closest aspect ratio and then find the best fit of those.
             const float wantaspect = ((float)wantw) / ((float)wanth);
@@ -1120,6 +1215,9 @@ static void ChooseBestCameraSpec(SDL_Camera *device, const SDL_CameraSpec *spec,
 
             for (int i = 0; i < num_specs; i++) {
                 const SDL_CameraSpec *thisspec = &device->all_specs[i];
+                if (first_mjpg && thisspec->format != SDL_PIXELFORMAT_MJPG) {
+                    continue;
+                }
                 const int thisw = thisspec->width;
                 const int thish = thisspec->height;
                 const float thisaspect = ((float)thisw) / ((float)thish);
@@ -1140,6 +1238,8 @@ static void ChooseBestCameraSpec(SDL_Camera *device, const SDL_CameraSpec *spec,
                     closest->height = thish;
                 }
             }
+        } else if (first_mjpg) {
+            SDL_copyp(closest, first_mjpg);
         } else {
             SDL_copyp(closest, &device->all_specs[0]);
         }
@@ -1171,16 +1271,23 @@ static void ChooseBestCameraSpec(SDL_Camera *device, const SDL_CameraSpec *spec,
         closest->format = best_format;
         closest->colorspace = best_colorspace;
 
-        // We have a resolution and a format, find the closest framerate...
-        const float wantfps = spec->framerate_denominator ? ((float)spec->framerate_numerator / spec->framerate_denominator) : 0.0f;
+        // We have a resolution and a format, find the closest framerate, or the fastest if none was requested
+        const bool wantfastest = (spec->framerate_numerator <= 0 || spec->framerate_denominator <= 0);
+        float wantfps;
+        if (wantfastest) {
+            wantfps = 0.0f;
+        } else {
+            wantfps = ((float)spec->framerate_numerator / spec->framerate_denominator);
+        }
         float closestfps = 9999999.0f;
         for (int i = 0; i < num_specs; i++) {
             const SDL_CameraSpec *thisspec = &device->all_specs[i];
             if ((thisspec->format == closest->format) && (thisspec->width == closest->width) && (thisspec->height == closest->height)) {
-                if ((thisspec->framerate_numerator == spec->framerate_numerator) && (thisspec->framerate_denominator == spec->framerate_denominator)) {
+                if (wantfastest ||
+                    ((thisspec->framerate_numerator == spec->framerate_numerator) && (thisspec->framerate_denominator == spec->framerate_denominator))) {
                     closest->framerate_numerator = thisspec->framerate_numerator;
                     closest->framerate_denominator = thisspec->framerate_denominator;
-                    break;  // exact match, stop looking.
+                    break;
                 }
 
                 const float thisfps = thisspec->framerate_denominator ? ((float)thisspec->framerate_numerator / thisspec->framerate_denominator) : 0.0f;
@@ -1477,7 +1584,7 @@ static void SDLCALL DestroyCameraHashItem(void *userdata, const void *key, const
     SDL_free(device);
 }
 
-bool SDL_CameraInit(const char *driver_name)
+bool SDL_InitCamera(const char *driver_name)
 {
     if (SDL_GetCurrentCameraDriver()) {
         SDL_QuitCamera(); // shutdown driver if already running.

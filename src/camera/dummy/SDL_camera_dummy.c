@@ -24,7 +24,7 @@
 
 #include "../SDL_syscamera.h"
 
-static bool DUMMYCAMERA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool DUMMYCAMERA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     return SDL_Unsupported();
 }

@@ -71,7 +71,7 @@ static void GatherCameraSpecs(Sint32 devid, CameraFormatAddData *add_data, char 
     }
 }
 
-static bool FindVitaCameraByID(SDL_Camera *device, void *userdata)
+static bool FindVitaCameraByID(void *userdata, SDL_Camera *device)
 {
     Sint32 devid = (Sint32) userdata;
     return (devid == (Sint32)device->handle);
@@ -111,7 +111,7 @@ static void freeBuffers(SceCameraInfo *info)
     }
 }
 
-static bool VITACAMERA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool VITACAMERA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     // we can't open more than one camera, so error-out early
     if (imbUid != -1) {

@@ -34,6 +34,7 @@
 #include "SDL_cocoamouse.h"
 #include "SDL_cocoaopengl.h"
 #include "SDL_cocoaopengles.h"
+#include "SDL_cocoashape.h"
 #include "SDL_cocoavideo.h"
 
 #if 0
@@ -41,7 +42,7 @@
 #endif
 
 #ifdef DEBUG_COCOAWINDOW
-#define DLog(fmt, ...) printf("%s: " fmt "\n", SDL_FUNCTION, ##__VA_ARGS__)
+#define DLog(fmt, ...) SDL_Log("%s: " fmt, SDL_FUNCTION, ##__VA_ARGS__)
 #else
 #define DLog(...) \
     do {          \
@@ -616,7 +617,7 @@ static bool ShouldAdjustCoordinatesForGrab(SDL_Window *window)
         return false;
     }
 
-    if (!(window->flags & SDL_WINDOW_INPUT_FOCUS)) {
+    if (!(window->flags & SDL_WINDOW_INPUT_FOCUS) || SDL_IsMousePassthroughWindow(window)) {
         return false;
     }
 
@@ -782,7 +783,7 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
 {
     SDL_Mouse *mouse = SDL_GetMouse();
 
-    if (mouse->cursor_visible && mouse->cur_cursor && !mouse->relative_mode) {
+    if (mouse->cursor_visible && mouse->cur_cursor && !(mouse->relative_mode && mouse->relative_mode_hide_cursor)) {
         SDL_CursorData *cdata = mouse->cur_cursor->internal;
 
         if (cdata) {
@@ -805,6 +806,22 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
     return [NSCursor invisibleCursor];
 }
 
+void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
+{
+    NSWindow *nswindow = data.nswindow;
+    NSRect rect = [nswindow contentRectForFrameRect:[nswindow frame]];
+    ConvertNSRect(&rect);
+
+    int x = (int)rect.origin.x;
+    int y = (int)rect.origin.y;
+
+    ScheduleContextUpdates(data);
+
+    // Get the parent-relative coordinates for child windows.
+    SDL_GlobalToRelativeForWindow(data.window, x, y, &x, &y);
+    SDL_SendWindowEvent(data.window, SDL_EVENT_WINDOW_MOVED, x, y);
+}
+
 @implementation SDL3Cocoa_WindowListener
 
 - (void)listen:(SDL_CocoaWindowData *)data
@@ -825,6 +842,33 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
     isDragAreaRunning = NO;
     pendingWindowWarpX = pendingWindowWarpY = FLT_MAX;
     liveResizeTimer = nil;
+    inLiveResizeUpdate = NO;
+
+    const NSTimeInterval interval = 1.0 / 60.0;
+    moveTimer = [NSTimer timerWithTimeInterval:interval
+                                       repeats:TRUE
+                                         block:^(NSTimer *unusedTimer)
+    {
+        // AppKit runs window zoom animations in this mode, and doesn't tell us
+        // when they start and end, so treat each update as a live resize.
+        SDL_Window *sdlwindow = self->_data.window;
+        if (SDL_IsWindowLiveResizing(sdlwindow)) {
+            [self liveResizeUpdate];
+        } else {
+            SDL_WindowID windowID = SDL_GetWindowID(sdlwindow);
+
+            SDL_StartWindowLiveResize(sdlwindow);
+
+            [self liveResizeUpdate];
+
+            // Look up the window again in case it was destroyed
+            sdlwindow = SDL_GetWindowFromID(windowID);
+            if (sdlwindow) {
+                SDL_StopWindowLiveResize(sdlwindow);
+            }
+        }
+    }];
+    [[NSRunLoop currentRunLoop] addTimer:moveTimer forMode:@"_NSMoveTimerRunLoopMode"];
 
     center = [NSNotificationCenter defaultCenter];
 
@@ -988,6 +1032,12 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
     NSWindow *window = _data.nswindow;
     NSView *view = [window contentView];
 
+    [liveResizeTimer invalidate];
+    liveResizeTimer = nil;
+    SDL_StopWindowLiveResize(_data.window);
+    [moveTimer invalidate];
+    moveTimer = nil;
+
     center = [NSNotificationCenter defaultCenter];
 
     if ([window delegate] != self) {
@@ -1057,7 +1107,10 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
     SDL_Surface *shape = (SDL_Surface *)SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_SHAPE_POINTER, NULL);
     BOOL ignoresMouseEvents = NO;
 
-    if (shape) {
+    // Tooltips and mouse passthrough windows never receive mouse input
+    if (window->flags & (SDL_WINDOW_TOOLTIP | SDL_WINDOW_MOUSE_PASSTHROUGH)) {
+        ignoresMouseEvents = YES;
+    } else if (shape) {
         NSPoint point = [theEvent locationInWindow];
         NSRect windowRect = [[_data.nswindow contentView] frame];
         if (NSMouseInRect(point, windowRect, NO)) {
@@ -1092,6 +1145,8 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
     if (![self isMovingOrFocusClickPending]) {
         SDL_Mouse *mouse = SDL_GetMouse();
         if (pendingWindowWarpX != FLT_MAX && pendingWindowWarpY != FLT_MAX) {
+            // Warps don't generate relative motion, and the mouse may have moved since the warp was requested
+            mouse->has_position = false;
             mouse->WarpMouseGlobal(pendingWindowWarpX, pendingWindowWarpY);
             pendingWindowWarpX = pendingWindowWarpY = FLT_MAX;
         }
@@ -1142,20 +1197,39 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
 {
     // We'll try to maintain 60 FPS during live resizing
     const NSTimeInterval interval = 1.0 / 60.0;
+    SDL_StartWindowLiveResize(_data.window);
+    lastLiveResizeUpdate = 0;
     liveResizeTimer = [NSTimer scheduledTimerWithTimeInterval:interval
                                                       repeats:TRUE
                                                         block:^(NSTimer *unusedTimer)
     {
-        SDL_OnWindowLiveResizeUpdate(_data.window);
+        // Skip this update if windowDidResize: just drew a frame
+        if (SDL_GetTicksNS() - self->lastLiveResizeUpdate >= (SDL_NS_PER_SECOND / 60)) {
+            [self liveResizeUpdate];
+        }
     }];
 
     [[NSRunLoop currentRunLoop] addTimer:liveResizeTimer forMode:NSRunLoopCommonModes];
+}
+
+- (void)liveResizeUpdate
+{
+    if (inLiveResizeUpdate) {
+        return;
+    }
+
+    // Hold a strong reference in case the window is destroyed in the live resize update
+    SDL3Cocoa_WindowListener *selfRef = self;
+    selfRef->inLiveResizeUpdate = YES;
+    SDL_OnWindowLiveResizeUpdate(_data.window);
+    selfRef->inLiveResizeUpdate = NO;
 }
 
 - (void)windowDidEndLiveResize:(NSNotification *)aNotification
 {
     [liveResizeTimer invalidate];
     liveResizeTimer = nil;
+    SDL_StopWindowLiveResize(_data.window);
 }
 
 - (void)windowWillMove:(NSNotification *)aNotification
@@ -1168,25 +1242,12 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
 
 - (void)windowDidMove:(NSNotification *)aNotification
 {
-    int x, y;
-    SDL_Window *window = _data.window;
-    NSWindow *nswindow = _data.nswindow;
-    NSRect rect = [nswindow contentRectForFrameRect:[nswindow frame]];
-    ConvertNSRect(&rect);
-
     if (inFullscreenTransition || b_inModeTransition) {
         // We'll take care of this at the end of the transition
         return;
     }
 
-    x = (int)rect.origin.x;
-    y = (int)rect.origin.y;
-
-    ScheduleContextUpdates(_data);
-
-    // Get the parent-relative coordinates for child windows.
-    SDL_GlobalToRelativeForWindow(window, x, y, &x, &y);
-    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, x, y);
+    Cocoa_UpdateWindowPosition(_data);
 }
 
 - (NSSize)windowWillResize:(NSWindow *)sender toSize:(NSSize)frameSize
@@ -1280,6 +1341,13 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
     SDL_GlobalToRelativeForWindow(window, x, y, &x, &y);
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_MOVED, x, y);
     SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, w, h);
+
+    // Draw a frame at the new size right away, so it's presented along with
+    // the new window frame instead of waiting for the live resize timer.
+    if (SDL_IsWindowLiveResizing(window) && !inLiveResizeUpdate) {
+        lastLiveResizeUpdate = SDL_GetTicksNS();
+        [self liveResizeUpdate];
+    }
 }
 
 - (void)windowWillMiniaturize:(NSNotification *)aNotification
@@ -1340,12 +1408,18 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
 
     if (isFullscreenSpace && !window->fullscreen_exclusive) {
         Cocoa_ToggleFullscreenSpaceMenuVisibility(window);
+    } else if (!isFullscreenSpace && ![NSMenu menuBarVisible]) {
+        // windowDidResignKey skips restoring the menu bar if the app was deactivated.
+        [NSMenu setMenuBarVisible:YES];
     }
     {
         const unsigned int newflags = [NSEvent modifierFlags] & NSEventModifierFlagCapsLock;
         _data.videodata.modifierFlags = (_data.videodata.modifierFlags & ~NSEventModifierFlagCapsLock) | newflags;
         SDL_ToggleModState(SDL_KMOD_CAPS, newflags ? true : false);
     }
+
+    // Pick up any modifiers that were pressed while we didn't have focus
+    Cocoa_SyncModifierKeysWithSystem();
 
     /* Restore fullscreen mode unless the window is deminiaturizing.
      * If it is, fullscreen will be restored when deminiaturization is complete.
@@ -1369,7 +1443,17 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
     }
 
     if (isFullscreenSpace) {
-        [NSMenu setMenuBarVisible:YES];
+        /* Showing the menu bar while the app is being deactivated can make macOS
+         * reactivate it, so defer it and skip it if another app or a fullscreen
+         * window has taken key. */
+        NSWindow *nswindow = _data.nswindow;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NSWindow *key = [NSApp keyWindow];
+            if ([NSApp isActive] && ![nswindow isKeyWindow] &&
+                !(key && ([key styleMask] & NSWindowStyleMaskFullScreen))) {
+                [NSMenu setMenuBarVisible:YES];
+            }
+        });
     }
 }
 
@@ -1425,18 +1509,33 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
 
     _data.was_zoomed = !!(window->flags & SDL_WINDOW_MAXIMIZED);
 
+    // Fullscreen windows are always opaque, make it opaque before the animation starts
+    [_data.nswindow setAlphaValue:1.0];
+
     isFullscreenSpace = YES;
     inFullscreenTransition = YES;
 }
 
 /* This is usually sent after an unexpected windowDidExitFullscreen if the window
- * failed to become fullscreen.
+ * failed to become fullscreen, but not always, so ensure that the state variables
+ * are cleared.
  *
  * Since something went wrong and the current state is unknown, dump any pending events.
+ *
+ * For testing purposes, this error can usually be induced by starting something that
+ * immedately enters a fullscreen space from a terminal that is in a fullscreen space.
  */
 - (void)windowDidFailToEnterFullScreen:(NSNotification *)aNotification
 {
+    SDL_Window *window = _data.window;
+
+    inFullscreenTransition = NO;
+    isFullscreenSpace = NO;
     [self clearAllPendingWindowOperations];
+
+    if (!(window->flags & SDL_WINDOW_FULLSCREEN)) {
+        [_data.nswindow setAlphaValue:window->opacity];
+    }
 }
 
 - (void)windowDidEnterFullScreen:(NSNotification *)aNotification
@@ -1566,7 +1665,10 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
         } else {
             [nswindow setCollectionBehavior:NSWindowCollectionBehaviorManaged];
         }
-        [NSMenu setMenuBarVisible:YES];
+
+        if (![NSMenu menuBarVisible]) {
+            [NSMenu setMenuBarVisible:YES];
+        }
 
         // Toggle zoom, if changed while fullscreen.
         if ([self windowOperationIsPending:PENDING_OPERATION_ZOOM]) {
@@ -1900,7 +2002,8 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
 
     if ([self processHitTest:theEvent]) {
         SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_HIT_TEST, 0, 0);
-        return; // dragging, drop event.
+
+        // Keep processing the mouse motion
     }
 
     if (mouse->relative_mode) {
@@ -1911,16 +2014,20 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
     y = (window->h - point.y);
 
     // On macOS 26 if you move away from a space and then back, mouse motion events will have incorrect
-    // values at the top of the screen. The global mouse position query is still correct, so we'll fall
-    // back to that until this is fixed by Apple. Mouse button events are interestingly not affected.
+    // values at the top of the screen. Apparently non-fullscreen windows suffer from this from time
+    // to time when mouse leaves/enters a window and/or focus changes, too. The global mouse position query
+    // is still correct, so we'll fall back to that until this is fixed by Apple. Mouse button events are
+    // interestingly not affected.
     if (@available(macOS 26.0, *)) {
-        if ([_data.listener isInFullscreenSpace]) {
+        // do for all windows for now, not just fullscreen spaces. And hopefully remove this code entirely soon.
+        //if ([_data.listener isInFullscreenSpace]) {
             int posx = 0, posy = 0;
             SDL_GetWindowPosition(window, &posx, &posy);
+            SDL_RelativeToGlobalForWindow(window, posx, posy, &posx, &posy);
             SDL_GetGlobalMouseState(&x, &y);
             x -= posx;
             y -= posy;
-        }
+        //}
     }
 
     if (NSAppKitVersionNumber >= NSAppKitVersionNumber10_13_2) {
@@ -2042,17 +2149,17 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
 {
     switch ([theEvent phase]) {
     case NSEventPhaseBegan:
-        SDL_SendPinch(SDL_EVENT_PINCH_BEGIN, Cocoa_GetEventTimestamp([theEvent timestamp]), NULL, 0, -1, -1, -1, -1);
+        SDL_SendPinch(SDL_EVENT_PINCH_BEGIN, Cocoa_GetEventTimestamp([theEvent timestamp]), NULL, 0, -1.0f, -1.0f, -1.0f, -1.0f);
         break;
     case NSEventPhaseChanged:
         {
             CGFloat scale = 1.0f + [theEvent magnification];
-            SDL_SendPinch(SDL_EVENT_PINCH_UPDATE, Cocoa_GetEventTimestamp([theEvent timestamp]), NULL, scale, -1, -1, -1, -1);
+            SDL_SendPinch(SDL_EVENT_PINCH_UPDATE, Cocoa_GetEventTimestamp([theEvent timestamp]), NULL, scale, -1.0f, -1.0f, -1.0f, -1.0f);
         }
         break;
     case NSEventPhaseEnded:
     case NSEventPhaseCancelled:
-        SDL_SendPinch(SDL_EVENT_PINCH_END, Cocoa_GetEventTimestamp([theEvent timestamp]), NULL, 0, -1, -1, -1, -1);
+        SDL_SendPinch(SDL_EVENT_PINCH_END, Cocoa_GetEventTimestamp([theEvent timestamp]), NULL, 0, -1.0f, -1.0f, -1.0f, -1.0f);
         break;
     default:
         break;
@@ -2241,15 +2348,19 @@ static void Cocoa_SendMouseButtonClicks(SDL_Mouse *mouse, NSEvent *theEvent, SDL
 }
 @end
 
-static void Cocoa_UpdateMouseFocus()
+SDL_Window *Cocoa_GetWindowAtPoint(NSPoint point)
 {
-    const NSPoint mouseLocation = [NSEvent mouseLocation];
+    __block SDL_Window *result = NULL;
 
-    // Find the topmost window under the pointer and send a motion event if it is an SDL window.
+    // Find the topmost window under the point, in Cocoa screen coordinates.
     [NSApp enumerateWindowsWithOptions:NSWindowListOrderedFrontToBack
                             usingBlock:^(NSWindow *nswin, BOOL *stop) {
+                              if (![nswin isVisible] || [nswin ignoresMouseEvents]) {
+                                  return;
+                              }
+
                               NSRect r = [nswin contentRectForFrameRect:[nswin frame]];
-                              if (NSPointInRect(mouseLocation, r)) {
+                              if (NSPointInRect(point, r)) {
                                   SDL_VideoDevice *vid = SDL_GetVideoDevice();
                                   SDL_Window *sdlwindow;
                                   for (sdlwindow = vid->windows; sdlwindow; sdlwindow = sdlwindow->next) {
@@ -2257,19 +2368,34 @@ static void Cocoa_UpdateMouseFocus()
                                           break;
                                       }
                                   }
-                                  *stop = YES;
-                                  if (sdlwindow) {
-                                      SDL_CocoaVideoData *videodata = (__bridge SDL_CocoaVideoData *)vid->internal;
-                                      int wx, wy;
-                                      SDL_RelativeToGlobalForWindow(sdlwindow, sdlwindow->x, sdlwindow->y, &wx, &wy);
-
-                                      // Calculate the cursor coordinates relative to the window.
-                                      const float dx = mouseLocation.x - wx;
-                                      const float dy = (videodata.mainDisplayHeight - mouseLocation.y) - wy;
-                                      SDL_SendMouseMotion(0, sdlwindow, SDL_GLOBAL_MOUSE_ID, false, dx, dy);
+                                  if (sdlwindow && SDL_IsMousePassthroughWindow(sdlwindow)) {
+                                      // The mouse goes through to whatever is below
+                                      return;
                                   }
+                                  result = sdlwindow;
+                                  *stop = YES;
                               }
                             }];
+
+    return result;
+}
+
+static void Cocoa_UpdateMouseFocus(void)
+{
+    const NSPoint mouseLocation = [NSEvent mouseLocation];
+
+    // Send a motion event if the topmost window under the pointer is an SDL window.
+    SDL_Window *sdlwindow = Cocoa_GetWindowAtPoint(mouseLocation);
+    if (sdlwindow) {
+        SDL_CocoaVideoData *videodata = (__bridge SDL_CocoaVideoData *)SDL_GetVideoDevice()->internal;
+        int wx, wy;
+        SDL_RelativeToGlobalForWindow(sdlwindow, sdlwindow->x, sdlwindow->y, &wx, &wy);
+
+        // Calculate the cursor coordinates relative to the window.
+        const float dx = mouseLocation.x - wx;
+        const float dy = (videodata.mainDisplayHeight - mouseLocation.y) - wy;
+        SDL_SendMouseMotion(0, sdlwindow, SDL_GLOBAL_MOUSE_ID, false, dx, dy);
+    }
 }
 
 static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, NSWindow *nswindow, NSView *nsview)
@@ -2469,7 +2595,7 @@ bool Cocoa_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properti
             rect.origin.y -= screenRect.origin.y;
 
             // Constrain the popup
-            if (SDL_WINDOW_IS_POPUP(window) && window->constrain_popup) {
+            if (SDL_WINDOW_IS_POPUP(window) && window->constrain_popup && screen) {
                 if (rect.origin.x + rect.size.width > screenRect.origin.x + screenRect.size.width) {
                     rect.origin.x -= (rect.origin.x + rect.size.width) - (screenRect.origin.x + screenRect.size.width);
                 }
@@ -2535,14 +2661,16 @@ bool Cocoa_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properti
             _this->gl_config.profile_mask == SDL_GL_CONTEXT_PROFILE_ES) {
             [nsview setWantsLayer:TRUE];
             if ((window->flags & SDL_WINDOW_HIGH_PIXEL_DENSITY)) {
-                nsview.layer.contentsScale = nswindow.screen.backingScaleFactor;
+                nsview.layer.contentsScale = nswindow.backingScaleFactor;
             } else {
                 nsview.layer.contentsScale = 1;
             }
         }
 #endif // SDL_VIDEO_OPENGL_EGL
 #endif // SDL_VIDEO_OPENGL_ES2
-        [nswindow setContentView:nsview];
+        if ((window->flags & SDL_WINDOW_EXTERNAL) == 0) {
+            [nswindow setContentView:nsview];
+        }
 
         if (!SetupWindowData(_this, window, nswindow, nsview)) {
             return false;
@@ -2583,7 +2711,13 @@ void Cocoa_SetWindowTitle(SDL_VideoDevice *_this, SDL_Window *window)
 bool Cocoa_SetWindowIcon(SDL_VideoDevice *_this, SDL_Window *window, SDL_Surface *icon)
 {
     @autoreleasepool {
-        NSImage *nsimage = Cocoa_CreateImage(icon);
+        if (!icon) {
+            // Go back to the application bundle icon
+            [NSApp setApplicationIconImage:nil];
+            return true;
+        }
+
+        NSImage *nsimage = MAC_CreateImage(icon);
 
         if (nsimage) {
             [NSApp setApplicationIconImage:nsimage];
@@ -2812,7 +2946,7 @@ void Cocoa_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
             }
 
             if (new_focus) {
-                NSWindow *newkey = ((__bridge SDL_CocoaWindowData *)window->internal).nswindow;
+                NSWindow *newkey = ((__bridge SDL_CocoaWindowData *)new_focus->internal).nswindow;
                 [newkey makeKeyAndOrderFront:nil];
             }
         }
@@ -3432,6 +3566,15 @@ bool Cocoa_SetWindowOpacity(SDL_VideoDevice *_this, SDL_Window *window, float op
         SDL_CocoaWindowData *data = (__bridge SDL_CocoaWindowData *)window->internal;
         [data.nswindow setAlphaValue:opacity];
         return true;
+    }
+}
+
+bool Cocoa_SetWindowMousePassthrough(SDL_VideoDevice *_this, SDL_Window *window, bool passthrough)
+{
+    @autoreleasepool {
+        // Update the shape to take mouse passthrough and the window shape into account
+        SDL_Surface *shape = (SDL_Surface *)SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_SHAPE_POINTER, NULL);
+        return Cocoa_UpdateWindowShape(_this, window, shape);
     }
 }
 

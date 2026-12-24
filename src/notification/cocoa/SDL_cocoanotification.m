@@ -29,7 +29,7 @@
 #include "../../events/SDL_notificationevents_c.h"
 #include "../../video/SDL_surface_c.h"
 
-#import <Foundation/Foundation.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <UserNotifications/UNNotification.h>
 #import <UserNotifications/UNNotificationAction.h>
 #import <UserNotifications/UNNotificationAttachment.h>
@@ -60,7 +60,6 @@
 {
     NSString *SDL_Identifier = @"SDL_LocalNotification-";
     NSString *identifier = [[[response notification] request] identifier];
-    // const char *identifier = [[[[response notification] request] identifier] UTF8String];
     SDL_NotificationID id = 0;
 
     if ([identifier compare:SDL_Identifier options:0 range:NSMakeRange(0, [SDL_Identifier length])] == 0) {
@@ -70,7 +69,9 @@
     if (id) {
         NSString *action_id = [response actionIdentifier];
         if (action_id) {
-            if ([action_id isEqualToString:UNNotificationDefaultActionIdentifier]) {
+            if ([action_id isEqualToString:UNNotificationDismissActionIdentifier]) {
+                SDL_SendNotificationDismissed(id);
+            } else if ([action_id isEqualToString:UNNotificationDefaultActionIdentifier]) {
                 SDL_SendNotificationAction(id, "default");
             } else {
                 if ([action_id length] != 0) {
@@ -88,24 +89,40 @@ API_AVAILABLE(macos(10.14))
 static UNUserNotificationCenter *center;
 static SDLNotificationDelegate *delegate;
 
-static bool ShouldEnableNotifications()
+static bool ShouldEnableNotifications(void)
 {
 #if defined(SDL_PLATFORM_MACOS)
-    /* Notifications outside of an app bundle are unsupported, and will crash with an
+    /* Notifications outside an app bundle are unsupported, and will crash with an
      * unhandled exception error, deep within a system library.
-     *
-     * FIXME: These functions are deprecated, find a modern way.
      */
-    CFBundleRef bundle = CFBundleGetMainBundle();
-    CFURLRef bundleUrl = CFBundleCopyBundleURL(bundle);
+    if (@available(macOS 11, *)) {
+        @autoreleasepool {
+            NSBundle *bundle = [NSBundle mainBundle];
+            NSURL *bundleUrl = [bundle bundleURL];
 
-    CFStringRef uti;
-    if (CFURLCopyResourcePropertyForKey(bundleUrl, kCFURLTypeIdentifierKey, &uti, NULL) &&
-        uti && UTTypeConformsTo(uti, kUTTypeApplicationBundle)) {
-        return true;
+            UTType *type = nil;
+            if ([bundleUrl getResourceValue:&type forKey:NSURLContentTypeKey error:nil] &&
+                type && [type conformsToType:UTTypeApplicationBundle]) {
+                return true;
+            }
+
+            return false;
+        }
+    } else {
+        // Deprecated pre-macOS 11 method.
+        CFBundleRef bundle = CFBundleGetMainBundle();
+        CFURLRef bundleUrl = CFBundleCopyBundleURL(bundle);
+        bool ret = false;
+
+        CFStringRef uti = NULL;
+        if (CFURLCopyResourcePropertyForKey(bundleUrl, kCFURLTypeIdentifierKey, &uti, NULL) && uti) {
+            ret = UTTypeConformsTo(uti, kUTTypeApplicationBundle);
+            CFRelease(uti);
+        }
+
+        CFRelease(bundleUrl);
+        return ret;
     }
-
-    return false;
 #else
     // iOS can always enable notificaions.
     return true;
@@ -182,10 +199,39 @@ bool SDL_RemoveNotification(SDL_NotificationID notification)
             if (!center) {
                 return SDL_SetError("macOS notifications not supported outside an application bundle");
             }
-
             NSString *identifier = [NSString stringWithFormat:@"SDL_LocalNotification-%u", notification];
-            [center removePendingNotificationRequestsWithIdentifiers:@[ identifier ]];
-            [center removeDeliveredNotificationsWithIdentifiers:@[ identifier ]];
+            dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+            __block bool exists = false;
+
+            // Check if the notification exists.
+            [center getDeliveredNotificationsWithCompletionHandler:^(NSArray<UNNotification *> * _Nonnull notifications) {
+                for (UNNotification *n in notifications) {
+                    if ([identifier isEqualToString:[[n request] identifier]]) {
+                        exists = true;
+                    }
+                }
+                dispatch_semaphore_signal(semaphore);
+            }];
+            dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+
+            if (!exists) {
+                [center getPendingNotificationRequestsWithCompletionHandler:^(NSArray<UNNotification *> * _Nonnull notifications) {
+                    for (UNNotification *n in notifications) {
+                        if ([identifier isEqualToString:[[n request] identifier]]) {
+                            exists = true;
+                        }
+                    }
+                    dispatch_semaphore_signal(semaphore);
+                }];
+                dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+            }
+
+            // These don't trigger the dismissal handler, so do it manually.
+            if (exists) {
+                [center removePendingNotificationRequestsWithIdentifiers:@[ identifier ]];
+                [center removeDeliveredNotificationsWithIdentifiers:@[ identifier ]];
+                SDL_SendNotificationDismissed(notification);
+            }
         }
     }
 
@@ -241,7 +287,7 @@ SDL_NotificationID SDL_SYS_ShowNotification(SDL_PropertiesID props)
                 UNNotificationCategory *category = [UNNotificationCategory categoryWithIdentifier:category_id
                                                                                           actions:actions
                                                                                 intentIdentifiers:@[]
-                                                                                          options:UNNotificationCategoryOptionNone];
+                                                                                          options:UNNotificationCategoryOptionCustomDismissAction];
                 NSSet *categories = [NSSet setWithObject:category];
                 [center setNotificationCategories:categories];
             }
@@ -354,7 +400,7 @@ bool SDL_RemoveNotification(SDL_NotificationID notification)
 }
 #endif
 
-void SDL_CleanupNotifications()
+void SDL_CleanupNotifications(void)
 {
     // TODO: Anything to do here?
 }

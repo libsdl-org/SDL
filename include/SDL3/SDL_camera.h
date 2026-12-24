@@ -241,8 +241,8 @@ extern SDL_DECLSPEC SDL_CameraID * SDLCALL SDL_GetCameras(int *count);
  *
  * This function isn't strictly required; if you call SDL_OpenCamera with a
  * NULL spec, SDL will choose a native format for you, and if you instead
- * specify a desired format, it will transparently convert to the requested
- * format on your behalf.
+ * specify a desired format, SDL will attempt to transparently convert to the
+ * requested format on your behalf.
  *
  * If `count` is not NULL, it will be filled with the number of elements in
  * the returned array.
@@ -308,16 +308,22 @@ extern SDL_DECLSPEC SDL_CameraPosition SDLCALL SDL_GetCameraPosition(SDL_CameraI
  * Open a video recording device (a "camera").
  *
  * You can open the device with any reasonable spec, and if the hardware can't
- * directly support it, it will convert data seamlessly to the requested
- * format. This might incur overhead, including scaling of image data.
+ * directly support it, it will attempt to convert data seamlessly to the
+ * requested format. This might incur overhead, including scaling of image
+ * data. MJPG is a special case in that SDL will not convert to it, so if you
+ * request that you'll only get MJPG frames if the camera supports it, and
+ * only in the closest size that's supported by the camera. If you request it
+ * and the camera doesn't support MJPG, you'll get the camera's native format
+ * at the requested size.
  *
  * If you would rather accept whatever format the device offers, you can pass
  * a NULL spec here and it will choose one for you (and you can use
  * SDL_Surface's conversion/scaling functions directly if necessary).
  *
- * You can call SDL_GetCameraFormat() to get the actual data format if passing
- * a NULL spec here. You can see the exact specs a device can support without
- * conversion with SDL_GetCameraSupportedFormats().
+ * You can call SDL_GetCameraFormat() to get the actual data format once the
+ * camera is opened and permission is granted. You can see the exact specs a
+ * device can support without conversion by calling
+ * SDL_GetCameraSupportedFormats().
  *
  * SDL will not attempt to emulate framerate; it will try to set the hardware
  * to the rate closest to the requested speed, but it won't attempt to limit

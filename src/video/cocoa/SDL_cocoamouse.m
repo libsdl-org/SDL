@@ -36,7 +36,7 @@
 //#define USE_GCMOUSE_SCROLL
 
 #ifdef DEBUG_COCOAMOUSE
-#define DLog(fmt, ...) printf("%s: " fmt "\n", SDL_FUNCTION, ##__VA_ARGS__)
+#define DLog(fmt, ...) SDL_Log("%s: " fmt, SDL_FUNCTION, ##__VA_ARGS__)
 #else
 #define DLog(...) \
     do {          \
@@ -88,7 +88,7 @@ static SDL_Cursor *Cocoa_CreateAnimatedCursor(SDL_CursorFrameInfo *frames, int f
             cursor->internal = cdata;
 
             for (int i = 0; i < frame_count; ++i) {
-                nsimage = Cocoa_CreateImage(frames[i].surface);
+                nsimage = MAC_CreateImage(frames[i].surface);
                 if (nsimage) {
                     nscursor = [[NSCursor alloc] initWithImage:nsimage hotSpot:NSMakePoint(hot_x, hot_y)];
                 }
@@ -238,10 +238,10 @@ static SDL_Cursor *Cocoa_CreateSystemCursor(SDL_SystemCursor id)
             nscursor = [NSCursor contextualMenuCursor];
             break;
         case SDL_SYSTEM_CURSOR_HELP:
-            nscursor = LoadHiddenSystemCursor(@"help", @selector(helpCursor));
+            nscursor = LoadHiddenSystemCursor(@"help", @selector(arrowCursor));
             break;
         case SDL_SYSTEM_CURSOR_CELL:
-            nscursor = LoadHiddenSystemCursor(@"cell", @selector(cellCursor));
+            nscursor = LoadHiddenSystemCursor(@"cell", @selector(arrowCursor));
             break;
         case SDL_SYSTEM_CURSOR_VERTICAL_TEXT:
             nscursor = [NSCursor IBeamCursorForVerticalLayout];
@@ -451,6 +451,10 @@ static void Cocoa_OnGCMouseDisconnected(GCMouse *mouse)
 
 void Cocoa_InitGCMouse(void)
 {
+    if (!SDL_GetHintBoolean(SDL_HINT_MAC_USE_GCMOUSE, false)) {
+        return;
+    }
+
     @autoreleasepool {
         // These APIs are available starting in macOS Big Sur, but we don't enable
         // GCMouse until Sonoma due to broken motion and button events on MacBooks
@@ -557,27 +561,15 @@ static bool Cocoa_ShowCursor(SDL_Cursor *cursor)
         for (; window != NULL; window = window->next) {
             SDL_CocoaWindowData *data = (__bridge SDL_CocoaWindowData *)window->internal;
             if (data) {
-                [data.nswindow performSelectorOnMainThread:@selector(invalidateCursorRectsForView:)
-                                                withObject:[data.nswindow contentView]
-                                             waitUntilDone:NO];
+                NSWindow *nsWindow = data.nswindow;
+
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [nsWindow invalidateCursorRectsForView: [nsWindow contentView]];
+                });
             }
         }
         return true;
     }
-}
-
-static SDL_Window *SDL_FindWindowAtPoint(const float x, const float y)
-{
-    const SDL_FPoint pt = { x, y };
-    SDL_Window *i;
-    for (i = SDL_GetVideoDevice()->windows; i; i = i->next) {
-        const SDL_FRect r = { (float)i->x, (float)i->y, (float)i->w, (float)i->h };
-        if (SDL_PointInRectFloat(&pt, &r)) {
-            return i;
-        }
-    }
-
-    return NULL;
 }
 
 static bool Cocoa_WarpMouseGlobal(float x, float y)
@@ -610,11 +602,14 @@ static bool Cocoa_WarpMouseGlobal(float x, float y)
      * other implementations' APIs. Send what's appropriate.
      */
     if (!mouse->relative_mode) {
-        SDL_Window *win = SDL_FindWindowAtPoint(x, y);
+        SDL_CocoaVideoData *videodata = (__bridge SDL_CocoaVideoData *)SDL_GetVideoDevice()->internal;
+        SDL_Window *win = Cocoa_GetWindowAtPoint(NSMakePoint(x, videodata.mainDisplayHeight - y));
         SDL_SetMouseFocus(win);
         if (win) {
+            int wx, wy;
+            SDL_RelativeToGlobalForWindow(win, win->x, win->y, &wx, &wy);
             SDL_assert(win == mouse->focus);
-            SDL_SendMouseMotion(0, win, SDL_GLOBAL_MOUSE_ID, false, x - win->x, y - win->y);
+            SDL_SendMouseMotion(0, win, SDL_GLOBAL_MOUSE_ID, false, x - wx, y - wy);
         }
     }
 
@@ -623,12 +618,15 @@ static bool Cocoa_WarpMouseGlobal(float x, float y)
 
 static bool Cocoa_WarpMouse(SDL_Window *window, float x, float y)
 {
-    return Cocoa_WarpMouseGlobal(window->x + x, window->y + y);
+    int wx, wy;
+    SDL_RelativeToGlobalForWindow(window, window->x, window->y, &wx, &wy);
+    return Cocoa_WarpMouseGlobal(wx + x, wy + y);
 }
 
 static bool Cocoa_SetRelativeMouseMode(bool enabled)
 {
     CGError result;
+    SDL_Mouse *mouse = SDL_GetMouse();
 
     // Update GCMouse relative mode state if available
     if (Cocoa_HasGCMouse()) {
@@ -654,6 +652,12 @@ static bool Cocoa_SetRelativeMouseMode(bool enabled)
                 (float)(window->x + (window->w / 2)),
                 (float)(window->y + (window->h / 2)));
             Cocoa_HandleMouseWarp(point.x, point.y);
+
+            SDL_MouseData *mousedriverdata = (SDL_MouseData *)mouse->internal;
+            if (mousedriverdata) {
+                mousedriverdata->justEnabledRelative = true;
+            }
+
             CGWarpMouseCursorPosition(point);
         }
         DLog("Turning on.");
@@ -669,7 +673,7 @@ static bool Cocoa_SetRelativeMouseMode(bool enabled)
     /* The hide/unhide calls are redundant most of the time, but they fix
      * https://bugzilla.libsdl.org/show_bug.cgi?id=2550
      */
-    if (enabled) {
+    if (enabled && mouse->relative_mode_hide_cursor) {
         [NSCursor hide];
     } else {
         [NSCursor unhide];
@@ -768,7 +772,7 @@ static void Cocoa_HandleTitleButtonEvent(SDL_VideoDevice *_this, NSEvent *event)
 
 static NSWindow *Cocoa_MouseFocus;
 
-NSWindow *Cocoa_GetMouseFocus()
+NSWindow *Cocoa_GetMouseFocus(void)
 {
     return Cocoa_MouseFocus;
 }
@@ -855,8 +859,25 @@ void Cocoa_HandleMouseEvent(SDL_VideoDevice *_this, NSEvent *event)
         return; // can happen when returning from fullscreen Space on shutdown
     }
 
+    if (data->seenWarp && mouse->relative_mode) {
+        CGEventRef cgevent = [event CGEvent];
+        if (cgevent) {
+            const CGPoint where = CGEventGetLocation(cgevent);
+            if ([event timestamp] < data->lastWarpTime + 0.25 &&
+                (SDL_fabs(where.x - data->lastWarpX) > 1.0 || SDL_fabs(where.y - data->lastWarpY) > 1.0)) {
+                // This is mouse motion that was queued before our warp, ignore it
+                return;
+            }
+        }
+    }
+
     seenWarp = data->seenWarp;
     data->seenWarp = NO;
+
+    if (data->justEnabledRelative) {
+        data->justEnabledRelative = false;
+        return;  // dump the first event back.
+    }
 
     location = [NSEvent mouseLocation];
     lastMoveX = data->lastMoveX;
@@ -918,8 +939,6 @@ void Cocoa_HandleMouseWheel(SDL_Window *window, NSEvent *event)
     SDL_MouseWheelDirection direction;
     CGFloat x, y;
 
-    x = -[event scrollingDeltaX];
-    y = [event scrollingDeltaY];
     direction = SDL_MOUSEWHEEL_NORMAL;
 
     if ([event isDirectionInvertedFromDevice] == YES) {
@@ -927,8 +946,21 @@ void Cocoa_HandleMouseWheel(SDL_Window *window, NSEvent *event)
     }
 
     if ([event hasPreciseScrollingDeltas]) {
-        x *= 0.1;
-        y *= 0.1;
+        x = -[event scrollingDeltaX] * 0.1f;
+        y = [event scrollingDeltaY] * 0.1f;
+    } else {
+        x = -[event deltaX];
+        y = [event deltaY];
+        if (x > 0) {
+            x = SDL_ceil(x);
+        } else if (x < 0) {
+            x = SDL_floor(x);
+        }
+        if (y > 0) {
+            y = SDL_ceil(y);
+        } else if (y < 0) {
+            y = SDL_floor(y);
+        }
     }
 
     SDL_SendMouseWheel(Cocoa_GetEventTimestamp([event timestamp]), window, mouseID, x, y, direction);
@@ -942,6 +974,7 @@ void Cocoa_HandleMouseWarp(CGFloat x, CGFloat y)
     SDL_MouseData *data = (SDL_MouseData *)SDL_GetMouse()->internal;
     data->lastWarpX = x;
     data->lastWarpY = y;
+    data->lastWarpTime = [[NSProcessInfo processInfo] systemUptime];
     data->seenWarp = true;
 
     DLog("(%g, %g)", x, y);

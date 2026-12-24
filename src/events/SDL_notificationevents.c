@@ -39,3 +39,19 @@ bool SDL_SendNotificationAction(SDL_NotificationID notification_id, const char *
 
     return false;
 }
+
+bool SDL_SendNotificationDismissed(SDL_NotificationID notification_id)
+{
+    if (SDL_EventEnabled(SDL_EVENT_NOTIFICATION_DISMISSED)) {
+        SDL_Event event;
+        event.type = SDL_EVENT_NOTIFICATION_DISMISSED;
+
+        SDL_NotificationEvent *nevent = &event.notification;
+        nevent->timestamp = 0;
+        nevent->which = notification_id;
+        nevent->action_id = NULL;
+        return SDL_PushEvent(&event);
+    }
+
+    return false;
+}

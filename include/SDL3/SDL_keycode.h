@@ -222,6 +222,7 @@ typedef Uint32 SDL_Keycode;
 #define SDLK_CLEARAGAIN             0x400000a2u /**< SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_CLEARAGAIN) */
 #define SDLK_CRSEL                  0x400000a3u /**< SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_CRSEL) */
 #define SDLK_EXSEL                  0x400000a4u /**< SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_EXSEL) */
+#define SDLK_FRONT                  0x400000a5u /**< SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_FRONT) */
 #define SDLK_KP_00                  0x400000b0u /**< SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_KP_00) */
 #define SDLK_KP_000                 0x400000b1u /**< SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_KP_000) */
 #define SDLK_THOUSANDSSEPARATOR     0x400000b2u /**< SDL_SCANCODE_TO_KEYCODE(SDL_SCANCODE_THOUSANDSSEPARATOR) */
@@ -343,5 +344,18 @@ typedef Uint16 SDL_Keymod;
 #define SDL_KMOD_SHIFT  (SDL_KMOD_LSHIFT | SDL_KMOD_RSHIFT) /**< Any Shift key is down. */
 #define SDL_KMOD_ALT    (SDL_KMOD_LALT | SDL_KMOD_RALT)     /**< Any Alt key is down. */
 #define SDL_KMOD_GUI    (SDL_KMOD_LGUI | SDL_KMOD_RGUI)     /**< Any GUI key is down. */
+
+/**
+ * The modifier used for application shortcuts like copy and paste on this platform.
+ *
+ * This is the Command key (SDL_KMOD_GUI) on Apple platforms and the Ctrl key (SDL_KMOD_CTRL) everywhere else. You should use this for shortcuts that are equivalent on the different platforms, like Cmd+C on macOS and Ctrl-C on Windows and Linux.
+ *
+ * \since This macro is available since SDL 3.6.0.
+ */
+#ifdef SDL_PLATFORM_APPLE
+#define SDL_KMOD_SHORTCUT   SDL_KMOD_GUI
+#else
+#define SDL_KMOD_SHORTCUT   SDL_KMOD_CTRL
+#endif
 
 #endif /* SDL_keycode_h_ */

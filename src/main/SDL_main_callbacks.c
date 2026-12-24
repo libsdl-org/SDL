@@ -78,7 +78,7 @@ static bool SDLCALL SDL_MainCallbackEventWatcher(void *userdata, SDL_Event *even
 
         // Make sure that we quit if we get a terminating event
         if (event->type == SDL_EVENT_TERMINATING) {
-            SDL_CompareAndSwapAtomicInt(&apprc, SDL_APP_CONTINUE, SDL_APP_SUCCESS);
+            SDL_MainCallbacksSawEventTerminating(&apprc);
         }
     } else {
         // We'll process this event later from the main event queue
@@ -88,10 +88,7 @@ static bool SDLCALL SDL_MainCallbackEventWatcher(void *userdata, SDL_Event *even
 
 bool SDL_HasMainCallbacks(void)
 {
-    if (SDL_main_iteration_callback) {
-        return true;
-    }
-    return false;
+    return (SDL_main_iteration_callback != NULL);
 }
 
 SDL_AppResult SDL_InitMainCallbacks(int argc, char *argv[], SDL_AppInit_func appinit, SDL_AppIterate_func appiter, SDL_AppEvent_func appevent, SDL_AppQuit_func appquit)
@@ -107,9 +104,7 @@ SDL_AppResult SDL_InitMainCallbacks(int argc, char *argv[], SDL_AppInit_func app
         if (!SDL_InitSubSystem(SDL_INIT_EVENTS)) {
             SDL_SetAtomicInt(&apprc, SDL_APP_FAILURE);
             return SDL_APP_FAILURE;
-        }
-
-        if (!SDL_AddEventWatch(SDL_MainCallbackEventWatcher, NULL)) {
+        } else if (!SDL_AddEventWatch(SDL_MainCallbackEventWatcher, NULL)) {
             SDL_SetAtomicInt(&apprc, SDL_APP_FAILURE);
             return SDL_APP_FAILURE;
         }
@@ -120,6 +115,15 @@ SDL_AppResult SDL_InitMainCallbacks(int argc, char *argv[], SDL_AppInit_func app
 
 SDL_AppResult SDL_IterateMainCallbacks(bool pump_events)
 {
+    // Don't let SDL_AppIterate recurse; if the platform decides to Iterate again while the current Iterate
+    //  hasn't returned, drop out immediately. This can happen if event loops are reentered, for modal
+    //  dialog boxes, window drags, etc, on some platforms.
+    static bool iterate_currently_running = false;
+    if (iterate_currently_running) {
+        return SDL_APP_CONTINUE;
+    }
+    iterate_currently_running = true;
+
     if (pump_events) {
         SDL_PumpEvents();
     }
@@ -132,6 +136,9 @@ SDL_AppResult SDL_IterateMainCallbacks(bool pump_events)
             rc = (SDL_AppResult)SDL_GetAtomicInt(&apprc); // something else already set a quit result, keep that.
         }
     }
+
+    iterate_currently_running = false;
+
     return rc;
 }
 

@@ -19,8 +19,6 @@
   3. This notice may not be removed or altered from any source distribution.
 */
 
-/* WIKI CATEGORY: Main */
-
 #ifndef SDL_main_impl_h_
 #define SDL_main_impl_h_
 
@@ -49,6 +47,13 @@
             /* currently there are no platforms that _need_ a magic entry point here
                for callbacks, but if one shows up, implement it here. */
 
+        #elif defined(SDL_PLATFORM_OPENHARMONY)
+            /* HarmonyOS/OpenHarmony: we look up SDL_AppInit/SDL_AppIterate/etc in libmain.so and call them directly.
+               Since we don't need a `main` entry point, we don't generate an SDL_main implementation here _at all_. */
+            #ifndef SDL_MAIN_USE_CALLBACKS  /* !!! FIXME, remove this later? */
+            #error SDL3 on OpenHarmony currently requires the SDL Main Callbacks to operate.
+            #endif
+
         #else /* use a standard SDL_main, which the app SHOULD NOT ALSO SUPPLY. */
 
             /* this define makes the normal SDL_main entry point stuff work...we just provide SDL_main() instead of the app. */
@@ -72,7 +77,7 @@
             /* Private platforms may have their own ideas about entry points. */
             #include "SDL_main_impl_private.h"
 
-        #elif defined(SDL_PLATFORM_WINDOWS)
+        #elif defined(SDL_PLATFORM_WINDOWS) && !defined(SDL_PLATFORM_CYGWIN)
 
             /* these defines/typedefs are needed for the WinMain() definition */
             #ifndef WINAPI

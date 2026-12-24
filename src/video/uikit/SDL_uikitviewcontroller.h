@@ -92,6 +92,9 @@
 
 @end
 
+extern bool UIKit_HasExternalDisplayAccessory(void);
+extern void UIKit_UnregisterExternalDisplayAccessory(void);
+
 #ifdef SDL_IPHONE_KEYBOARD
 bool UIKit_HasScreenKeyboardSupport(SDL_VideoDevice *_this);
 bool UIKit_StartTextInput(SDL_VideoDevice *_this, SDL_Window *window, SDL_PropertiesID props);

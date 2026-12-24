@@ -214,7 +214,7 @@ Note that SDL attempts to default to vsync _off_ on all platforms. You almost
 certainly do _not_ want this in Emscripten, however, as it will affect the
 efficiency of the mainloop. If using OpenGL directly, you should call
 SDL_GL_SetSwapInterval(1) sometime near startup; if using the 2D render API,
-either create the renderer with with the property
+either create the renderer with the property
 SDL_PROP_RENDERER_CREATE_PRESENT_VSYNC_NUMBER set to 1, or call
 SDL_SetRenderVSync(renderer, 1). If you don't explicitly set vsync, you'll get
 a higher (but perhaps unstable) framerate, and use more power, but it will
@@ -235,7 +235,7 @@ Use the latest stable Emscripten release!
 
 It's possible to build SDL with older Emscripten releases, such as 3.x, but
 several things will be silently broken, as bugs got fixed and web standards
-solidified over time. At the time of this writing, Emscripten 4.0.x is the
+solidified over time. At the time of this writing, Emscripten 7.0.x is the
 current stable release. You're encouraged to install the latest stable release
 (`emsdk install latest ; emsdk activate latest` if using Emscripten's setup
 script), and make sure you're reasonably up to date as time goes on.

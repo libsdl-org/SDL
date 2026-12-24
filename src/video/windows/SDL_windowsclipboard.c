@@ -28,6 +28,12 @@
 #include "../../events/SDL_events_c.h"
 #include "../../events/SDL_clipboardevents_c.h"
 
+#include <shlobj.h>
+
+#ifndef INTERNET_MAX_URL_LENGTH
+#define INTERNET_MAX_URL_LENGTH 2084
+#endif
+
 #define BFT_BITMAP 0x4d42 // 'BM'
 
 // Assume we can directly read and write BMP fields without byte swapping
@@ -50,9 +56,13 @@ static BOOL WIN_OpenClipboard(SDL_VideoDevice *_this)
     int attempt;
     HWND hwnd = NULL;
 
-    if (_this->windows) {
-        hwnd = _this->windows->internal->hwnd;
+    for (SDL_Window *window = _this->windows; window; window = window->next) {
+        if (window->internal) {
+            hwnd = window->internal->hwnd;
+            break;
+        }
     }
+
     for (attempt = 0; attempt < MAX_ATTEMPTS; ++attempt) {
         if (OpenClipboard(hwnd)) {
             return TRUE;
@@ -170,6 +180,173 @@ static void *WIN_ConvertDIBtoBMP(HANDLE hMem, size_t *size)
     return bmp;
 }
 
+static void *WIN_ConvertHDropToURI(const DROPFILES *files, size_t *size)
+{
+    SDL_VideoData *viddata = SDL_GetVideoDevice()->internal;
+    int len = 0;
+
+    // Compute the total size.
+    if (files->fWide) {
+        WCHAR url[INTERNET_MAX_URL_LENGTH];
+
+        for (const WCHAR *fs = (WCHAR *)((BYTE *)files + files->pFiles); *fs; fs += SDL_wcslen(fs) + 1) {
+            DWORD urlLen = SDL_arraysize(url);
+            if (SUCCEEDED(viddata->UrlCreateFromPathW(fs, url, &urlLen, 0))) {
+                const int utf8Len = WIN_WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, url, -1, NULL, 0, NULL, NULL);
+                if (utf8Len) {
+                    len += utf8Len + 1;
+                }
+            }
+        }
+    } else {
+        CHAR url[INTERNET_MAX_URL_LENGTH];
+
+        for (const CHAR *fs = (CHAR *)((BYTE *)files + files->pFiles); *fs; fs += SDL_strlen(fs) + 1) {
+            DWORD urlLen = SDL_arraysize(url);
+            if (SUCCEEDED(viddata->UrlCreateFromPathA(fs, url, &urlLen, 0))) {
+                len += urlLen + 2;
+            }
+        }
+    }
+
+    if (!len) {
+        WIN_SetError("Invalid DROPFILES data");
+        return NULL;
+    }
+
+    ++len;
+    char *buf = SDL_malloc(len);
+    if (!buf) {
+        return NULL;
+    }
+    char *pos = buf;
+
+    // Build the URI list.
+    if (files->fWide) {
+        WCHAR url[INTERNET_MAX_URL_LENGTH];
+
+        for (const WCHAR *fs = (WCHAR *)((BYTE *)files + files->pFiles); *fs; fs += SDL_wcslen(fs) + 1) {
+            DWORD urlLen = SDL_arraysize(url);
+            if (SUCCEEDED(viddata->UrlCreateFromPathW(fs, url, &urlLen, 0))) {
+                const int utf8Len = WIN_WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, url, -1, pos, len, NULL, NULL);
+                if (utf8Len) {
+                    pos += utf8Len - 1; // Overwrite the trailing zero
+                    *pos++ = '\r';
+                    *pos++ = '\n';
+                    len -= utf8Len + 1;
+                }
+            }
+        }
+    } else {
+        CHAR url[INTERNET_MAX_URL_LENGTH];
+
+        for (const CHAR *fs = (CHAR *)((BYTE *)files + files->pFiles); *fs; fs += SDL_strlen(fs) + 1) {
+            DWORD urlLen = SDL_arraysize(url);
+            if (SUCCEEDED(viddata->UrlCreateFromPathA(fs, url, &urlLen, 0))) {
+                pos += urlLen;
+                *pos++ = '\r';
+                *pos++ = '\n';
+                len -= urlLen + 2;
+            }
+        }
+    }
+
+    *pos++ = '\0';
+    *size = (size_t)(pos - buf);
+    return buf;
+}
+
+static bool WIN_SetClipboardHDrop(SDL_VideoDevice *_this)
+{
+    SDL_VideoData *viddata = SDL_GetVideoDevice()->internal;
+    int len = 0;
+    WCHAR url[INTERNET_MAX_URL_LENGTH];
+    WCHAR path[MAX_PATH];
+
+    size_t clipboard_data_size = 0;
+    const char *uri = _this->clipboard_callback(_this->clipboard_userdata, "text/uri-list", &clipboard_data_size);
+    if (!uri || !clipboard_data_size) {
+        return false;
+    }
+
+    char *str = SDL_strdup(uri);
+    if (!str) {
+        return false;
+    }
+
+    // Calculate the total length first.
+    char *saveptr = NULL;
+    char *token = SDL_strtok_r(str, "\r\n", &saveptr);
+    while (token) {
+        if (SDL_strncasecmp(token, "file:/", 6) == 0) {
+            if (MultiByteToWideChar(CP_UTF8, 0, token, -1, url, SDL_arraysize(url))) {
+                DWORD pathLen = SDL_arraysize(path);
+                if (SUCCEEDED(viddata->PathCreateFromUrlW(url, path, &pathLen, 0))) {
+                    len += pathLen + 1; // pathLen does not contain the terminating null character.
+                }
+            }
+        }
+        token = SDL_strtok_r(NULL, "\r\n", &saveptr);
+    }
+    SDL_free(str);
+
+    // No "file:/" URLs? Nothing to do.
+    if (!len) {
+        return false;
+    }
+
+    // The DROPFILES list terminates with a double trailing null.
+    ++len;
+
+    // Allocate for the fill pass.
+    str = SDL_strdup(uri);
+    if (!str) {
+        return false;
+    }
+
+    HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE | GMEM_ZEROINIT, sizeof(DROPFILES) + (sizeof(WCHAR) * len));
+    if (!hMem) {
+        SDL_OutOfMemory();
+        SDL_free(str);
+        return false;
+    }
+
+    DROPFILES *files = GlobalLock(hMem);
+    if (!files) {
+        WIN_SetError("GlobalLock()");
+        GlobalFree(hMem);
+        SDL_free(str);
+        return false;
+    }
+
+    files->fWide = TRUE;
+    files->pFiles = sizeof(DROPFILES);
+    WCHAR *fs = (WCHAR *)((BYTE *)files + files->pFiles);
+
+    saveptr = NULL;
+    token = SDL_strtok_r(str, "\r\n", &saveptr);
+    while (token) {
+        if (SDL_strncasecmp(token, "file:/", 6) == 0) {
+            if (MultiByteToWideChar(CP_UTF8, 0, token, -1, url, SDL_arraysize(url))) {
+                DWORD pathLen = SDL_arraysize(path);
+                if (SUCCEEDED(viddata->PathCreateFromUrlW(url, fs, &pathLen, 0))) {
+                    fs += pathLen + 1; // pathLen does not contain the terminating null character.
+                }
+            }
+        }
+
+        token = SDL_strtok_r(NULL, "\r\n", &saveptr);
+    }
+    SDL_free(str);
+
+    if (!SetClipboardData(CF_HDROP, hMem)) {
+        WIN_SetError("Couldn't set clipboard data");
+        return false;
+    }
+
+    return true;
+}
+
 static bool WIN_SetClipboardImage(SDL_VideoDevice *_this, const char *mime_type)
 {
     UINT format = 0;
@@ -179,35 +356,37 @@ static bool WIN_SetClipboardImage(SDL_VideoDevice *_this, const char *mime_type)
     bool result = true;
 
     clipboard_data = _this->clipboard_callback(_this->clipboard_userdata, mime_type, &clipboard_data_size);
-    if (SDL_strcmp(mime_type, "image/bmp") == 0) {
-        hMem = WIN_ConvertBMPtoDIB(clipboard_data, clipboard_data_size, &format);
-    } else if (SDL_strcmp(mime_type, "image/png") == 0) {
-        format = GetClipboardFormatPNG();
-        hMem = GlobalAlloc(GMEM_MOVEABLE, clipboard_data_size);
-        if (hMem) {
-            LPVOID dst = GlobalLock(hMem);
-            if (dst) {
-                SDL_memcpy(dst, clipboard_data, clipboard_data_size);
-                GlobalUnlock(hMem);
+    if (clipboard_data && clipboard_data_size > 0) {
+        if (SDL_strcmp(mime_type, "image/bmp") == 0) {
+            hMem = WIN_ConvertBMPtoDIB(clipboard_data, clipboard_data_size, &format);
+        } else if (SDL_strcmp(mime_type, "image/png") == 0) {
+            format = GetClipboardFormatPNG();
+            hMem = GlobalAlloc(GMEM_MOVEABLE, clipboard_data_size);
+            if (hMem) {
+                LPVOID dst = GlobalLock(hMem);
+                if (dst) {
+                    SDL_memcpy(dst, clipboard_data, clipboard_data_size);
+                    GlobalUnlock(hMem);
+                } else {
+                    result = WIN_SetError("GlobalLock()");
+                    GlobalFree(hMem);
+                    hMem = NULL;
+                }
             } else {
-                result = WIN_SetError("GlobalLock()");
-                GlobalFree(hMem);
-                hMem = NULL;
+                result = SDL_OutOfMemory();
             }
         } else {
-            result = SDL_OutOfMemory();
+            result = SDL_SetError("Unknown image format");
         }
-    } else {
-        result = SDL_SetError("Unknown image format");
-    }
-    if (hMem) {
-        // Save the image to the clipboard
-        if (!SetClipboardData(format, hMem)) {
-            result = WIN_SetError("Couldn't set clipboard data");
+        if (hMem) {
+            // Save the image to the clipboard
+            if (!SetClipboardData(format, hMem)) {
+                result = WIN_SetError("Couldn't set clipboard data");
+            }
+        } else {
+            // WIN_ConvertBMPtoDIB() set the error
+            result = false;
         }
-    } else {
-        // WIN_ConvertBMPtoDIB() set the error
-        result = false;
     }
     return result;
 }
@@ -280,8 +459,15 @@ bool WIN_SetClipboardData(SDL_VideoDevice *_this)
         // Set the clipboard text
         for (i = 0; i < _this->num_clipboard_mime_types; ++i) {
             const char *mime_type = _this->clipboard_mime_types[i];
+            bool is_uri_file_list = SDL_strcmp(mime_type, "text/uri-list") == 0;
 
-            if (SDL_IsTextMimeType(mime_type)) {
+            /* If a list of URLs is present, try to set CF_HDROP from them.
+             * If no "file:/" URLs are present, just treat it as text.
+             */
+            if (is_uri_file_list) {
+                is_uri_file_list = WIN_SetClipboardHDrop(_this);
+            }
+            if (SDL_IsTextMimeType(mime_type) && !is_uri_file_list) {
                 if (!WIN_SetClipboardText(_this, mime_type)) {
                     result = false;
                 }
@@ -315,7 +501,25 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
 {
     void *data = NULL;
 
-    if (SDL_IsTextMimeType(mime_type)) {
+    if (SDL_strcmp(mime_type, "text/uri-list") == 0) {
+        if (IsClipboardFormatAvailable(CF_HDROP)) {
+            if (WIN_OpenClipboard(_this)) {
+                HANDLE hMem = GetClipboardData(CF_HDROP);
+                if (hMem) {
+                    data = GlobalLock(hMem);
+                    if (data) {
+                        data = WIN_ConvertHDropToURI(data, size);
+                        GlobalUnlock(hMem);
+                    }
+                } else {
+                    WIN_SetError("Couldn't get clipboard data");
+                }
+                WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
+            }
+        }
+    } else if (SDL_IsTextMimeType(mime_type)) {
         char *text = NULL;
 
         if (IsClipboardFormatAvailable(CF_UNICODETEXT)) {
@@ -336,6 +540,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         } else if (IsClipboardFormatAvailable(CF_TEXT)) {
             if (WIN_OpenClipboard(_this)) {
@@ -355,6 +561,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         }
         if (!text) {
@@ -362,7 +570,6 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
         }
         data = text;
         *size = SDL_strlen(text);
-
     } else if (SDL_strcmp(mime_type, "image/bmp") == 0) {
         if (IsClipboardFormatAvailable(CF_DIBV5)) {
             if (WIN_OpenClipboard(_this)) {
@@ -373,6 +580,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         } else if (IsClipboardFormatAvailable(CF_DIB)) {
             if (WIN_OpenClipboard(_this)) {
@@ -383,6 +592,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         }
 
@@ -407,6 +618,8 @@ void *WIN_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, size_t
                     WIN_SetError("Couldn't get clipboard data");
                 }
                 WIN_CloseClipboard();
+            } else {
+                WIN_SetError("Couldn't open clipboard");
             }
         }
 
@@ -420,6 +633,10 @@ bool WIN_HasClipboardData(SDL_VideoDevice *_this, const char *mime_type)
 {
     if (SDL_IsTextMimeType(mime_type)) {
         if (IsClipboardFormatAvailable(CF_UNICODETEXT) || IsClipboardFormatAvailable(CF_TEXT)) {
+            return true;
+        }
+    }  else if (SDL_strcmp(mime_type, "text/uri-list") == 0) {
+        if (IsClipboardFormatAvailable(CF_HDROP)) {
             return true;
         }
     } else if (SDL_strcmp(mime_type, "image/bmp") == 0) {
@@ -448,6 +665,9 @@ static int GetClipboardFormatMimeType(UINT format, char *name)
     case CF_DIB:
     case CF_DIBV5:
         mime_type = "image/bmp";
+        break;
+    case CF_HDROP:
+        mime_type = "text/uri-list";
         break;
     default:
         if (format == GetClipboardFormatPNG()) {

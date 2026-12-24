@@ -1,7 +1,5 @@
 # Add project specific ProGuard rules here.
-# By default, the flags in this file are appended to flags specified
-# in [sdk]/tools/proguard/proguard-android.txt
-# You can edit the include path and order by changing the proguardFiles
+# You can change the rules that are applied by changing the proguardFiles
 # directive in build.gradle.
 #
 # For more details, see
@@ -16,6 +14,16 @@
 #   public *;
 #}
 
+-keep,allowoptimization class org.libsdl.app.SDLActivity$SAFDocument {
+    java.lang.String getUri();
+}
+
+-keepclassmembers class org.libsdl.app.SDLActivity$SAFDocument {
+    public final boolean isDirectory;
+    public long lastModified;
+    public long size;
+}
+
 -keep,includedescriptorclasses,allowoptimization class org.libsdl.app.SDLActivity {
     java.lang.String nativeGetHint(java.lang.String); # Java-side doesn't use this, so it gets minified, but C-side still tries to register it
     java.lang.String clipboardGetText();
@@ -24,12 +32,14 @@
     int createCustomCursor(int[], int, int, int, int);
     void destroyCustomCursor(int);
     android.app.Activity getContext();
+    java.lang.String getDeviceFormFactor();
     boolean getManifestEnvironmentVariables();
     android.view.Surface getNativeSurface();
     void initTouch();
     boolean isAndroidTV();
     boolean isChromebook();
     boolean isDeXMode();
+    boolean isGooglePlayOnPC();
     boolean isTablet();
     void manualBackButton();
     int messageboxShowMessageBox(int, java.lang.String, java.lang.String, int[], int[], java.lang.String[], int[]);
@@ -39,7 +49,9 @@
     boolean showToast(java.lang.String, int, int, int, int);
     boolean sendMessage(int, int);
     boolean setActivityTitle(java.lang.String);
+    void setBackButtonTrapEnabled(boolean);
     boolean setCustomCursor(int);
+    void setDesiredHDRHeadroom(float);
     void setOrientation(int, int, boolean, java.lang.String);
     boolean setRelativeMouseEnabled(boolean);
     boolean setSystemCursor(int);
@@ -47,7 +59,9 @@
     boolean shouldMinimizeOnFocusLoss();
     boolean showTextInput(int, int, int, int, int);
     boolean supportsRelativeMouse();
-    int openFileDescriptor(java.lang.String, java.lang.String);
+    java.lang.String[] getSAFDocumentChildrenNames(java.lang.String);
+    org.libsdl.app.SDLActivity$SAFDocument getSAFDocument(java.lang.String);
+    int openFileDescriptor(java.lang.String, java.lang.String, boolean);
     boolean showFileDialog(java.lang.String[], boolean, int, java.lang.String, int);
     java.lang.String getPreferredLocales();
     java.lang.String formatLocale(java.util.Locale);
@@ -75,4 +89,5 @@
     void hapticRun(int, float, int);
     void hapticRumble(int, float, float, int);
     void hapticStop(int);
+    void joystickSendPowerInfo(int);
 }

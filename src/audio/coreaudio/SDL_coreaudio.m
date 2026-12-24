@@ -51,7 +51,7 @@ typedef struct SDLCoreAudioHandle
     bool recording;
 } SDLCoreAudioHandle;
 
-static bool TestCoreAudioDeviceHandleCallback(SDL_AudioDevice *device, void *handle)
+static bool TestCoreAudioDeviceHandleCallback(void *handle, SDL_AudioDevice *device)
 {
     const SDLCoreAudioHandle *a = (const SDLCoreAudioHandle *) device->handle;
     const SDLCoreAudioHandle *b = (const SDLCoreAudioHandle *) handle;
@@ -122,6 +122,65 @@ static void COREAUDIO_FreeDeviceHandle(SDL_AudioDevice *device)
     SDL_free(handle);
 }
 
+static char *GetAudioDeviceStringProperty(AudioDeviceID dev, const AudioObjectPropertyAddress *addr)
+{
+    CFStringRef cfstr = NULL;
+    UInt32 size = sizeof(CFStringRef);
+    if (AudioObjectGetPropertyData(dev, addr, 0, NULL, &size, &cfstr) != kAudioHardwareNoError) {
+        return NULL;
+    }
+
+    CFIndex len = CFStringGetMaximumSizeForEncoding(CFStringGetLength(cfstr), kCFStringEncodingUTF8);
+    char *retval = (char *)SDL_malloc(len + 1);
+    if (!retval) {
+        return NULL;
+    }
+
+    const bool failed = !CFStringGetCString(cfstr, retval, len + 1, kCFStringEncodingUTF8);
+    CFRelease(cfstr);
+    if (failed) {
+        SDL_free(retval);
+        return NULL;
+    }
+
+    return retval;
+}
+
+// Apple's USB audio driver includes the USB location ID in the device UID, e.g.
+// "AppleUSBAudioEngine:Sony Interactive Entertainment:Wireless Controller:2120000:1"
+// We use that as the container ID, so audio devices can be matched with USB controllers.
+static char *GetContainerIDFromUID(const char *unique_id)
+{
+    char *result = NULL;
+
+    if (!unique_id || SDL_strncmp(unique_id, "AppleUSBAudioEngine:", 20) != 0) {
+        return NULL;
+    }
+
+    // The location ID is the second to last field
+    const char *end = SDL_strrchr(unique_id, ':');
+    if (!end) {
+        return NULL;
+    }
+    const char *start = end;
+    while (start > unique_id && start[-1] != ':') {
+        --start;
+    }
+    if (start == unique_id) {
+        return NULL;
+    }
+
+    Uint32 location_id = (Uint32)SDL_strtoul(start, NULL, 16);
+    if (location_id == 0) {
+        return NULL;
+    }
+
+    // This needs to match the format used by SDL_GetContainerIDFromRegistryEntryID()
+    SDL_asprintf(&result, "0x%08" SDL_PRIx32, location_id);
+    return result;
+}
+
+
 // This only _adds_ new devices. Removal is handled by devices triggering kAudioDevicePropertyDeviceIsAlive property changes.
 static void RefreshPhysicalDevices(void)
 {
@@ -147,18 +206,8 @@ static void RefreshPhysicalDevices(void)
 
     // any non-zero items remaining in `devs` are new devices to be added.
     for (int recording = 0; recording < 2; recording++) {
-        const AudioObjectPropertyAddress addr = {
-            kAudioDevicePropertyStreamConfiguration,
-            recording ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput,
-            kAudioObjectPropertyElementMain
-        };
-        const AudioObjectPropertyAddress nameaddr = {
-            kAudioObjectPropertyName,
-            recording ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput,
-            kAudioObjectPropertyElementMain
-        };
-        const AudioObjectPropertyAddress freqaddr = {
-            kAudioDevicePropertyNominalSampleRate,
+        AudioObjectPropertyAddress addr = {
+            0,
             recording ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput,
             kAudioObjectPropertyElementMain
         };
@@ -172,6 +221,7 @@ static void RefreshPhysicalDevices(void)
             AudioBufferList *buflist = NULL;
             double sampleRate = 0;
 
+            addr.mSelector = kAudioDevicePropertyStreamConfiguration;
             if (AudioObjectGetPropertyDataSize(dev, &addr, 0, NULL, &size) != noErr) {
                 continue;
             } else if ((buflist = (AudioBufferList *)SDL_malloc(size)) == NULL) {
@@ -195,50 +245,50 @@ static void RefreshPhysicalDevices(void)
             }
 
             size = sizeof(sampleRate);
-            if (AudioObjectGetPropertyData(dev, &freqaddr, 0, NULL, &size, &sampleRate) == noErr) {
+            addr.mSelector = kAudioDevicePropertyNominalSampleRate;
+            if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &sampleRate) == noErr) {
                 spec.freq = (int)sampleRate;
             }
 
-            CFStringRef cfstr = NULL;
-            size = sizeof(CFStringRef);
-            if (AudioObjectGetPropertyData(dev, &nameaddr, 0, NULL, &size, &cfstr) != kAudioHardwareNoError) {
+            addr.mSelector = kAudioObjectPropertyName;
+            char *name = GetAudioDeviceStringProperty(dev, &addr);
+            if (!name) {
                 continue;
             }
 
-            CFIndex len = CFStringGetMaximumSizeForEncoding(CFStringGetLength(cfstr), kCFStringEncodingUTF8);
-            char *name = (char *)SDL_malloc(len + 1);
-            bool usable = ((name != NULL) && (CFStringGetCString(cfstr, name, len + 1, kCFStringEncodingUTF8)));
+            addr.mSelector = kAudioDevicePropertyDeviceUID;
+            char *unique_id = GetAudioDeviceStringProperty(dev, &addr);  // it's okay if this one fails.
 
-            CFRelease(cfstr);
+            // Some devices have whitespace at the end...trim it.
+            int len = SDL_strlen(name);
+            while ((len > 0) && (name[len - 1] == ' ')) {
+                len--;
+            }
+            name[len] = '\0';
 
-            if (usable) {
-                // Some devices have whitespace at the end...trim it.
-                len = (CFIndex) SDL_strlen(name);
-                while ((len > 0) && (name[len - 1] == ' ')) {
-                    len--;
-                }
-                usable = (len > 0);
+            if (len == 0) {  // name is blank?!
+                SDL_free(name);
+                name = (unique_id && *unique_id) ? SDL_strdup(unique_id) : NULL;
             }
 
-            if (usable) {
-                name[len] = '\0';
-
-                #if DEBUG_COREAUDIO
-                SDL_Log("COREAUDIO: Found %s device #%d: '%s' (devid %d)", ((recording) ? "recording" : "playback"), (int)i, name, (int)dev);
-                #endif
-                SDLCoreAudioHandle *newhandle = (SDLCoreAudioHandle *) SDL_calloc(1, sizeof (*newhandle));
-                if (newhandle) {
-                    newhandle->devid = dev;
-                    newhandle->recording = recording ? true : false;
-                    SDL_AudioDevice *device = SDL_AddAudioDevice(newhandle->recording, name, &spec, newhandle);
-                    if (device) {
-                        AudioObjectAddPropertyListener(dev, &alive_address, DeviceAliveNotification, device);
-                    } else {
-                        SDL_free(newhandle);
-                    }
+            #if DEBUG_COREAUDIO
+            SDL_Log("COREAUDIO: Found %s device #%d: '%s' (devid %d, unique_id='%s')", ((recording) ? "recording" : "playback"), (int)i, name, (int)dev, unique_id);
+            #endif
+            SDLCoreAudioHandle *newhandle = (SDLCoreAudioHandle *) SDL_calloc(1, sizeof (*newhandle));
+            if (newhandle) {
+                newhandle->devid = dev;
+                newhandle->recording = recording ? true : false;
+                char *container_id = GetContainerIDFromUID(unique_id);
+                SDL_AudioDevice *device = SDL_AddAudioDevice(newhandle->recording, name ? name : "Unnamed audio device", container_id, unique_id, &spec, newhandle);
+                SDL_free(container_id);
+                if (device) {
+                    AudioObjectAddPropertyListener(dev, &alive_address, DeviceAliveNotification, device);
+                } else {
+                    SDL_free(newhandle);
                 }
             }
             SDL_free(name); // SDL_AddAudioDevice() would have copied the string.
+            SDL_free(unique_id); // SDL_AddAudioDevice() would have copied the string.
         }
     }
 
@@ -311,34 +361,6 @@ static void COREAUDIO_DetectDevices(SDL_AudioDevice **default_playback, SDL_Audi
 
 #else  // iOS-specific section follows.
 
-static bool session_active = false;
-
-static bool PauseOneAudioDevice(SDL_AudioDevice *device, void *userdata)
-{
-    if (device->hidden && device->hidden->audioQueue && !device->hidden->interrupted) {
-        AudioQueuePause(device->hidden->audioQueue);
-    }
-    return false;  // keep enumerating devices until we've paused them all.
-}
-
-static void PauseAudioDevices(void)
-{
-    (void) SDL_FindPhysicalAudioDeviceByCallback(PauseOneAudioDevice, NULL);
-}
-
-static bool ResumeOneAudioDevice(SDL_AudioDevice *device, void *userdata)
-{
-    if (device->hidden && device->hidden->audioQueue && !device->hidden->interrupted) {
-        AudioQueueStart(device->hidden->audioQueue, NULL);
-    }
-    return false;  // keep enumerating devices until we've resumed them all.
-}
-
-static void ResumeAudioDevices(void)
-{
-    (void) SDL_FindPhysicalAudioDeviceByCallback(ResumeOneAudioDevice, NULL);
-}
-
 static void InterruptionBegin(SDL_AudioDevice *device)
 {
     if (device != NULL && device->hidden != NULL && device->hidden->audioQueue != NULL) {
@@ -383,125 +405,149 @@ static void InterruptionEnd(SDL_AudioDevice *device)
 
 @end
 
-typedef struct
-{
-    int playback;
-    int recording;
-} CountOpenAudioDevicesData;
+static SDL_Mutex *session_lock = NULL;
+static bool session_active = false;
+static SDL_AudioDevice *session_devices = NULL;
+static dispatch_queue_t session_queue = nil;
 
-static bool CountOpenAudioDevices(SDL_AudioDevice *device, void *userdata)
+static void AddSessionDevice(SDL_AudioDevice *device)
 {
-    CountOpenAudioDevicesData *data = (CountOpenAudioDevicesData *) userdata;
-    if (device->hidden != NULL) {  // assume it's open if hidden != NULL
-        if (device->recording) {
-            data->recording++;
-        } else {
-            data->playback++;
-        }
-    }
-    return false;  // keep enumerating until all devices have been checked.
+    device->hidden->next = session_devices;
+    session_devices = device;
 }
 
-static bool UpdateAudioSession(SDL_AudioDevice *device, bool open, bool allow_playandrecord)
+static void RemoveSessionDevice(SDL_AudioDevice *device)
 {
-    @autoreleasepool {
-        AVAudioSession *session = [AVAudioSession sharedInstance];
-
-        NSString *category = AVAudioSessionCategoryPlayback;
-        NSString *mode = AVAudioSessionModeDefault;
-        NSUInteger options = AVAudioSessionCategoryOptionMixWithOthers;
-        NSError *err = nil;
-        const char *hint;
-
-        CountOpenAudioDevicesData data;
-        SDL_zero(data);
-        (void) SDL_FindPhysicalAudioDeviceByCallback(CountOpenAudioDevices, &data);
-
-        hint = SDL_GetHint(SDL_HINT_AUDIO_CATEGORY);
-        if (hint) {
-            if (SDL_strcasecmp(hint, "AVAudioSessionCategoryAmbient") == 0 ||
-                SDL_strcasecmp(hint, "ambient") == 0) {
-                category = AVAudioSessionCategoryAmbient;
-            } else if (SDL_strcasecmp(hint, "AVAudioSessionCategorySoloAmbient") == 0) {
-                category = AVAudioSessionCategorySoloAmbient;
-                options &= ~AVAudioSessionCategoryOptionMixWithOthers;
-            } else if (SDL_strcasecmp(hint, "AVAudioSessionCategoryPlayback") == 0 ||
-                       SDL_strcasecmp(hint, "playback") == 0) {
-                category = AVAudioSessionCategoryPlayback;
-                options &= ~AVAudioSessionCategoryOptionMixWithOthers;
-            } else if (SDL_strcasecmp(hint, "AVAudioSessionCategoryPlayAndRecord") == 0 ||
-                       SDL_strcasecmp(hint, "playandrecord") == 0) {
-                if (allow_playandrecord) {
-                    category = AVAudioSessionCategoryPlayAndRecord;
-                }
-            }
-        } else if (data.playback && data.recording) {
-            if (allow_playandrecord) {
-                category = AVAudioSessionCategoryPlayAndRecord;
+    SDL_AudioDevice *prev = NULL;
+    for (SDL_AudioDevice *session = session_devices; session; session = session->hidden->next) {
+        if (session == device) {
+            if (prev) {
+                prev->hidden->next = device->hidden->next;
             } else {
-                // We already failed play and record with AVAudioSessionErrorCodeResourceNotAvailable
-                return false;
+                session_devices = device->hidden->next;
             }
-        } else if (data.recording) {
-            category = AVAudioSessionCategoryRecord;
+            device->hidden->next = NULL;
+            break;
         }
+        prev = session;
+    }
+}
 
-        #ifndef SDL_PLATFORM_TVOS
-        if (category == AVAudioSessionCategoryPlayAndRecord) {
-            options |= AVAudioSessionCategoryOptionDefaultToSpeaker;
+static void PauseAudioDevices(void)
+{
+    for (SDL_AudioDevice *device = session_devices; device; device = device->hidden->next) {
+        if (device->hidden->audioQueue && !device->hidden->interrupted) {
+            AudioQueuePause(device->hidden->audioQueue);
         }
-        #endif
-        if (category == AVAudioSessionCategoryRecord ||
-            category == AVAudioSessionCategoryPlayAndRecord) {
-            /* AVAudioSessionCategoryOptionAllowBluetooth isn't available in the SDK for
-               Apple TV but is still needed in order to output to Bluetooth devices.
-             */
-            options |= 0x4; // AVAudioSessionCategoryOptionAllowBluetooth;
-        }
-        if (category == AVAudioSessionCategoryPlayAndRecord) {
-            options |= AVAudioSessionCategoryOptionAllowBluetoothA2DP |
-                       AVAudioSessionCategoryOptionAllowAirPlay;
-        }
-        if (category == AVAudioSessionCategoryPlayback ||
-            category == AVAudioSessionCategoryPlayAndRecord) {
-            if (SDL_GetHintBoolean(SDL_HINT_AUDIO_DUCK_OTHERS, false)) {
-                options |= AVAudioSessionCategoryOptionDuckOthers;
-            }
-        }
+    }
+}
 
-        if (![session.category isEqualToString:category] || session.categoryOptions != options) {
-            // Stop the current session so we don't interrupt other application audio
+static void ResumeAudioDevices(void)
+{
+    for (SDL_AudioDevice *device = session_devices; device; device = device->hidden->next) {
+        if (device->hidden->audioQueue && !device->hidden->interrupted) {
+            AudioQueueStart(device->hidden->audioQueue, NULL);
+        }
+    }
+}
+
+// Sets the category/options for the currently open devices, while session_lock is held.
+// If restart_session is true and the session is active, the running devices are paused and
+// the session is deactivated around the change.
+static bool UpdateAudioSession(bool restart_session)
+{
+    AVAudioSession *session = [AVAudioSession sharedInstance];
+
+    NSString *category = AVAudioSessionCategoryPlayback;
+    NSString *mode = AVAudioSessionModeDefault;
+    NSUInteger options = AVAudioSessionCategoryOptionMixWithOthers;
+    const char *hint;
+
+    int playback = 0;
+    int recording = 0;
+    for (SDL_AudioDevice *device = session_devices; device; device = device->hidden->next) {
+        if (device->recording) {
+            ++recording;
+        } else {
+            ++playback;
+        }
+    }
+
+    hint = SDL_GetHint(SDL_HINT_AUDIO_CATEGORY);
+    if (hint) {
+        if (SDL_strcasecmp(hint, "AVAudioSessionCategoryAmbient") == 0 ||
+            SDL_strcasecmp(hint, "ambient") == 0) {
+            category = AVAudioSessionCategoryAmbient;
+        } else if (SDL_strcasecmp(hint, "AVAudioSessionCategorySoloAmbient") == 0) {
+            category = AVAudioSessionCategorySoloAmbient;
+            options &= ~AVAudioSessionCategoryOptionMixWithOthers;
+        } else if (SDL_strcasecmp(hint, "AVAudioSessionCategoryPlayback") == 0 ||
+                   SDL_strcasecmp(hint, "playback") == 0) {
+            category = AVAudioSessionCategoryPlayback;
+            options &= ~AVAudioSessionCategoryOptionMixWithOthers;
+        } else if (SDL_strcasecmp(hint, "AVAudioSessionCategoryPlayAndRecord") == 0 ||
+                   SDL_strcasecmp(hint, "playandrecord") == 0) {
+            category = AVAudioSessionCategoryPlayAndRecord;
+        }
+    } else if (playback && recording) {
+        category = AVAudioSessionCategoryPlayAndRecord;
+    } else if (recording) {
+        category = AVAudioSessionCategoryRecord;
+    }
+
+    #ifndef SDL_PLATFORM_TVOS
+    if (category == AVAudioSessionCategoryPlayAndRecord) {
+        options |= AVAudioSessionCategoryOptionDefaultToSpeaker;
+    }
+    #endif
+    if (category == AVAudioSessionCategoryRecord ||
+        category == AVAudioSessionCategoryPlayAndRecord) {
+        /* AVAudioSessionCategoryOptionAllowBluetooth isn't available in the SDK for
+           Apple TV but is still needed in order to output to Bluetooth devices.
+         */
+        options |= 0x4; // AVAudioSessionCategoryOptionAllowBluetooth;
+    }
+    if (category == AVAudioSessionCategoryPlayAndRecord) {
+        options |= AVAudioSessionCategoryOptionAllowBluetoothA2DP |
+                   AVAudioSessionCategoryOptionAllowAirPlay;
+    }
+    if (category == AVAudioSessionCategoryPlayback ||
+        category == AVAudioSessionCategoryPlayAndRecord) {
+        if (SDL_GetHintBoolean(SDL_HINT_AUDIO_DUCK_OTHERS, false)) {
+            options |= AVAudioSessionCategoryOptionDuckOthers;
+        }
+    }
+
+    if (![session.category isEqualToString:category] || session.categoryOptions != options) {
+        // Moving out of PlayAndRecord while the session is active fails with
+        // AVAudioSessionErrorCodeInsufficientPriority, which would leave Bluetooth
+        // headsets on the hands-free profile, so restart the session around the change.
+        const bool restart = (restart_session && session_active);
+        if (restart) {
             PauseAudioDevices();
             [session setActive:NO error:nil];
             session_active = false;
-
-            if (![session setCategory:category mode:mode options:options error:&err]) {
-                NSString *desc = err.description;
-                SDL_SetError("Could not set Audio Session category: %s", desc.UTF8String);
-                return false;
-            }
         }
 
-        if ((data.playback || data.recording) && !session_active) {
-            if (![session setActive:YES error:&err]) {
-                if ([err code] == AVAudioSessionErrorCodeResourceNotAvailable &&
-                    category == AVAudioSessionCategoryPlayAndRecord) {
-                    if (UpdateAudioSession(device, open, false)) {
-                        return true;
-                    } else {
-                        return SDL_SetError("Could not activate Audio Session: Resource not available");
-                    }
-                }
+        bool result = true;
+        NSError *err = nil;
+        if (![session setCategory:category mode:mode options:options error:&err]) {
+            NSString *desc = err.description;
+            result = SDL_SetError("Could not set Audio Session category: %s", desc.UTF8String);
+        }
 
+        if (restart) {
+            if ([session setActive:YES error:&err]) {
+                session_active = true;
+            } else if (result) {
                 NSString *desc = err.description;
-                return SDL_SetError("Could not activate Audio Session: %s", desc.UTF8String);
+                result = SDL_SetError("Could not activate Audio Session: %s", desc.UTF8String);
             }
-            session_active = true;
             ResumeAudioDevices();
-        } else if (!data.playback && !data.recording && session_active) {
-            PauseAudioDevices();
-            [session setActive:NO error:nil];
-            session_active = false;
+        }
+
+        if (!result) {
+            return false;
         }
     }
 
@@ -589,6 +635,53 @@ static void RecordingBufferReadyCallback(void *inUserData, AudioQueueRef inAQ, A
     }
 }
 
+#ifndef MACOSX_COREAUDIO
+// This runs on the device's audio thread, since activating the session can block
+// for a long time and Apple warns about doing that on the main thread.
+static bool SetupAudioSession(SDL_AudioDevice *device)
+{
+    @autoreleasepool {
+        AVAudioSession *session = [AVAudioSession sharedInstance];
+        NSError *err = nil;
+
+        SDL_LockMutex(session_lock);
+        AddSessionDevice(device);
+
+        if (!UpdateAudioSession(false)) {
+            SDL_UnlockMutex(session_lock);
+            return false;
+        }
+
+        if (!session_active) {
+            if (![session setActive:YES error:&err]) {
+                SDL_UnlockMutex(session_lock);
+                return SDL_SetError("Could not activate Audio Session: %s", err.description.UTF8String);
+            }
+            session_active = true;
+        }
+
+        // Stop CoreAudio from doing expensive audio rate conversion
+        [session setPreferredSampleRate:device->spec.freq error:nil];
+        device->spec.freq = (int)session.sampleRate;
+        #ifdef SDL_PLATFORM_TVOS
+        if (device->recording) {
+            [session setPreferredInputNumberOfChannels:device->spec.channels error:nil];
+            device->spec.channels = (int)session.preferredInputNumberOfChannels;
+        } else {
+            [session setPreferredOutputNumberOfChannels:device->spec.channels error:nil];
+            device->spec.channels = (int)session.preferredOutputNumberOfChannels;
+        }
+        #else
+        // Calling setPreferredOutputNumberOfChannels seems to break audio output on iOS
+        #endif // SDL_PLATFORM_TVOS
+
+        SDL_UnlockMutex(session_lock);
+    }
+
+    return true;
+}
+#endif
+
 static void COREAUDIO_CloseDevice(SDL_AudioDevice *device)
 {
     if (!device->hidden) {
@@ -604,6 +697,10 @@ static void COREAUDIO_CloseDevice(SDL_AudioDevice *device)
             listener.device = NULL;
         }
     }
+
+    SDL_LockMutex(session_lock);
+    RemoveSessionDevice(device);
+    SDL_UnlockMutex(session_lock);
     #endif
 
     // dispose of the audio queue before waiting on the thread, or it might stall for a long time!
@@ -611,6 +708,7 @@ static void COREAUDIO_CloseDevice(SDL_AudioDevice *device)
         AudioQueueFlush(device->hidden->audioQueue);
         AudioQueueStop(device->hidden->audioQueue, 0);
         AudioQueueDispose(device->hidden->audioQueue, 0);
+        device->hidden->audioQueue = NULL;
     }
 
     if (device->hidden->thread) {
@@ -619,7 +717,21 @@ static void COREAUDIO_CloseDevice(SDL_AudioDevice *device)
     }
 
     #ifndef MACOSX_COREAUDIO
-    UpdateAudioSession(device, false, true);
+    // Update the session asynchronously when closing the device
+    dispatch_async(session_queue, ^{
+        @autoreleasepool {
+            SDL_LockMutex(session_lock);
+            if (!session_devices) {
+                if (session_active) {
+                    [[AVAudioSession sharedInstance] setActive:NO error:nil];
+                    session_active = false;
+                }
+            } else if (!UpdateAudioSession(true)) {
+                SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "COREAUDIO: %s", SDL_GetError());
+            }
+            SDL_UnlockMutex(session_lock);
+        }
+    });
     #endif
 
     if (device->hidden->ready_semaphore) {
@@ -694,9 +806,55 @@ static bool AssignDeviceToAudioQueue(SDL_AudioDevice *device)
 
 static bool PrepareAudioQueue(SDL_AudioDevice *device)
 {
-    const AudioStreamBasicDescription *strdesc = &device->hidden->strdesc;
     const bool recording = device->recording;
     OSStatus result;
+
+    // Setup a AudioStreamBasicDescription with the requested format
+    AudioStreamBasicDescription *strdesc = &device->hidden->strdesc;
+    strdesc->mFormatID = kAudioFormatLinearPCM;
+    strdesc->mFormatFlags = kLinearPCMFormatFlagIsPacked;
+    strdesc->mChannelsPerFrame = device->spec.channels;
+    strdesc->mSampleRate = device->spec.freq;
+    strdesc->mFramesPerPacket = 1;
+
+    const SDL_AudioFormat *closefmts = SDL_ClosestAudioFormats(device->spec.format);
+    SDL_AudioFormat test_format;
+    while ((test_format = *(closefmts++)) != 0) {
+        // CoreAudio handles most of SDL's formats natively.
+        switch (test_format) {
+        case SDL_AUDIO_U8:
+        case SDL_AUDIO_S8:
+        case SDL_AUDIO_S16LE:
+        case SDL_AUDIO_S16BE:
+        case SDL_AUDIO_S32LE:
+        case SDL_AUDIO_S32BE:
+        case SDL_AUDIO_F32LE:
+        case SDL_AUDIO_F32BE:
+            break;
+
+        default:
+            continue;
+        }
+        break;
+    }
+
+    if (!test_format) { // shouldn't happen, but just in case...
+        return SDL_SetError("%s: Unsupported audio format", "coreaudio");
+    }
+    device->spec.format = test_format;
+    strdesc->mBitsPerChannel = SDL_AUDIO_BITSIZE(test_format);
+    if (SDL_AUDIO_ISBIGENDIAN(test_format)) {
+        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsBigEndian;
+    }
+
+    if (SDL_AUDIO_ISFLOAT(test_format)) {
+        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsFloat;
+    } else if (SDL_AUDIO_ISSIGNED(test_format)) {
+        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsSignedInteger;
+    }
+
+    strdesc->mBytesPerFrame = strdesc->mChannelsPerFrame * strdesc->mBitsPerChannel / 8;
+    strdesc->mBytesPerPacket = strdesc->mBytesPerFrame * strdesc->mFramesPerPacket;
 
     SDL_assert(CFRunLoopGetCurrent() != NULL);
 
@@ -843,6 +1001,14 @@ static int AudioQueueThreadEntry(void *arg)
         SDL_PlaybackAudioThreadSetup(device);
     }
 
+    #ifndef MACOSX_COREAUDIO
+    if (!SetupAudioSession(device)) {
+        device->hidden->thread_error = SDL_strdup(SDL_GetError());
+        SDL_SignalSemaphore(device->hidden->ready_semaphore);
+        return 0;
+    }
+    #endif
+
     if (!PrepareAudioQueue(device)) {
         device->hidden->thread_error = SDL_strdup(SDL_GetError());
         SDL_SignalSemaphore(device->hidden->ready_semaphore);
@@ -878,75 +1044,36 @@ static bool COREAUDIO_OpenDevice(SDL_AudioDevice *device)
     }
 
     #ifndef MACOSX_COREAUDIO
-    if (!UpdateAudioSession(device, true, true)) {
-        return false;
-    }
-
-    // Stop CoreAudio from doing expensive audio rate conversion
     @autoreleasepool {
         AVAudioSession *session = [AVAudioSession sharedInstance];
-        [session setPreferredSampleRate:device->spec.freq error:nil];
-        device->spec.freq = (int)session.sampleRate;
-        #ifdef SDL_PLATFORM_TVOS
-        if (device->recording) {
-            [session setPreferredInputNumberOfChannels:device->spec.channels error:nil];
-            device->spec.channels = (int)session.preferredInputNumberOfChannels;
-        } else {
-            [session setPreferredOutputNumberOfChannels:device->spec.channels error:nil];
-            device->spec.channels = (int)session.preferredOutputNumberOfChannels;
-        }
-        #else
-        // Calling setPreferredOutputNumberOfChannels seems to break audio output on iOS
-        #endif // SDL_PLATFORM_TVOS
+
+        // Register before the queue starts, so we don't miss an interruption.
+        NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+        SDLInterruptionListener *listener = [SDLInterruptionListener new];
+        listener.device = device;
+
+        [center addObserver:listener
+                   selector:@selector(audioSessionInterruption:)
+                       name:AVAudioSessionInterruptionNotification
+                     object:session];
+
+        /* An interruption end notification is not guaranteed to be sent if
+           we were previously interrupted... resuming if needed when the app
+           becomes active seems to be the way to go. */
+        // Note: object: below needs to be nil, as otherwise it filters by the object, and session doesn't send foreground / active notifications.
+        [center addObserver:listener
+                   selector:@selector(applicationBecameActive:)
+                       name:UIApplicationDidBecomeActiveNotification
+                     object:nil];
+
+        [center addObserver:listener
+                   selector:@selector(applicationBecameActive:)
+                       name:UIApplicationWillEnterForegroundNotification
+                     object:nil];
+
+        device->hidden->interruption_listener = CFBridgingRetain(listener);
     }
     #endif
-
-    // Setup a AudioStreamBasicDescription with the requested format
-    AudioStreamBasicDescription *strdesc = &device->hidden->strdesc;
-    strdesc->mFormatID = kAudioFormatLinearPCM;
-    strdesc->mFormatFlags = kLinearPCMFormatFlagIsPacked;
-    strdesc->mChannelsPerFrame = device->spec.channels;
-    strdesc->mSampleRate = device->spec.freq;
-    strdesc->mFramesPerPacket = 1;
-
-    const SDL_AudioFormat *closefmts = SDL_ClosestAudioFormats(device->spec.format);
-    SDL_AudioFormat test_format;
-    while ((test_format = *(closefmts++)) != 0) {
-        // CoreAudio handles most of SDL's formats natively.
-        switch (test_format) {
-        case SDL_AUDIO_U8:
-        case SDL_AUDIO_S8:
-        case SDL_AUDIO_S16LE:
-        case SDL_AUDIO_S16BE:
-        case SDL_AUDIO_S32LE:
-        case SDL_AUDIO_S32BE:
-        case SDL_AUDIO_F32LE:
-        case SDL_AUDIO_F32BE:
-            break;
-
-        default:
-            continue;
-        }
-        break;
-    }
-
-    if (!test_format) { // shouldn't happen, but just in case...
-        return SDL_SetError("%s: Unsupported audio format", "coreaudio");
-    }
-    device->spec.format = test_format;
-    strdesc->mBitsPerChannel = SDL_AUDIO_BITSIZE(test_format);
-    if (SDL_AUDIO_ISBIGENDIAN(test_format)) {
-        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsBigEndian;
-    }
-
-    if (SDL_AUDIO_ISFLOAT(test_format)) {
-        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsFloat;
-    } else if (SDL_AUDIO_ISSIGNED(test_format)) {
-        strdesc->mFormatFlags |= kLinearPCMFormatFlagIsSignedInteger;
-    }
-
-    strdesc->mBytesPerFrame = strdesc->mChannelsPerFrame * strdesc->mBitsPerChannel / 8;
-    strdesc->mBytesPerPacket = strdesc->mBytesPerFrame * strdesc->mFramesPerPacket;
 
 #ifdef MACOSX_COREAUDIO
     if (!PrepareDevice(device)) {
@@ -977,33 +1104,6 @@ static bool COREAUDIO_OpenDevice(SDL_AudioDevice *device)
         return SDL_SetError("%s", device->hidden->thread_error);
     }
 
-#ifndef MACOSX_COREAUDIO
-    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
-    SDLInterruptionListener *listener = [SDLInterruptionListener new];
-    listener.device = device;
-
-    [center addObserver:listener
-               selector:@selector(audioSessionInterruption:)
-                   name:AVAudioSessionInterruptionNotification
-                 object:[AVAudioSession sharedInstance]];
-
-    /* An interruption end notification is not guaranteed to be sent if
-       we were previously interrupted... resuming if needed when the app
-       becomes active seems to be the way to go. */
-    // Note: object: below needs to be nil, as otherwise it filters by the object, and session doesn't send foreground / active notifications.
-    [center addObserver:listener
-               selector:@selector(applicationBecameActive:)
-                   name:UIApplicationDidBecomeActiveNotification
-                 object:nil];
-
-    [center addObserver:listener
-               selector:@selector(applicationBecameActive:)
-                   name:UIApplicationWillEnterForegroundNotification
-                 object:nil];
-
-    device->hidden->interruption_listener = CFBridgingRetain(listener);
-#endif
-
     return (device->hidden->thread != NULL);
 }
 
@@ -1016,8 +1116,35 @@ static void COREAUDIO_DeinitializeStart(void)
 #endif
 }
 
+static void COREAUDIO_Deinitialize(void)
+{
+#ifndef MACOSX_COREAUDIO
+    if (session_queue) {
+        dispatch_sync(session_queue, ^{});  // wait for any pending session changes.
+        session_queue = nil;
+    }
+    if (session_lock) {
+        SDL_DestroyMutex(session_lock);
+        session_lock = NULL;
+    }
+#endif
+}
+
 static bool COREAUDIO_Init(SDL_AudioDriverImpl *impl)
 {
+#ifndef MACOSX_COREAUDIO
+    session_lock = SDL_CreateMutex();
+    if (!session_lock) {
+        return false;
+    }
+    session_queue = dispatch_queue_create("SDL audio session", DISPATCH_QUEUE_SERIAL);
+    if (!session_queue) {
+        SDL_DestroyMutex(session_lock);
+        session_lock = NULL;
+        return SDL_SetError("Couldn't create audio session queue");
+    }
+#endif
+
     impl->OpenDevice = COREAUDIO_OpenDevice;
     impl->PlayDevice = COREAUDIO_PlayDevice;
     impl->GetDeviceBuf = COREAUDIO_GetDeviceBuf;
@@ -1025,6 +1152,7 @@ static bool COREAUDIO_Init(SDL_AudioDriverImpl *impl)
     impl->FlushRecording = COREAUDIO_FlushRecording;
     impl->CloseDevice = COREAUDIO_CloseDevice;
     impl->DeinitializeStart = COREAUDIO_DeinitializeStart;
+    impl->Deinitialize = COREAUDIO_Deinitialize;
 
 #ifdef MACOSX_COREAUDIO
     impl->DetectDevices = COREAUDIO_DetectDevices;

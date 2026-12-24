@@ -30,6 +30,7 @@
 #include <Cocoa/Cocoa.h>
 
 #include "../SDL_sysvideo.h"
+#include "../../core/macos/SDL_macos.h"
 
 #include "SDL_cocoaclipboard.h"
 #include "SDL_cocoaevents.h"
@@ -67,6 +68,5 @@ typedef enum
 
 // Utility functions
 extern SDL_SystemTheme Cocoa_GetSystemTheme(void);
-extern NSImage *Cocoa_CreateImage(SDL_Surface *surface);
 
 #endif // SDL_cocoavideo_h_

@@ -342,6 +342,21 @@ static EM_BOOL Emscripten_HandleWheel(int eventType, const EmscriptenWheelEvent 
         break;
     }
 
+    if (wheelEvent->mouse.ctrlKey && SDL_EventEnabled(SDL_EVENT_PINCH_UPDATE)) {
+        // Browsers emit "wheel" event with "ctrlKey" flag active when the user does a pinch gesture.
+
+        // makes touch and wheel zoom events match better
+        double scale = SDL_sqrt(deltaY > 0 ? deltaY : -deltaY); 
+        if (deltaY < 0) { scale *= -1.0; }
+        scale = SDL_pow(0.885, scale);
+
+        // We send all events as web target doesn't accumulate scale value like desktop targets.
+        SDL_SendPinch(SDL_EVENT_PINCH_BEGIN, 0, window_data->window, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f);
+        SDL_SendPinch(SDL_EVENT_PINCH_UPDATE, 0, window_data->window, (float)scale, -1.0f, -1.0f, -1.0f, -1.0f);
+        SDL_SendPinch(SDL_EVENT_PINCH_END, 0, window_data->window, 0.0f, -1.0f, -1.0f, -1.0f, -1.0f);
+        return true;
+    }
+
     SDL_SendMouseWheel(0, window_data->window, SDL_DEFAULT_MOUSE_ID, deltaX, -deltaY, SDL_MOUSEWHEEL_NORMAL);
     return SDL_EventEnabled(SDL_EVENT_MOUSE_WHEEL);
 }
@@ -467,13 +482,104 @@ static EM_BOOL Emscripten_HandleKeyPress(int eventType, const EmscriptenKeyboard
     SDL_WindowData *window_data = (SDL_WindowData *)userData;
 
     if (SDL_TextInputActive(window_data->window)) {
-        char text[5];
-        char *end = SDL_UCS4ToUTF8(keyEvent->charCode, text);
-        *end = '\0';
-        SDL_SendKeyboardText(text);
-        return EM_TRUE;
+        if (SDL_utf8strlen(keyEvent->key) == 1) {
+            SDL_SendKeyboardText(keyEvent->key);
+            return EM_TRUE;
+        }
     }
     return EM_FALSE;
+}
+
+static void Emscripten_UnlockOrientation(void)
+{
+    const bool had_screen_orientation_unlock = MAIN_THREAD_EM_ASM_INT({
+        if (!screen?.orientation?.unlock) {
+            return 0;  // not supported on this browser.
+        }
+        screen.orientation.unlock();
+        return 1;  // we don't care if it worked, we care if the API existed.
+    }) != 0;
+
+    if (!had_screen_orientation_unlock) {
+        emscripten_unlock_orientation();  // probably will work with older APIs Emscripten currently supports.
+    }
+}
+
+static void Emscripten_LockOrientation(void)
+{
+    const char *consthint = SDL_GetHint(SDL_HINT_ORIENTATIONS);
+    if (!consthint) {
+        return;  // nothing to do.
+    }
+
+    char *hint = SDL_strdup(consthint);  // need to be non-const for SDL_strtok_r to modify.
+    if (!hint) {
+        return;   // oh well.
+    }
+
+    int allowed_orientations = 0;
+    char *saveptr = NULL;
+    for (char *tok = SDL_strtok_r(hint, " ", &saveptr); tok != NULL; tok = SDL_strtok_r(NULL, " ", &saveptr)) {
+        if (SDL_strcmp(tok, "LandscapeLeft") == 0) {
+            allowed_orientations |= EMSCRIPTEN_ORIENTATION_LANDSCAPE_PRIMARY;
+        } else if (SDL_strcmp(tok, "LandscapeRight") == 0) {
+            allowed_orientations |= EMSCRIPTEN_ORIENTATION_LANDSCAPE_SECONDARY;
+        } else if (SDL_strcmp(tok, "Portrait") == 0) {
+            allowed_orientations |= EMSCRIPTEN_ORIENTATION_PORTRAIT_PRIMARY;
+        } else if (SDL_strcmp(tok, "PortraitUpsideDown") == 0) {
+            allowed_orientations |= EMSCRIPTEN_ORIENTATION_PORTRAIT_SECONDARY;
+        }
+    }
+
+    SDL_free(hint);
+
+    if (allowed_orientations) {
+        // !!! FIXME: Emscripten doesn't offer screen.orientation.lock yet:
+        // !!! FIXME: https://github.com/emscripten-core/emscripten/issues/18693
+        //#define EMSCRIPTEN_ORIENTATION_PORTRAIT_PRIMARY    1
+        //#define EMSCRIPTEN_ORIENTATION_PORTRAIT_SECONDARY  2
+        //#define EMSCRIPTEN_ORIENTATION_LANDSCAPE_PRIMARY   4
+        //#define EMSCRIPTEN_ORIENTATION_LANDSCAPE_SECONDARY 8
+        const bool had_screen_orientation_lock = MAIN_THREAD_EM_ASM_INT({
+            if (!screen?.orientation?.lock) {
+                return 0;  // not supported on this browser.
+            }
+
+            const allowed_orientations = $0;
+            let orientation = 'any';
+            switch (allowed_orientations) {
+                case 1: orientation = 'portrait-primary'; break;
+                case 2: orientation = 'portrait-secondary'; break;
+                case 3: orientation = 'portrait'; break;
+                case 4: orientation = 'landscape-primary'; break;
+                case 8: orientation = 'landscape-secondary'; break;
+                case 12: orientation = 'landscape'; break;
+                default: break;
+            }
+
+            screen.orientation.lock(orientation);
+            return 1;  // we don't care if it worked, we care if the API existed.
+        }, allowed_orientations) != 0;
+
+        if (!had_screen_orientation_lock) {
+            emscripten_lock_orientation(allowed_orientations);  // probably will work with older APIs Emscripten currently supports.
+        }
+    }
+}
+
+static void SDLCALL Emscripten_OrientationsHintChanged(void *userdata, const char *name, const char *oldValue, const char *hint)
+{
+    // Skip the initial callback when the hint callback is added
+    if (oldValue == hint) {
+        return;
+    }
+
+    // The orientation can only be locked while fullscreen, otherwise it's applied when entering fullscreen
+    EmscriptenFullscreenChangeEvent fsevent;
+    if (emscripten_get_fullscreen_status(&fsevent) == EMSCRIPTEN_RESULT_SUCCESS && fsevent.isFullscreen) {
+        Emscripten_UnlockOrientation();
+        Emscripten_LockOrientation();
+    }
 }
 
 static EM_BOOL Emscripten_HandleFullscreenChange(int eventType, const EmscriptenFullscreenChangeEvent *fullscreenChangeEvent, void *userData)
@@ -490,6 +596,25 @@ static EM_BOOL Emscripten_HandleFullscreenChange(int eventType, const Emscripten
     }
 
     SDL_UpdateFullscreenMode(window_data->window, fullscreenChangeEvent->isFullscreen, false);
+
+    // if there was a fullscreen change request while we were still animating over to the new state, fire it now that we're officially idle again.
+    bool settled = true;
+    if (window_data->queued_fullscreen_request != -1) {  // -1==nothing pending.
+        const bool want_fullscreen = (window_data->queued_fullscreen_request != 0);
+        window_data->queued_fullscreen_request = -1;
+        if (want_fullscreen != fullscreenChangeEvent->isFullscreen) {  // if we aren't already there...
+            SDL_SetWindowFullscreen(window_data->window, want_fullscreen);
+            settled = false;
+        }
+    }
+
+    if (settled) {   // not changing fullscreen mode again right now? Set up orientation locks.
+        Emscripten_UnlockOrientation();
+        if (fullscreenChangeEvent->isFullscreen) {
+            Emscripten_LockOrientation();
+        }
+
+    }
 
     return 0;
 }
@@ -605,8 +730,8 @@ static const char *Emscripten_HandleBeforeUnload(int eventType, const void *rese
 {
     /* This event will need to be handled synchronously, e.g. using
        SDL_AddEventWatch, as the page is being closed *now*. */
-    // No need to send a SDL_EVENT_QUIT, the app won't get control again.
-    SDL_SendAppEvent(SDL_EVENT_TERMINATING);
+    SDL_SendQuit();  // the app might see this if they installed an event watcher.
+    SDL_OnApplicationWillTerminate();  // calls SDL_AppQuit if appropriate, etc.
     return ""; // don't trigger confirmation dialog
 }
 
@@ -1302,6 +1427,8 @@ void Emscripten_RegisterGlobalEventHandlers(SDL_VideoDevice *device)
 
     emscripten_set_fullscreenchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, device, 0, Emscripten_HandleFullscreenChangeGlobal);
 
+    SDL_AddHintCallback(SDL_HINT_ORIENTATIONS, Emscripten_OrientationsHintChanged, NULL);
+
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, device, 0, Emscripten_HandleResizeGlobal);
 }
 
@@ -1315,6 +1442,8 @@ void Emscripten_UnregisterGlobalEventHandlers(SDL_VideoDevice *device)
     emscripten_set_pointerlockchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, NULL, 0, NULL);
 
     emscripten_set_fullscreenchange_callback(EMSCRIPTEN_EVENT_TARGET_DOCUMENT, NULL, 0, NULL);
+
+    SDL_RemoveHintCallback(SDL_HINT_ORIENTATIONS, Emscripten_OrientationsHintChanged, NULL);
 
     emscripten_set_resize_callback(EMSCRIPTEN_EVENT_TARGET_WINDOW, NULL, 0, NULL);
 }

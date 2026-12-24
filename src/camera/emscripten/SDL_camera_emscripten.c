@@ -100,6 +100,7 @@ EMSCRIPTEN_KEEPALIVE int SDLEmscriptenCameraPermissionOutcome(SDL_Camera *device
 {
     if (approved) {
         device->actual_spec.format = SDL_PIXELFORMAT_RGBA32;
+        device->actual_spec.colorspace = SDL_COLORSPACE_SRGB;
         device->actual_spec.width = w;
         device->actual_spec.height = h;
         device->actual_spec.framerate_numerator = fps;
@@ -120,7 +121,7 @@ EMSCRIPTEN_KEEPALIVE bool SDLEmscriptenThreadIterate(SDL_Camera *device) {
     return SDL_CameraThreadIterate(device);
 }
 
-static bool EMSCRIPTENCAMERA_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool EMSCRIPTENCAMERA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     MAIN_THREAD_EM_ASM({
         // Since we can't get actual specs until we make a move that prompts the user for

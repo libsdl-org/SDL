@@ -26,7 +26,7 @@
 #include "SDL_cocoavideo.h"
 
 extern bool Cocoa_InitMouse(SDL_VideoDevice *_this);
-extern NSWindow *Cocoa_GetMouseFocus();
+extern NSWindow *Cocoa_GetMouseFocus(void);
 extern void Cocoa_HandleMouseEvent(SDL_VideoDevice *_this, NSEvent *event);
 extern void Cocoa_HandleMouseWheel(SDL_Window *window, NSEvent *event);
 extern void Cocoa_HandleMouseWarp(CGFloat x, CGFloat y);
@@ -52,14 +52,18 @@ struct SDL_CursorData
 
 typedef struct
 {
-    // Whether we've seen a cursor warp since the last move event.
-    bool seenWarp;
     // What location our last cursor warp was to.
     CGFloat lastWarpX;
     CGFloat lastWarpY;
+    // When our last cursor warp happened, in event timestamp seconds.
+    double lastWarpTime;
     // What location we last saw the cursor move to.
     CGFloat lastMoveX;
     CGFloat lastMoveY;
+    // Whether we've seen a cursor warp since the last move event.
+    bool seenWarp;
+    // If we just turned on relative mode, and should skip a single mouse motion event.
+    bool justEnabledRelative;
 } SDL_MouseData;
 
 @interface NSCursor (InvisibleCursor)

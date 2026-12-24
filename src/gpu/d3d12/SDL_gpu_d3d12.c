@@ -123,7 +123,6 @@
 #define WINDOW_PROPERTY_DATA                "SDL.internal.gpu.d3d12.data"
 #define D3D_FEATURE_LEVEL_CHOICE            D3D_FEATURE_LEVEL_11_0
 #define D3D_FEATURE_LEVEL_CHOICE_STR        "11_0"
-#define MAX_ROOT_SIGNATURE_PARAMETERS         64
 #define D3D12_FENCE_UNSIGNALED_VALUE          0
 #define D3D12_FENCE_SIGNAL_VALUE              1
 // TODO: do these need to be tuned?
@@ -186,6 +185,7 @@ static const IID D3D_IID_ID3D12PipelineState = { 0x765a30f3, 0xf624, 0x4c6f, { 0
 static const IID D3D_IID_ID3D12Debug = { 0x344488b7, 0x6846, 0x474b, { 0xb9, 0x89, 0xf0, 0x27, 0x44, 0x82, 0x45, 0xe0 } };
 static const IID D3D_IID_ID3D12InfoQueue = { 0x0742a90b, 0xc387, 0x483f, { 0xb9, 0x46, 0x30, 0xa7, 0xe4, 0xe6, 0x14, 0x58 } };
 static const IID D3D_IID_ID3D12InfoQueue1 = { 0x2852dd88, 0xb484, 0x4c0c, { 0xb6, 0xb1, 0x67, 0x16, 0x85, 0x00, 0xe6, 0x00 } };
+static const IID D3D_IID_ID3D12QueryHeap = { 0x0d9658ae, 0xed45, 0x469e, {0xa6, 0x1d, 0x97, 0x0e, 0xc5, 0x83, 0xca, 0xb4 } };
 
 static const GUID D3D_CLSID_ID3D12SDKConfiguration = { 0x7cda6aca, 0xa03e, 0x49c8, { 0x94, 0x58, 0x03, 0x34, 0xd2, 0x0e, 0x07, 0xce } };
 static const GUID D3D_CLSID_ID3D12Debug = { 0xf2352aeb, 0xdd84, 0x49fe, { 0xb9, 0x7b, 0xa9, 0xdc, 0xfd, 0xcc, 0x1b, 0x4f } };
@@ -602,27 +602,10 @@ static DXGI_FORMAT SDLToD3D12_TypelessFormat[] = {
 SDL_COMPILE_TIME_ASSERT(SDLToD3D12_TypelessFormat, SDL_arraysize(SDLToD3D12_TypelessFormat) == SDL_GPU_TEXTUREFORMAT_MAX_ENUM_VALUE);
 
 #ifdef HAVE_GPU_OPENXR
-// For XR sRGB format selection - maps DXGI sRGB formats to SDL formats
-typedef struct TextureFormatPair
-{
-    DXGI_FORMAT dxgi;
-    SDL_GPUTextureFormat sdl;
-} TextureFormatPair;
-
-static TextureFormatPair SDLToD3D12_TextureFormat_SrgbOnly[] = {
-    { DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB },
-    { DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM_SRGB },
-    { DXGI_FORMAT_BC1_UNORM_SRGB, SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB },
-    { DXGI_FORMAT_BC2_UNORM_SRGB, SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB },
-    { DXGI_FORMAT_BC3_UNORM_SRGB, SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM_SRGB },
-    { DXGI_FORMAT_BC7_UNORM_SRGB, SDL_GPU_TEXTUREFORMAT_BC7_RGBA_UNORM_SRGB },
-};
-
 // Forward declarations for XR helper functions
 static bool D3D12_INTERNAL_SearchForOpenXrGpuExtension(XrExtensionProperties *found_extension);
 static XrResult D3D12_INTERNAL_GetXrGraphicsRequirements(XrInstance instance, XrSystemId systemId, D3D_FEATURE_LEVEL *minimumFeatureLevel, LUID *adapter);
 static bool D3D12_INTERNAL_GetAdapterByLuid(LUID luid, IDXGIFactory1 *factory, IDXGIAdapter1 **outAdapter);
-static bool D3D12_INTERNAL_FindXRSrgbSwapchain(int64_t *supportedFormats, Uint32 supportedFormatsCount, SDL_GPUTextureFormat *sdlFormat, DXGI_FORMAT *dxgiFormat);
 #endif /* HAVE_GPU_OPENXR */
 
 static D3D12_COMPARISON_FUNC SDLToD3D12_CompareOp[] = {
@@ -698,7 +681,8 @@ static DXGI_FORMAT SDLToD3D12_VertexFormat[] = {
     DXGI_FORMAT_R16G16_UNORM,       // USHORT2_NORM
     DXGI_FORMAT_R16G16B16A16_UNORM, // USHORT4_NORM
     DXGI_FORMAT_R16G16_FLOAT,       // HALF2
-    DXGI_FORMAT_R16G16B16A16_FLOAT  // HALF4
+    DXGI_FORMAT_R16G16B16A16_FLOAT, // HALF4
+    DXGI_FORMAT_R10G10B10A2_UNORM   // R10G10B10A2_UNORM
 };
 SDL_COMPILE_TIME_ASSERT(SDLToD3D12_VertexFormat, SDL_arraysize(SDLToD3D12_VertexFormat) == SDL_GPU_VERTEXELEMENTFORMAT_MAX_ENUM_VALUE);
 
@@ -813,7 +797,6 @@ struct D3D12StagingDescriptor
     D3D12StagingDescriptorPool *pool;
     D3D12DescriptorHeap *heap;
     D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle;
-    Uint32 cpuHandleIndex;
 };
 
 typedef struct D3D12TextureContainer
@@ -933,6 +916,10 @@ struct D3D12Renderer
     WinPixEventRuntimeFns winpixeventruntimeFns;
 #endif
     ID3D12Debug *d3d12Debug;
+#if !(defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
+    ID3D12InfoQueue *debugInfoQueue;
+    BOOL InfoQueueMessageCallbackSupported;
+#endif
     BOOL supportsTearing;
     SDL_SharedObject *d3d12_dll;
     ID3D12Device *device;
@@ -945,9 +932,6 @@ struct D3D12Renderer
     bool debug_mode;
     bool GPUUploadHeapSupported;
     bool UnrestrictedBufferTextureCopyPitchSupported;
-    // FIXME: these might not be necessary since we're not using custom heaps
-    bool UMA;
-    bool UMACacheCoherent;
     SDL_PropertiesID props;
     Uint32 allowedFramesInFlight;
 
@@ -1091,17 +1075,31 @@ struct D3D12CommandBuffer
 
     D3D12_CPU_DESCRIPTOR_HANDLE vertexSamplerTextureDescriptorHandles[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     D3D12_CPU_DESCRIPTOR_HANDLE vertexSamplerDescriptorHandles[MAX_TEXTURE_SAMPLERS_PER_STAGE];
-    D3D12_CPU_DESCRIPTOR_HANDLE vertexStorageTextureDescriptorHandles[MAX_STORAGE_TEXTURES_PER_STAGE];
-    D3D12_CPU_DESCRIPTOR_HANDLE vertexStorageBufferDescriptorHandles[MAX_STORAGE_BUFFERS_PER_STAGE];
+    D3D12_CPU_DESCRIPTOR_HANDLE vertexReadonlyStorageTextureDescriptorHandles[MAX_STORAGE_TEXTURES_PER_STAGE];
+    D3D12_CPU_DESCRIPTOR_HANDLE vertexReadonlyStorageBufferDescriptorHandles[MAX_STORAGE_BUFFERS_PER_STAGE];
+    D3D12_CPU_DESCRIPTOR_HANDLE vertexReadWriteStorageTextureDescriptorHandles[MAX_STORAGE_WRITE_TEXTURES];
+    D3D12_CPU_DESCRIPTOR_HANDLE vertexReadWriteStorageBufferDescriptorHandles[MAX_STORAGE_WRITE_BUFFERS];
 
     D3D12UniformBuffer *vertexUniformBuffers[MAX_UNIFORM_BUFFERS_PER_STAGE];
 
+    D3D12TextureSubresource *vertexReadWriteStorageTextureSubresources[MAX_STORAGE_WRITE_TEXTURES];
+    Uint32 vertexReadWriteStorageTextureSubresourceCount;
+    D3D12Buffer *vertexReadWriteStorageBuffers[MAX_STORAGE_WRITE_BUFFERS];
+    Uint32 vertexReadWriteStorageBufferCount;
+
     D3D12_CPU_DESCRIPTOR_HANDLE fragmentSamplerTextureDescriptorHandles[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     D3D12_CPU_DESCRIPTOR_HANDLE fragmentSamplerDescriptorHandles[MAX_TEXTURE_SAMPLERS_PER_STAGE];
-    D3D12_CPU_DESCRIPTOR_HANDLE fragmentStorageTextureDescriptorHandles[MAX_STORAGE_TEXTURES_PER_STAGE];
-    D3D12_CPU_DESCRIPTOR_HANDLE fragmentStorageBufferDescriptorHandles[MAX_STORAGE_BUFFERS_PER_STAGE];
+    D3D12_CPU_DESCRIPTOR_HANDLE fragmentReadonlyStorageTextureDescriptorHandles[MAX_STORAGE_TEXTURES_PER_STAGE];
+    D3D12_CPU_DESCRIPTOR_HANDLE fragmentReadonlyStorageBufferDescriptorHandles[MAX_STORAGE_BUFFERS_PER_STAGE];
+    D3D12_CPU_DESCRIPTOR_HANDLE fragmentReadWriteStorageTextureDescriptorHandles[MAX_STORAGE_WRITE_TEXTURES];
+    D3D12_CPU_DESCRIPTOR_HANDLE fragmentReadWriteStorageBufferDescriptorHandles[MAX_STORAGE_WRITE_BUFFERS];
 
     D3D12UniformBuffer *fragmentUniformBuffers[MAX_UNIFORM_BUFFERS_PER_STAGE];
+
+    D3D12TextureSubresource *fragmentReadWriteStorageTextureSubresources[MAX_STORAGE_WRITE_TEXTURES];
+    Uint32 fragmentReadWriteStorageTextureSubresourceCount;
+    D3D12Buffer *fragmentReadWriteStorageBuffers[MAX_STORAGE_WRITE_BUFFERS];
+    Uint32 fragmentReadWriteStorageBufferCount;
 
     D3D12_CPU_DESCRIPTOR_HANDLE computeSamplerTextureDescriptorHandles[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     D3D12_CPU_DESCRIPTOR_HANDLE computeSamplerDescriptorHandles[MAX_TEXTURE_SAMPLERS_PER_STAGE];
@@ -1112,13 +1110,13 @@ struct D3D12CommandBuffer
     D3D12Texture *computeReadOnlyStorageTextures[MAX_STORAGE_TEXTURES_PER_STAGE];
     D3D12Buffer *computeReadOnlyStorageBuffers[MAX_STORAGE_BUFFERS_PER_STAGE];
 
-    D3D12_CPU_DESCRIPTOR_HANDLE computeReadWriteStorageTextureDescriptorHandles[MAX_COMPUTE_WRITE_TEXTURES];
-    D3D12_CPU_DESCRIPTOR_HANDLE computeReadWriteStorageBufferDescriptorHandles[MAX_COMPUTE_WRITE_BUFFERS];
+    D3D12_CPU_DESCRIPTOR_HANDLE computeReadWriteStorageTextureDescriptorHandles[MAX_STORAGE_WRITE_TEXTURES];
+    D3D12_CPU_DESCRIPTOR_HANDLE computeReadWriteStorageBufferDescriptorHandles[MAX_STORAGE_WRITE_BUFFERS];
 
     // Track these separately because they are bound when the compute pass begins
-    D3D12TextureSubresource *computeReadWriteStorageTextureSubresources[MAX_COMPUTE_WRITE_TEXTURES];
+    D3D12TextureSubresource *computeReadWriteStorageTextureSubresources[MAX_STORAGE_WRITE_TEXTURES];
     Uint32 computeReadWriteStorageTextureSubresourceCount;
-    D3D12Buffer *computeReadWriteStorageBuffers[MAX_COMPUTE_WRITE_BUFFERS];
+    D3D12Buffer *computeReadWriteStorageBuffers[MAX_STORAGE_WRITE_BUFFERS];
     Uint32 computeReadWriteStorageBufferCount;
 
     D3D12UniformBuffer *computeUniformBuffers[MAX_UNIFORM_BUFFERS_PER_STAGE];
@@ -1148,19 +1146,33 @@ struct D3D12CommandBuffer
     D3D12TextureDownload **textureDownloads;
     Uint32 textureDownloadCount;
     Uint32 textureDownloadCapacity;
+
+    // Queries
+    ID3D12QueryHeap *occlusionQueryHeap;
+    SDL_GPUBuffer *occlusionBuffer; // optionally set by BeginRenderPass
+    Uint32 occlusionQueryOffsets[MAX_OCCLUSION_QUERIES_PER_PASS];
+    D3D12_QUERY_TYPE occlusionQueryTypes[MAX_OCCLUSION_QUERIES_PER_PASS];
+    Uint32 occlusionQueryIndices[MAX_OCCLUSION_QUERIES_PER_PASS];
+    Uint32 occlusionQueryCount;
+
+    ID3D12QueryHeap *timestampQueryHeap;
+    SDL_GPUBuffer *timestampBuffer; // optionally set by BeginRenderPass
+    Uint32 passStartTimestampOffset;
+    Uint32 passEndTimestampOffset;
 };
 
 struct D3D12Shader
 {
-    // todo cleanup
     void *bytecode;
     size_t bytecodeSize;
 
     SDL_GPUShaderStage stage;
-    Uint32 num_samplers;
+    Uint32 numSamplers;
     Uint32 numUniformBuffers;
-    Uint32 numStorageBuffers;
-    Uint32 numStorageTextures;
+    Uint32 numReadonlyStorageBuffers;
+    Uint32 numReadonlyStorageTextures;
+    Uint32 numReadWriteStorageBuffers;
+    Uint32 numReadWriteStorageTextures;
 };
 
 typedef struct D3D12GraphicsRootSignature
@@ -1169,15 +1181,19 @@ typedef struct D3D12GraphicsRootSignature
 
     Sint32 vertexSamplerRootIndex;
     Sint32 vertexSamplerTextureRootIndex;
-    Sint32 vertexStorageTextureRootIndex;
-    Sint32 vertexStorageBufferRootIndex;
+    Sint32 vertexReadonlyStorageTextureRootIndex;
+    Sint32 vertexReadonlyStorageBufferRootIndex;
+    Sint32 vertexReadWriteStorageTextureRootIndex;
+    Sint32 vertexReadWriteStorageBufferRootIndex;
 
     Sint32 vertexUniformBufferRootIndex[MAX_UNIFORM_BUFFERS_PER_STAGE];
 
     Sint32 fragmentSamplerRootIndex;
     Sint32 fragmentSamplerTextureRootIndex;
-    Sint32 fragmentStorageTextureRootIndex;
-    Sint32 fragmentStorageBufferRootIndex;
+    Sint32 fragmentReadonlyStorageTextureRootIndex;
+    Sint32 fragmentReadonlyStorageBufferRootIndex;
+    Sint32 fragmentReadWriteStorageTextureRootIndex;
+    Sint32 fragmentReadWriteStorageBufferRootIndex;
 
     Sint32 fragmentUniformBufferRootIndex[MAX_UNIFORM_BUFFERS_PER_STAGE];
 } D3D12GraphicsRootSignature;
@@ -1222,14 +1238,25 @@ struct D3D12TextureDownload
 {
     D3D12Buffer *destinationBuffer;
     D3D12Buffer *temporaryBuffer;
-    Uint32 width;
-    Uint32 height;
+    Uint32 rows;
     Uint32 depth;
     Uint32 bufferOffset;
     Uint32 bytesPerRow;
+    Uint32 rowPitch;
     Uint32 bytesPerDepthSlice;
     Uint32 alignedBytesPerRow;
 };
+
+typedef struct D3D12BufferTextureLayout
+{
+    Uint32 bytesPerRow;
+    Uint32 blockRows;
+    Uint32 bufferRowPitch;
+    Uint32 bufferSlicePitch;
+    Uint32 alignedRowPitch;
+    Uint32 alignedBytesPerSlice;
+    bool needsTemporaryBuffer;
+} D3D12BufferTextureLayout;
 
 struct D3D12Buffer
 {
@@ -1239,7 +1266,6 @@ struct D3D12Buffer
     ID3D12Resource *handle;
     D3D12StagingDescriptor uavDescriptor;
     D3D12StagingDescriptor srvDescriptor;
-    D3D12StagingDescriptor cbvDescriptor;
     D3D12_GPU_VIRTUAL_ADDRESS virtualAddress;
     Uint8 *mapPointer; // NULL except for upload buffers and fast uniform buffers
     SDL_AtomicInt referenceCount;
@@ -1258,8 +1284,6 @@ struct D3D12BufferContainer
     Uint32 bufferCapacity;
     Uint32 bufferCount;
 
-    D3D12_RESOURCE_DESC bufferDesc;
-
     char *debugName;
 };
 
@@ -1276,12 +1300,19 @@ static void D3D12_ReleaseWindow(SDL_GPURenderer *driverData, SDL_Window *window)
 static bool D3D12_Wait(SDL_GPURenderer *driverData);
 static bool D3D12_WaitForFences(SDL_GPURenderer *driverData, bool waitAll, SDL_GPUFence *const *fences, Uint32 numFences);
 static void D3D12_INTERNAL_ReleaseBlitPipelines(SDL_GPURenderer *driverData);
+static void D3D12_INTERNAL_DrainInfoQueueMessages(D3D12Renderer *renderer);
 
 // Helpers
 
 static Uint32 D3D12_INTERNAL_Align(Uint32 location, Uint32 alignment)
 {
     return (location + (alignment - 1)) & ~(alignment - 1);
+}
+
+// Block compressed footprints and copy boxes must cover whole blocks, even for mip levels smaller than a block
+static Uint32 D3D12_INTERNAL_AlignToBlock(Uint32 size, SDL_GPUTextureFormat format)
+{
+    return D3D12_INTERNAL_Align(size, Texture_GetBlockWidth(format));
 }
 
 // Xbox Hack
@@ -1389,8 +1420,6 @@ static void D3D12_INTERNAL_DestroyBuffer(
         &buffer->srvDescriptor);
     D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
         &buffer->uavDescriptor);
-    D3D12_INTERNAL_ReleaseStagingDescriptorHandle(
-        &buffer->cbvDescriptor);
 
     if (buffer->handle) {
         ID3D12Resource_Release(buffer->handle);
@@ -1641,6 +1670,13 @@ static void D3D12_INTERNAL_DestroyCommandBuffer(D3D12CommandBuffer *commandBuffe
     if (commandBuffer->commandAllocator) {
         ID3D12CommandAllocator_Release(commandBuffer->commandAllocator);
     }
+    if (commandBuffer->occlusionQueryHeap) {
+        ID3D12QueryHeap_Release(commandBuffer->occlusionQueryHeap);
+    }
+    if (commandBuffer->timestampQueryHeap) {
+        ID3D12QueryHeap_Release(commandBuffer->timestampQueryHeap);
+    }
+
     SDL_free(commandBuffer->presentDatas);
     SDL_free(commandBuffer->usedTextures);
     SDL_free(commandBuffer->usedBuffers);
@@ -1747,6 +1783,10 @@ static void D3D12_INTERNAL_DestroyRenderer(D3D12Renderer *renderer)
     if (renderer->commandQueue) {
         ID3D12CommandQueue_Release(renderer->commandQueue);
         renderer->commandQueue = NULL;
+    }
+    if (renderer->debugInfoQueue) {
+        ID3D12InfoQueue_Release(renderer->debugInfoQueue);
+        renderer->debugInfoQueue = NULL;
     }
     if (renderer->device) {
         ID3D12Device_Release(renderer->device);
@@ -1896,6 +1936,8 @@ static void D3D12_INTERNAL_TextureSubresourceBarrier(
     D3D12TextureSubresource *textureSubresource)
 {
     bool needsUAVBarrier =
+        (textureSubresource->parent->container->header.info.usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE) ||
+        (textureSubresource->parent->container->header.info.usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE) ||
         (textureSubresource->parent->container->header.info.usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) ||
         (textureSubresource->parent->container->header.info.usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);
 
@@ -1944,6 +1986,10 @@ static D3D12_RESOURCE_STATES D3D12_INTERNAL_DefaultTextureResourceState(
         return D3D12_RESOURCE_STATE_DEPTH_WRITE;
     } else if (usageFlags & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ) {
         return D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    } else if (usageFlags & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE) {
+        return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    } else if (usageFlags & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE) {
+        return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     } else if (usageFlags & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) {
         return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     } else if (usageFlags & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE) {
@@ -2007,22 +2053,42 @@ static void D3D12_INTERNAL_TextureTransitionToDefaultUsage(
 static D3D12_RESOURCE_STATES D3D12_INTERNAL_DefaultBufferResourceState(
     D3D12Buffer *buffer)
 {
+    D3D12_RESOURCE_STATES states = D3D12_RESOURCE_STATE_COMMON;
+
     if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_VERTEX) {
-        return D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
-    } else if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_INDEX) {
-        return D3D12_RESOURCE_STATE_INDEX_BUFFER;
-    } else if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_INDIRECT) {
-        return D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
-    } else if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) {
-        return D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
-    } else if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) {
-        return D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
-    } else if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE) {
-        return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
-    } else {
+        states |= D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+    }
+    if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_INDEX) {
+        states |= D3D12_RESOURCE_STATE_INDEX_BUFFER;
+    }
+    if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_INDIRECT) {
+        states |= D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+    }
+    if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) {
+        states |= D3D12_RESOURCE_STATE_ALL_SHADER_RESOURCE;
+    }
+    if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ) {
+        states |= D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    }
+    if (buffer->container->usage & SDL_GPU_BUFFERUSAGE_QUERY) {
+        states |= D3D12_RESOURCE_STATE_COPY_SOURCE;
+    }
+
+    // If no read flags are set, read-write can be the default.
+    if (!states && buffer->container->usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_WRITE) {
+        states |= D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    }
+
+    if (!states && buffer->container->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE) {
+        states |= D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    }
+
+    if (!states) {
         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Buffer has no default usage mode!");
         return D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
     }
+
+    return states;
 }
 
 static void D3D12_INTERNAL_BufferBarrier(
@@ -2037,7 +2103,8 @@ static void D3D12_INTERNAL_BufferBarrier(
         destinationState,
         buffer->handle,
         0,
-        buffer->container->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE);
+        (buffer->container->usage & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE) ||
+        (buffer->container->usage & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_WRITE));
 
     buffer->transitioned = true;
 }
@@ -2156,7 +2223,7 @@ static void D3D12_INTERNAL_SetPipelineStateName(
     ID3D12PipelineState *pipelineState,
     const char *text
 ) {
-    if (renderer->debug_mode && text != NULL) {
+    if (text != NULL) {
         WCHAR *wchar_text = WIN_UTF8ToStringW(text);
         ID3D12PipelineState_SetName(
             pipelineState,
@@ -2170,7 +2237,7 @@ static void D3D12_INTERNAL_SetResourceName(
     ID3D12Resource *resource,
     const char *text
 ) {
-    if (renderer->debug_mode && text != NULL) {
+    if (text != NULL) {
         WCHAR *wchar_text = WIN_UTF8ToStringW(text);
         ID3D12Resource_SetName(
             resource,
@@ -2187,17 +2254,15 @@ static void D3D12_SetBufferName(
     D3D12Renderer *renderer = (D3D12Renderer *)driverData;
     D3D12BufferContainer *container = (D3D12BufferContainer *)buffer;
 
-    if (renderer->debug_mode && text != NULL) {
-        SDL_free(container->debugName);
+    SDL_free(container->debugName);
 
-        container->debugName = SDL_strdup(text);
+    container->debugName = SDL_strdup(text);
 
-        for (Uint32 i = 0; i < container->bufferCount; i += 1) {
-            D3D12_INTERNAL_SetResourceName(
-                renderer,
-                container->buffers[i]->handle,
-                text);
-        }
+    for (Uint32 i = 0; i < container->bufferCount; i += 1) {
+        D3D12_INTERNAL_SetResourceName(
+            renderer,
+            container->buffers[i]->handle,
+            text);
     }
 }
 
@@ -2209,17 +2274,15 @@ static void D3D12_SetTextureName(
     D3D12Renderer *renderer = (D3D12Renderer *)driverData;
     D3D12TextureContainer *container = (D3D12TextureContainer *)texture;
 
-    if (renderer->debug_mode && text != NULL) {
-        SDL_free(container->debugName);
+    SDL_free(container->debugName);
 
-        container->debugName = SDL_strdup(text);
+    container->debugName = SDL_strdup(text);
 
-        for (Uint32 i = 0; i < container->textureCount; i += 1) {
-            D3D12_INTERNAL_SetResourceName(
-                renderer,
-                container->textures[i]->resource,
-                text);
-        }
+    for (Uint32 i = 0; i < container->textureCount; i += 1) {
+        D3D12_INTERNAL_SetResourceName(
+            renderer,
+            container->textures[i]->resource,
+            text);
     }
 }
 
@@ -2367,7 +2430,6 @@ static D3D12StagingDescriptorPool *D3D12_INTERNAL_CreateStagingDescriptorPool(
     for (Uint32 i = 0; i < STAGING_HEAP_DESCRIPTOR_COUNT; i += 1) {
         pool->freeDescriptors[i].pool = pool;
         pool->freeDescriptors[i].heap = heap;
-        pool->freeDescriptors[i].cpuHandleIndex = i;
         pool->freeDescriptors[i].cpuHandle.ptr = heap->descriptorHeapCPUStart.ptr + (i * heap->descriptorSize);
     }
 
@@ -2402,7 +2464,6 @@ static bool D3D12_INTERNAL_ExpandStagingDescriptorPool(
     for (Uint32 i = 0; i < STAGING_HEAP_DESCRIPTOR_COUNT; i += 1) {
         pool->freeDescriptors[i].pool = pool;
         pool->freeDescriptors[i].heap = heap;
-        pool->freeDescriptors[i].cpuHandleIndex = i;
         pool->freeDescriptors[i].cpuHandle.ptr = heap->descriptorHeapCPUStart.ptr + (i * heap->descriptorSize);
     }
 
@@ -2504,9 +2565,8 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
     D3D12Shader *vertexShader,
     D3D12Shader *fragmentShader)
 {
-    // FIXME: I think the max can be smaller...
-    D3D12_ROOT_PARAMETER rootParameters[MAX_ROOT_SIGNATURE_PARAMETERS];
-    D3D12_DESCRIPTOR_RANGE descriptorRanges[MAX_ROOT_SIGNATURE_PARAMETERS];
+    D3D12_ROOT_PARAMETER rootParameters[16];    // 2 stages * (1 sampler + 3 srvs + 4 cbvs)
+    D3D12_DESCRIPTOR_RANGE descriptorRanges[8]; // 2 stages * (1 sampler + 3 srvs)
     Uint32 parameterCount = 0;
     Uint32 rangeCount = 0;
     D3D12_DESCRIPTOR_RANGE descriptorRange;
@@ -2523,23 +2583,23 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
 
     d3d12GraphicsRootSignature->vertexSamplerRootIndex = -1;
     d3d12GraphicsRootSignature->vertexSamplerTextureRootIndex = -1;
-    d3d12GraphicsRootSignature->vertexStorageTextureRootIndex = -1;
-    d3d12GraphicsRootSignature->vertexStorageBufferRootIndex = -1;
+    d3d12GraphicsRootSignature->vertexReadonlyStorageTextureRootIndex = -1;
+    d3d12GraphicsRootSignature->vertexReadonlyStorageBufferRootIndex = -1;
 
     d3d12GraphicsRootSignature->fragmentSamplerRootIndex = -1;
     d3d12GraphicsRootSignature->fragmentSamplerTextureRootIndex = -1;
-    d3d12GraphicsRootSignature->fragmentStorageTextureRootIndex = -1;
-    d3d12GraphicsRootSignature->fragmentStorageBufferRootIndex = -1;
+    d3d12GraphicsRootSignature->fragmentReadonlyStorageTextureRootIndex = -1;
+    d3d12GraphicsRootSignature->fragmentReadonlyStorageBufferRootIndex = -1;
 
     for (Uint32 i = 0; i < MAX_UNIFORM_BUFFERS_PER_STAGE; i += 1) {
         d3d12GraphicsRootSignature->vertexUniformBufferRootIndex[i] = -1;
         d3d12GraphicsRootSignature->fragmentUniformBufferRootIndex[i] = -1;
     }
 
-    if (vertexShader->num_samplers > 0) {
+    if (vertexShader->numSamplers > 0) {
         // Vertex Samplers
         descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
-        descriptorRange.NumDescriptors = vertexShader->num_samplers;
+        descriptorRange.NumDescriptors = vertexShader->numSamplers;
         descriptorRange.BaseShaderRegister = 0;
         descriptorRange.RegisterSpace = 0;
         descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
@@ -2555,7 +2615,7 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         parameterCount += 1;
 
         descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        descriptorRange.NumDescriptors = vertexShader->num_samplers;
+        descriptorRange.NumDescriptors = vertexShader->numSamplers;
         descriptorRange.BaseShaderRegister = 0;
         descriptorRange.RegisterSpace = 0;
         descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
@@ -2571,11 +2631,11 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         parameterCount += 1;
     }
 
-    if (vertexShader->numStorageTextures) {
+    if (vertexShader->numReadonlyStorageTextures) {
         // Vertex storage textures
         descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        descriptorRange.NumDescriptors = vertexShader->numStorageTextures;
-        descriptorRange.BaseShaderRegister = vertexShader->num_samplers;
+        descriptorRange.NumDescriptors = vertexShader->numReadonlyStorageTextures;
+        descriptorRange.BaseShaderRegister = vertexShader->numSamplers;
         descriptorRange.RegisterSpace = 0;
         descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         descriptorRanges[rangeCount] = descriptorRange;
@@ -2585,17 +2645,16 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         rootParameter.DescriptorTable.pDescriptorRanges = &descriptorRanges[rangeCount];
         rootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
         rootParameters[parameterCount] = rootParameter;
-        d3d12GraphicsRootSignature->vertexStorageTextureRootIndex = parameterCount;
+        d3d12GraphicsRootSignature->vertexReadonlyStorageTextureRootIndex = parameterCount;
         rangeCount += 1;
         parameterCount += 1;
     }
 
-    if (vertexShader->numStorageBuffers) {
-
+    if (vertexShader->numReadonlyStorageBuffers) {
         // Vertex storage buffers
         descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        descriptorRange.NumDescriptors = vertexShader->numStorageBuffers;
-        descriptorRange.BaseShaderRegister = vertexShader->num_samplers + vertexShader->numStorageTextures;
+        descriptorRange.NumDescriptors = vertexShader->numReadonlyStorageBuffers;
+        descriptorRange.BaseShaderRegister = vertexShader->numSamplers + vertexShader->numReadonlyStorageTextures;
         descriptorRange.RegisterSpace = 0;
         descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         descriptorRanges[rangeCount] = descriptorRange;
@@ -2605,7 +2664,43 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         rootParameter.DescriptorTable.pDescriptorRanges = &descriptorRanges[rangeCount];
         rootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
         rootParameters[parameterCount] = rootParameter;
-        d3d12GraphicsRootSignature->vertexStorageBufferRootIndex = parameterCount;
+        d3d12GraphicsRootSignature->vertexReadonlyStorageBufferRootIndex = parameterCount;
+        rangeCount += 1;
+        parameterCount += 1;
+    }
+
+    if (vertexShader->numReadWriteStorageTextures) {
+        descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+        descriptorRange.NumDescriptors = vertexShader->numReadWriteStorageTextures;
+        descriptorRange.BaseShaderRegister = 0;
+        descriptorRange.RegisterSpace = 0;
+        descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        descriptorRanges[rangeCount] = descriptorRange;
+
+        rootParameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rootParameter.DescriptorTable.NumDescriptorRanges = 1;
+        rootParameter.DescriptorTable.pDescriptorRanges = &descriptorRanges[rangeCount];
+        rootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+        rootParameters[parameterCount] = rootParameter;
+        d3d12GraphicsRootSignature->vertexReadWriteStorageTextureRootIndex = parameterCount;
+        rangeCount += 1;
+        parameterCount += 1;
+    }
+
+    if (vertexShader->numReadWriteStorageBuffers) {
+        descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+        descriptorRange.NumDescriptors = vertexShader->numReadWriteStorageBuffers;
+        descriptorRange.BaseShaderRegister = vertexShader->numReadWriteStorageTextures;
+        descriptorRange.RegisterSpace = 0;
+        descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        descriptorRanges[rangeCount] = descriptorRange;
+
+        rootParameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rootParameter.DescriptorTable.NumDescriptorRanges = 1;
+        rootParameter.DescriptorTable.pDescriptorRanges = &descriptorRanges[rangeCount];
+        rootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+        rootParameters[parameterCount] = rootParameter;
+        d3d12GraphicsRootSignature->vertexReadWriteStorageBufferRootIndex = parameterCount;
         rangeCount += 1;
         parameterCount += 1;
     }
@@ -2621,10 +2716,10 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         parameterCount += 1;
     }
 
-    if (fragmentShader->num_samplers) {
+    if (fragmentShader->numSamplers) {
         // Fragment Samplers
         descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SAMPLER;
-        descriptorRange.NumDescriptors = fragmentShader->num_samplers;
+        descriptorRange.NumDescriptors = fragmentShader->numSamplers;
         descriptorRange.BaseShaderRegister = 0;
         descriptorRange.RegisterSpace = 2;
         descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
@@ -2640,7 +2735,7 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         parameterCount += 1;
 
         descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        descriptorRange.NumDescriptors = fragmentShader->num_samplers;
+        descriptorRange.NumDescriptors = fragmentShader->numSamplers;
         descriptorRange.BaseShaderRegister = 0;
         descriptorRange.RegisterSpace = 2;
         descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
@@ -2656,11 +2751,11 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         parameterCount += 1;
     }
 
-    if (fragmentShader->numStorageTextures) {
+    if (fragmentShader->numReadonlyStorageTextures) {
         // Fragment Storage Textures
         descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        descriptorRange.NumDescriptors = fragmentShader->numStorageTextures;
-        descriptorRange.BaseShaderRegister = fragmentShader->num_samplers;
+        descriptorRange.NumDescriptors = fragmentShader->numReadonlyStorageTextures;
+        descriptorRange.BaseShaderRegister = fragmentShader->numSamplers;
         descriptorRange.RegisterSpace = 2;
         descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         descriptorRanges[rangeCount] = descriptorRange;
@@ -2670,16 +2765,16 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         rootParameter.DescriptorTable.pDescriptorRanges = &descriptorRanges[rangeCount];
         rootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         rootParameters[parameterCount] = rootParameter;
-        d3d12GraphicsRootSignature->fragmentStorageTextureRootIndex = parameterCount;
+        d3d12GraphicsRootSignature->fragmentReadonlyStorageTextureRootIndex = parameterCount;
         rangeCount += 1;
         parameterCount += 1;
     }
 
-    if (fragmentShader->numStorageBuffers) {
+    if (fragmentShader->numReadonlyStorageBuffers) {
         // Fragment Storage Buffers
         descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        descriptorRange.NumDescriptors = fragmentShader->numStorageBuffers;
-        descriptorRange.BaseShaderRegister = fragmentShader->num_samplers + fragmentShader->numStorageTextures;
+        descriptorRange.NumDescriptors = fragmentShader->numReadonlyStorageBuffers;
+        descriptorRange.BaseShaderRegister = fragmentShader->numSamplers + fragmentShader->numReadonlyStorageTextures;
         descriptorRange.RegisterSpace = 2;
         descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
         descriptorRanges[rangeCount] = descriptorRange;
@@ -2689,7 +2784,43 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         rootParameter.DescriptorTable.pDescriptorRanges = &descriptorRanges[rangeCount];
         rootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         rootParameters[parameterCount] = rootParameter;
-        d3d12GraphicsRootSignature->fragmentStorageBufferRootIndex = parameterCount;
+        d3d12GraphicsRootSignature->fragmentReadonlyStorageBufferRootIndex = parameterCount;
+        rangeCount += 1;
+        parameterCount += 1;
+    }
+
+    if (fragmentShader->numReadWriteStorageTextures) {
+        descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+        descriptorRange.NumDescriptors = fragmentShader->numReadWriteStorageTextures;
+        descriptorRange.BaseShaderRegister = 0;
+        descriptorRange.RegisterSpace = 2;
+        descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        descriptorRanges[rangeCount] = descriptorRange;
+
+        rootParameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rootParameter.DescriptorTable.NumDescriptorRanges = 1;
+        rootParameter.DescriptorTable.pDescriptorRanges = &descriptorRanges[rangeCount];
+        rootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        rootParameters[parameterCount] = rootParameter;
+        d3d12GraphicsRootSignature->fragmentReadWriteStorageTextureRootIndex = parameterCount;
+        rangeCount += 1;
+        parameterCount += 1;
+    }
+
+    if (fragmentShader->numReadWriteStorageBuffers) {
+        descriptorRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+        descriptorRange.NumDescriptors = fragmentShader->numReadWriteStorageBuffers;
+        descriptorRange.BaseShaderRegister = fragmentShader->numReadWriteStorageTextures;
+        descriptorRange.RegisterSpace = 2;
+        descriptorRange.OffsetInDescriptorsFromTableStart = D3D12_DESCRIPTOR_RANGE_OFFSET_APPEND;
+        descriptorRanges[rangeCount] = descriptorRange;
+
+        rootParameter.ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        rootParameter.DescriptorTable.NumDescriptorRanges = 1;
+        rootParameter.DescriptorTable.pDescriptorRanges = &descriptorRanges[rangeCount];
+        rootParameter.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        rootParameters[parameterCount] = rootParameter;
+        d3d12GraphicsRootSignature->fragmentReadWriteStorageBufferRootIndex = parameterCount;
         rangeCount += 1;
         parameterCount += 1;
     }
@@ -2705,10 +2836,6 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
         parameterCount += 1;
     }
 
-    // FIXME: shouldn't have to assert here
-    SDL_assert(parameterCount <= MAX_ROOT_SIGNATURE_PARAMETERS);
-    SDL_assert(rangeCount <= MAX_ROOT_SIGNATURE_PARAMETERS);
-
     // Create the root signature description
     D3D12_ROOT_SIGNATURE_DESC rootSignatureDesc;
     rootSignatureDesc.NumParameters = parameterCount;
@@ -2720,7 +2847,11 @@ static D3D12GraphicsRootSignature *D3D12_INTERNAL_CreateGraphicsRootSignature(
     // Serialize the root signature
     ID3DBlob *serializedRootSignature;
     ID3DBlob *errorBlob;
-    HRESULT res = renderer->pD3D12SerializeRootSignature(&rootSignatureDesc, D3D_ROOT_SIGNATURE_VERSION_1, &serializedRootSignature, &errorBlob);
+    HRESULT res = renderer->pD3D12SerializeRootSignature(
+        &rootSignatureDesc,
+        D3D_ROOT_SIGNATURE_VERSION_1,
+        &serializedRootSignature,
+        &errorBlob);
 
     if (FAILED(res)) {
         if (errorBlob) {
@@ -2797,9 +2928,8 @@ static D3D12ComputeRootSignature *D3D12_INTERNAL_CreateComputeRootSignature(
     D3D12Renderer *renderer,
     const SDL_GPUComputePipelineCreateInfo *createInfo)
 {
-    // FIXME: I think the max can be smaller...
-    D3D12_ROOT_PARAMETER rootParameters[MAX_ROOT_SIGNATURE_PARAMETERS];
-    D3D12_DESCRIPTOR_RANGE descriptorRanges[MAX_ROOT_SIGNATURE_PARAMETERS];
+    D3D12_ROOT_PARAMETER rootParameters[10];    // 1 sampler + 3 srvs + 2 uavs + 4 cbvs
+    D3D12_DESCRIPTOR_RANGE descriptorRanges[6]; // 1 sampler + 3 srvs + 2 uavs
     Uint32 parameterCount = 0;
     Uint32 rangeCount = 0;
     D3D12_DESCRIPTOR_RANGE descriptorRange;
@@ -3051,7 +3181,7 @@ static SDL_GPUComputePipeline *D3D12_CreateComputePipeline(
     computePipeline->header.numUniformBuffers = createinfo->num_uniform_buffers;
     SDL_SetAtomicInt(&computePipeline->referenceCount, 0);
 
-    if (renderer->debug_mode && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING)) {
+    if (SDL_HasProperty(createinfo->props, SDL_PROP_GPU_COMPUTEPIPELINE_CREATE_NAME_STRING)) {
         D3D12_INTERNAL_SetPipelineStateName(
             renderer,
             computePipeline->pipelineState,
@@ -3061,25 +3191,13 @@ static SDL_GPUComputePipeline *D3D12_CreateComputePipeline(
     return (SDL_GPUComputePipeline *)computePipeline;
 }
 
-static bool D3D12_INTERNAL_ConvertRasterizerState(SDL_GPURasterizerState rasterizerState, D3D12_RASTERIZER_DESC *desc)
+static void D3D12_INTERNAL_ConvertRasterizerState(
+    SDL_GPURasterizerState rasterizerState,
+    D3D12_RASTERIZER_DESC *desc)
 {
-    if (!desc) {
-        return false;
-    }
-
     desc->FillMode = SDLToD3D12_FillMode[rasterizerState.fill_mode];
     desc->CullMode = SDLToD3D12_CullMode[rasterizerState.cull_mode];
-
-    switch (rasterizerState.front_face) {
-    case SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE:
-        desc->FrontCounterClockwise = TRUE;
-        break;
-    case SDL_GPU_FRONTFACE_CLOCKWISE:
-        desc->FrontCounterClockwise = FALSE;
-        break;
-    default:
-        return false;
-    }
+    desc->FrontCounterClockwise = (rasterizerState.front_face == SDL_GPU_FRONTFACE_COUNTER_CLOCKWISE);
 
     if (rasterizerState.enable_depth_bias) {
         desc->DepthBias = SDL_lroundf(rasterizerState.depth_bias_constant_factor);
@@ -3096,68 +3214,42 @@ static bool D3D12_INTERNAL_ConvertRasterizerState(SDL_GPURasterizerState rasteri
     desc->AntialiasedLineEnable = FALSE;
     desc->ForcedSampleCount = 0;
     desc->ConservativeRaster = D3D12_CONSERVATIVE_RASTERIZATION_MODE_OFF;
-
-    return true;
 }
 
-static bool D3D12_INTERNAL_ConvertBlendState(
+static void D3D12_INTERNAL_ConvertBlendState(
     const SDL_GPUGraphicsPipelineCreateInfo *pipelineInfo,
     D3D12_BLEND_DESC *blendDesc)
 {
-    if (!blendDesc) {
-        return false;
-    }
-
     SDL_zerop(blendDesc);
     blendDesc->AlphaToCoverageEnable = pipelineInfo->multisample_state.enable_alpha_to_coverage;
-    blendDesc->IndependentBlendEnable = FALSE;
+    blendDesc->IndependentBlendEnable = TRUE;
 
-    for (UINT i = 0; i < MAX_COLOR_TARGET_BINDINGS; i += 1) {
+    for (Uint32 i = 0; i < pipelineInfo->target_info.num_color_targets; i += 1) {
+        SDL_GPUColorTargetBlendState sdlBlendState = pipelineInfo->target_info.color_target_descriptions[i].blend_state;
+        SDL_GPUColorComponentFlags colorWriteMask = sdlBlendState.enable_color_write_mask ?
+            sdlBlendState.color_write_mask :
+            0xF;
+
         D3D12_RENDER_TARGET_BLEND_DESC rtBlendDesc;
-        rtBlendDesc.BlendEnable = FALSE;
+        rtBlendDesc.BlendEnable = sdlBlendState.enable_blend;
         rtBlendDesc.LogicOpEnable = FALSE;
-        rtBlendDesc.SrcBlend = D3D12_BLEND_ONE;
-        rtBlendDesc.DestBlend = D3D12_BLEND_ZERO;
-        rtBlendDesc.BlendOp = D3D12_BLEND_OP_ADD;
-        rtBlendDesc.SrcBlendAlpha = D3D12_BLEND_ONE;
-        rtBlendDesc.DestBlendAlpha = D3D12_BLEND_ZERO;
-        rtBlendDesc.BlendOpAlpha = D3D12_BLEND_OP_ADD;
+        rtBlendDesc.SrcBlend = SDLToD3D12_BlendFactor[sdlBlendState.src_color_blendfactor];
+        rtBlendDesc.DestBlend = SDLToD3D12_BlendFactor[sdlBlendState.dst_color_blendfactor];
+        rtBlendDesc.BlendOp = SDLToD3D12_BlendOp[sdlBlendState.color_blend_op];
+        rtBlendDesc.SrcBlendAlpha = SDLToD3D12_BlendFactorAlpha[sdlBlendState.src_alpha_blendfactor];
+        rtBlendDesc.DestBlendAlpha = SDLToD3D12_BlendFactorAlpha[sdlBlendState.dst_alpha_blendfactor];
+        rtBlendDesc.BlendOpAlpha = SDLToD3D12_BlendOp[sdlBlendState.alpha_blend_op];
         rtBlendDesc.LogicOp = D3D12_LOGIC_OP_NOOP;
-        rtBlendDesc.RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
-
-        // If target_info has more blend states, you can set IndependentBlendEnable to TRUE and assign different blend states to each render target slot
-        if (i < pipelineInfo->target_info.num_color_targets) {
-            SDL_GPUColorTargetBlendState sdlBlendState = pipelineInfo->target_info.color_target_descriptions[i].blend_state;
-            SDL_GPUColorComponentFlags colorWriteMask = sdlBlendState.enable_color_write_mask ?
-                sdlBlendState.color_write_mask :
-                0xF;
-
-            rtBlendDesc.BlendEnable = sdlBlendState.enable_blend;
-            rtBlendDesc.SrcBlend = SDLToD3D12_BlendFactor[sdlBlendState.src_color_blendfactor];
-            rtBlendDesc.DestBlend = SDLToD3D12_BlendFactor[sdlBlendState.dst_color_blendfactor];
-            rtBlendDesc.BlendOp = SDLToD3D12_BlendOp[sdlBlendState.color_blend_op];
-            rtBlendDesc.SrcBlendAlpha = SDLToD3D12_BlendFactorAlpha[sdlBlendState.src_alpha_blendfactor];
-            rtBlendDesc.DestBlendAlpha = SDLToD3D12_BlendFactorAlpha[sdlBlendState.dst_alpha_blendfactor];
-            rtBlendDesc.BlendOpAlpha = SDLToD3D12_BlendOp[sdlBlendState.alpha_blend_op];
-            rtBlendDesc.RenderTargetWriteMask = colorWriteMask;
-
-            if (i > 0) {
-                blendDesc->IndependentBlendEnable = TRUE;
-            }
-        }
+        rtBlendDesc.RenderTargetWriteMask = colorWriteMask;
 
         blendDesc->RenderTarget[i] = rtBlendDesc;
     }
-
-    return true;
 }
 
-static bool D3D12_INTERNAL_ConvertDepthStencilState(SDL_GPUDepthStencilState depthStencilState, D3D12_DEPTH_STENCIL_DESC *desc)
+static void D3D12_INTERNAL_ConvertDepthStencilState(
+    SDL_GPUDepthStencilState depthStencilState,
+    D3D12_DEPTH_STENCIL_DESC *desc)
 {
-    if (desc == NULL) {
-        return false;
-    }
-
     desc->DepthEnable = depthStencilState.enable_depth_test == true ? TRUE : FALSE;
     desc->DepthWriteMask = depthStencilState.enable_depth_write == true ? D3D12_DEPTH_WRITE_MASK_ALL : D3D12_DEPTH_WRITE_MASK_ZERO;
     desc->DepthFunc = SDLToD3D12_CompareOp[depthStencilState.compare_op];
@@ -3174,31 +3266,25 @@ static bool D3D12_INTERNAL_ConvertDepthStencilState(SDL_GPUDepthStencilState dep
     desc->BackFace.StencilDepthFailOp = SDLToD3D12_StencilOp[depthStencilState.back_stencil_state.depth_fail_op];
     desc->BackFace.StencilPassOp = SDLToD3D12_StencilOp[depthStencilState.back_stencil_state.pass_op];
     desc->BackFace.StencilFunc = SDLToD3D12_CompareOp[depthStencilState.back_stencil_state.compare_op];
-
-    return true;
 }
 
-static bool D3D12_INTERNAL_ConvertVertexInputState(SDL_GPUVertexInputState vertexInputState, D3D12_INPUT_ELEMENT_DESC *desc, const char *semantic)
+static void D3D12_INTERNAL_ConvertVertexInputState(
+    SDL_GPUVertexInputState vertexInputState,
+    D3D12_INPUT_ELEMENT_DESC *desc,
+    const char *semantic)
 {
-    if (desc == NULL || vertexInputState.num_vertex_attributes == 0) {
-        return false;
-    }
-
     for (Uint32 i = 0; i < vertexInputState.num_vertex_attributes; i += 1) {
         SDL_GPUVertexAttribute attribute = vertexInputState.vertex_attributes[i];
+        SDL_GPUVertexInputRate inputRate = vertexInputState.vertex_buffer_descriptions[attribute.buffer_slot].input_rate;
 
         desc[i].SemanticName = semantic;
         desc[i].SemanticIndex = attribute.location;
         desc[i].Format = SDLToD3D12_VertexFormat[attribute.format];
         desc[i].InputSlot = attribute.buffer_slot;
         desc[i].AlignedByteOffset = attribute.offset;
-        desc[i].InputSlotClass = SDLToD3D12_InputRate[vertexInputState.vertex_buffer_descriptions[attribute.buffer_slot].input_rate];
-        desc[i].InstanceDataStepRate = (vertexInputState.vertex_buffer_descriptions[attribute.buffer_slot].input_rate == SDL_GPU_VERTEXINPUTRATE_INSTANCE)
-            ? 1
-            : 0;
+        desc[i].InputSlotClass = SDLToD3D12_InputRate[inputRate];
+        desc[i].InstanceDataStepRate = (inputRate == SDL_GPU_VERTEXINPUTRATE_INSTANCE) ? 1 : 0;
     }
-
-    return true;
 }
 
 static bool D3D12_INTERNAL_AssignStagingDescriptorHandle(
@@ -3261,15 +3347,9 @@ static SDL_GPUGraphicsPipeline *D3D12_CreateGraphicsPipeline(
 
     psoDesc.PrimitiveTopologyType = SDLToD3D12_PrimitiveTopologyType[createinfo->primitive_type];
 
-    if (!D3D12_INTERNAL_ConvertRasterizerState(createinfo->rasterizer_state, &psoDesc.RasterizerState)) {
-        return NULL;
-    }
-    if (!D3D12_INTERNAL_ConvertBlendState(createinfo, &psoDesc.BlendState)) {
-        return NULL;
-    }
-    if (!D3D12_INTERNAL_ConvertDepthStencilState(createinfo->depth_stencil_state, &psoDesc.DepthStencilState)) {
-        return NULL;
-    }
+    D3D12_INTERNAL_ConvertRasterizerState(createinfo->rasterizer_state, &psoDesc.RasterizerState);
+    D3D12_INTERNAL_ConvertBlendState(createinfo, &psoDesc.BlendState);
+    D3D12_INTERNAL_ConvertDepthStencilState(createinfo->depth_stencil_state, &psoDesc.DepthStencilState);
 
     D3D12GraphicsPipeline *pipeline = (D3D12GraphicsPipeline *)SDL_calloc(1, sizeof(D3D12GraphicsPipeline));
     if (!pipeline) {
@@ -3279,6 +3359,9 @@ static SDL_GPUGraphicsPipeline *D3D12_CreateGraphicsPipeline(
     psoDesc.SampleMask = 0xFFFFFFFF;
     psoDesc.SampleDesc.Count = SDLToD3D12_SampleCount[createinfo->multisample_state.sample_count];
     psoDesc.SampleDesc.Quality = (createinfo->multisample_state.sample_count > SDL_GPU_SAMPLECOUNT_1) ? D3D12_STANDARD_MULTISAMPLE_PATTERN : 0;
+    if (createinfo->multisample_state.sample_count > SDL_GPU_SAMPLECOUNT_1) {
+        psoDesc.RasterizerState.MultisampleEnable = TRUE;
+    }
 
     if (createinfo->target_info.has_depth_stencil_target) {
         psoDesc.DSVFormat = SDLToD3D12_DepthFormat[createinfo->target_info.depth_stencil_format];
@@ -3329,19 +3412,23 @@ static SDL_GPUGraphicsPipeline *D3D12_CreateGraphicsPipeline(
 
     pipeline->primitiveType = createinfo->primitive_type;
 
-    pipeline->header.num_vertex_samplers = vertShader->num_samplers;
-    pipeline->header.num_vertex_storage_textures = vertShader->numStorageTextures;
-    pipeline->header.num_vertex_storage_buffers = vertShader->numStorageBuffers;
+    pipeline->header.num_vertex_samplers = vertShader->numSamplers;
+    pipeline->header.num_vertex_readonly_storage_textures = vertShader->numReadonlyStorageTextures;
+    pipeline->header.num_vertex_readonly_storage_buffers = vertShader->numReadonlyStorageBuffers;
+    pipeline->header.num_vertex_readwrite_storage_textures = vertShader->numReadWriteStorageTextures;
+    pipeline->header.num_vertex_readwrite_storage_buffers = vertShader->numReadWriteStorageBuffers;
     pipeline->header.num_vertex_uniform_buffers = vertShader->numUniformBuffers;
 
-    pipeline->header.num_fragment_samplers = fragShader->num_samplers;
-    pipeline->header.num_fragment_storage_textures = fragShader->numStorageTextures;
-    pipeline->header.num_fragment_storage_buffers = fragShader->numStorageBuffers;
+    pipeline->header.num_fragment_samplers = fragShader->numSamplers;
+    pipeline->header.num_fragment_readonly_storage_textures = fragShader->numReadonlyStorageTextures;
+    pipeline->header.num_fragment_readonly_storage_buffers = fragShader->numReadonlyStorageBuffers;
+    pipeline->header.num_fragment_readwrite_storage_textures = fragShader->numReadWriteStorageTextures;
+    pipeline->header.num_fragment_readwrite_storage_buffers = fragShader->numReadWriteStorageBuffers;
     pipeline->header.num_fragment_uniform_buffers = fragShader->numUniformBuffers;
 
     SDL_SetAtomicInt(&pipeline->referenceCount, 0);
 
-    if (renderer->debug_mode && SDL_HasProperty(createinfo->props, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING)) {
+    if (SDL_HasProperty(createinfo->props, SDL_PROP_GPU_GRAPHICSPIPELINE_CREATE_NAME_STRING)) {
         D3D12_INTERNAL_SetPipelineStateName(
             renderer,
             pipeline->pipelineState,
@@ -3401,7 +3488,7 @@ static SDL_GPUSampler *D3D12_CreateSampler(
 
 static SDL_GPUShader *D3D12_CreateShader(
     SDL_GPURenderer *driverData,
-    const SDL_GPUShaderCreateInfo *createinfo)
+    const SDL_GPUShaderCreateInfo2 *createinfo)
 {
     D3D12Renderer *renderer = (D3D12Renderer *)driverData;
     void *bytecode;
@@ -3423,9 +3510,11 @@ static SDL_GPUShader *D3D12_CreateShader(
         return NULL;
     }
     shader->stage = createinfo->stage;
-    shader->num_samplers = createinfo->num_samplers;
-    shader->numStorageBuffers = createinfo->num_storage_buffers;
-    shader->numStorageTextures = createinfo->num_storage_textures;
+    shader->numSamplers = createinfo->num_samplers;
+    shader->numReadonlyStorageBuffers = createinfo->num_readonly_storage_buffers;
+    shader->numReadonlyStorageTextures = createinfo->num_readonly_storage_textures;
+    shader->numReadWriteStorageBuffers = createinfo->num_readwrite_storage_buffers;
+    shader->numReadWriteStorageTextures = createinfo->num_readwrite_storage_textures;
     shader->numUniformBuffers = createinfo->num_uniform_buffers;
 
     shader->bytecode = bytecode;
@@ -3457,6 +3546,8 @@ static D3D12Texture *D3D12_INTERNAL_CreateTexture(
         (createinfo->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ) ||
         (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ);
     bool needsUAV =
+        (createinfo->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE) ||
+        (createinfo->usage & SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_SIMULTANEOUS_READ_WRITE) ||
         (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) ||
         (createinfo->usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE);
     HRESULT res;
@@ -3585,6 +3676,9 @@ static D3D12Texture *D3D12_INTERNAL_CreateTexture(
             srvDesc.Texture3D.MipLevels = createinfo->num_levels;
             srvDesc.Texture3D.MostDetailedMip = 0;
             srvDesc.Texture3D.ResourceMinLODClamp = 0; // default behavior
+        } else if (createinfo->sample_count > SDL_GPU_SAMPLECOUNT_1) {
+            srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2DMS;
+            srvDesc.Texture2DMS.UnusedField_NothingToDefine = 0;
         } else {
             srvDesc.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
             srvDesc.Texture2D.MipLevels = createinfo->num_levels;
@@ -3809,7 +3903,6 @@ static D3D12Buffer *D3D12_INTERNAL_CreateBuffer(
     ID3D12Resource *handle;
     D3D12_UNORDERED_ACCESS_VIEW_DESC uavDesc;
     D3D12_SHADER_RESOURCE_VIEW_DESC srvDesc;
-    D3D12_CONSTANT_BUFFER_VIEW_DESC cbvDesc;
     D3D12_HEAP_PROPERTIES heapProperties;
     D3D12_RESOURCE_DESC desc;
     D3D12_HEAP_FLAGS heapFlags = (D3D12_HEAP_FLAGS)0;
@@ -3823,7 +3916,8 @@ static D3D12Buffer *D3D12_INTERNAL_CreateBuffer(
         return NULL;
     }
 
-    if (usageFlags & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE) {
+    if ((usageFlags & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_WRITE) ||
+        (usageFlags & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE)) {
         resourceFlags |= D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
     }
 #if (defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
@@ -3901,9 +3995,9 @@ static D3D12Buffer *D3D12_INTERNAL_CreateBuffer(
 
     buffer->uavDescriptor.heap = NULL;
     buffer->srvDescriptor.heap = NULL;
-    buffer->cbvDescriptor.heap = NULL;
 
-    if (usageFlags & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE) {
+    if ((usageFlags & SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_WRITE) ||
+        (usageFlags & SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_WRITE)) {
         D3D12_INTERNAL_AssignStagingDescriptorHandle(
             renderer,
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
@@ -3948,23 +4042,6 @@ static D3D12Buffer *D3D12_INTERNAL_CreateBuffer(
             handle,
             &srvDesc,
             buffer->srvDescriptor.cpuHandle);
-    }
-
-    // FIXME: we may not need a CBV since we use root descriptors
-    if (type == D3D12_BUFFER_TYPE_UNIFORM) {
-        D3D12_INTERNAL_AssignStagingDescriptorHandle(
-            renderer,
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
-            &buffer->cbvDescriptor);
-
-        cbvDesc.BufferLocation = ID3D12Resource_GetGPUVirtualAddress(handle);
-        cbvDesc.SizeInBytes = size;
-
-        // Create CBV
-        ID3D12Device_CreateConstantBufferView(
-            renderer->device,
-            &cbvDesc,
-            buffer->cbvDescriptor.cpuHandle);
     }
 
     buffer->virtualAddress = 0;
@@ -4393,13 +4470,6 @@ static void D3D12_INTERNAL_CycleActiveBuffer(
     container->bufferCount += 1;
 
     container->activeBuffer = buffer;
-
-    if (renderer->debug_mode && container->debugName != NULL) {
-        D3D12_INTERNAL_SetResourceName(
-            renderer,
-            container->activeBuffer->handle,
-            container->debugName);
-    }
 }
 
 static D3D12Buffer *D3D12_INTERNAL_PrepareBufferForWrite(
@@ -4426,19 +4496,21 @@ static D3D12Buffer *D3D12_INTERNAL_PrepareBufferForWrite(
 
 static void D3D12_BeginRenderPass(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPUColorTargetInfo *colorTargetInfos,
-    Uint32 numColorTargets,
-    const SDL_GPUDepthStencilTargetInfo *depthStencilTargetInfo)
+    const SDL_GPURenderPassInfo *renderPassInfo)
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
 
     Uint32 framebufferWidth = SDL_MAX_UINT32;
     Uint32 framebufferHeight = SDL_MAX_UINT32;
 
+    Uint32 numColorTargets = renderPassInfo->num_color_targets;
+    const SDL_GPUColorTargetInfo *colorTargetInfos = renderPassInfo->color_target_infos;
+    const SDL_GPUDepthStencilTargetInfo2 *depthStencilTargetInfo = renderPassInfo->depth_stencil_target_info;
+
     for (Uint32 i = 0; i < numColorTargets; i += 1) {
         D3D12TextureContainer *container = (D3D12TextureContainer *)colorTargetInfos[i].texture;
-        Uint32 h = container->header.info.height >> colorTargetInfos[i].mip_level;
-        Uint32 w = container->header.info.width >> colorTargetInfos[i].mip_level;
+        Uint32 h = SDL_max(1u, container->header.info.height >> colorTargetInfos[i].mip_level);
+        Uint32 w = SDL_max(1u, container->header.info.width >> colorTargetInfos[i].mip_level);
 
         // The framebuffer cannot be larger than the smallest target.
 
@@ -4454,8 +4526,8 @@ static void D3D12_BeginRenderPass(
     if (depthStencilTargetInfo != NULL) {
         D3D12TextureContainer *container = (D3D12TextureContainer *)depthStencilTargetInfo->texture;
 
-        Uint32 h = container->header.info.height >> depthStencilTargetInfo->mip_level;
-        Uint32 w = container->header.info.width >> depthStencilTargetInfo->mip_level;
+        Uint32 h = SDL_max(1u, container->header.info.height >> depthStencilTargetInfo->mip_level);
+        Uint32 w = SDL_max(1u, container->header.info.width >> depthStencilTargetInfo->mip_level);
 
         // The framebuffer cannot be larger than the smallest target.
 
@@ -4562,6 +4634,94 @@ static void D3D12_BeginRenderPass(
         false,
         (depthStencilTargetInfo == NULL) ? NULL : &dsv);
 
+    // Queries
+
+    if (d3d12CommandBuffer->occlusionQueryHeap) {
+        d3d12CommandBuffer->occlusionBuffer = renderPassInfo->occlusion_buffer;
+    }
+
+    if (renderPassInfo->timestamp_info != NULL) {
+        if (d3d12CommandBuffer->timestampQueryHeap) {
+            d3d12CommandBuffer->timestampBuffer = renderPassInfo->timestamp_info->timestamp_buffer;
+            d3d12CommandBuffer->passStartTimestampOffset = renderPassInfo->timestamp_info->pass_start_timestamp_offset;
+            d3d12CommandBuffer->passEndTimestampOffset = renderPassInfo->timestamp_info->pass_end_timestamp_offset;
+        }
+    }
+
+    // Read-write storage resources.
+
+    for (Uint32 i = 0; i < renderPassInfo->num_readwrite_vertex_storage_texture_bindings; i += 1) {
+        D3D12TextureContainer *textureContainer = (D3D12TextureContainer *)renderPassInfo->readwrite_vertex_storage_texture_bindings[i].texture;
+        D3D12TextureSubresource *subresource = D3D12_INTERNAL_PrepareTextureSubresourceForWrite(
+            d3d12CommandBuffer,
+            textureContainer,
+            renderPassInfo->readwrite_vertex_storage_texture_bindings[i].layer,
+            renderPassInfo->readwrite_vertex_storage_texture_bindings[i].mip_level,
+            renderPassInfo->readwrite_vertex_storage_texture_bindings[i].cycle,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+
+        d3d12CommandBuffer->vertexReadWriteStorageTextureDescriptorHandles[i] = subresource->uavHandle.cpuHandle;
+        d3d12CommandBuffer->vertexReadWriteStorageTextureSubresources[i] = subresource;
+
+        D3D12_INTERNAL_TrackTexture(
+            d3d12CommandBuffer,
+            subresource->parent);
+    }
+    d3d12CommandBuffer->vertexReadWriteStorageTextureSubresourceCount = renderPassInfo->num_readwrite_vertex_storage_texture_bindings;
+
+    for (Uint32 i = 0; i < renderPassInfo->num_readwrite_vertex_storage_buffer_bindings; i += 1) {
+        D3D12BufferContainer *bufferContainer = (D3D12BufferContainer *)renderPassInfo->readwrite_vertex_storage_buffer_bindings[i].buffer;
+        D3D12Buffer *buffer = D3D12_INTERNAL_PrepareBufferForWrite(
+            d3d12CommandBuffer,
+            bufferContainer,
+            renderPassInfo->readwrite_vertex_storage_buffer_bindings[i].cycle,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+
+        d3d12CommandBuffer->vertexReadWriteStorageBufferDescriptorHandles[i] = buffer->uavDescriptor.cpuHandle;
+        d3d12CommandBuffer->vertexReadWriteStorageBuffers[i] = buffer;
+
+        D3D12_INTERNAL_TrackBuffer(
+            d3d12CommandBuffer,
+            buffer);
+    }
+    d3d12CommandBuffer->vertexReadWriteStorageBufferCount = renderPassInfo->num_readwrite_vertex_storage_buffer_bindings;
+
+    for (Uint32 i = 0; i < renderPassInfo->num_readwrite_fragment_storage_texture_bindings; i += 1) {
+        D3D12TextureContainer *textureContainer = (D3D12TextureContainer *)renderPassInfo->readwrite_fragment_storage_texture_bindings[i].texture;
+        D3D12TextureSubresource *subresource = D3D12_INTERNAL_PrepareTextureSubresourceForWrite(
+            d3d12CommandBuffer,
+            textureContainer,
+            renderPassInfo->readwrite_fragment_storage_texture_bindings[i].layer,
+            renderPassInfo->readwrite_fragment_storage_texture_bindings[i].mip_level,
+            renderPassInfo->readwrite_fragment_storage_texture_bindings[i].cycle,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+
+        d3d12CommandBuffer->fragmentReadWriteStorageTextureDescriptorHandles[i] = subresource->uavHandle.cpuHandle;
+        d3d12CommandBuffer->fragmentReadWriteStorageTextureSubresources[i] = subresource;
+
+        D3D12_INTERNAL_TrackTexture(
+            d3d12CommandBuffer,
+            subresource->parent);
+    }
+    d3d12CommandBuffer->fragmentReadWriteStorageTextureSubresourceCount = renderPassInfo->num_readwrite_fragment_storage_texture_bindings;
+
+    for (Uint32 i = 0; i < renderPassInfo->num_readwrite_fragment_storage_buffer_bindings; i += 1) {
+        D3D12BufferContainer *bufferContainer = (D3D12BufferContainer *)renderPassInfo->readwrite_fragment_storage_buffer_bindings[i].buffer;
+        D3D12Buffer *buffer = D3D12_INTERNAL_PrepareBufferForWrite(
+            d3d12CommandBuffer,
+            bufferContainer,
+            renderPassInfo->readwrite_fragment_storage_buffer_bindings[i].cycle,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+
+        d3d12CommandBuffer->fragmentReadWriteStorageBufferDescriptorHandles[i] = buffer->uavDescriptor.cpuHandle;
+        d3d12CommandBuffer->fragmentReadWriteStorageBuffers[i] = buffer;
+
+        D3D12_INTERNAL_TrackBuffer(
+            d3d12CommandBuffer,
+            buffer);
+    }
+    d3d12CommandBuffer->fragmentReadWriteStorageBufferCount = renderPassInfo->num_readwrite_fragment_storage_buffer_bindings;
+
     // Set sensible default states
     SDL_GPUViewport defaultViewport;
     defaultViewport.x = 0;
@@ -4598,6 +4758,15 @@ static void D3D12_BeginRenderPass(
     D3D12_SetBlendConstants(
         commandBuffer,
         blendConstants);
+
+    if (d3d12CommandBuffer->timestampBuffer != NULL) {
+        // Timestamp begin
+        ID3D12GraphicsCommandList_EndQuery(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            0);
+    }
 }
 
 static void D3D12_INTERNAL_TrackUniformBuffer(
@@ -4770,12 +4939,73 @@ static void D3D12_INTERNAL_PushUniformData(
     }
 }
 
+static void D3D12_INTERNAL_SetGPUDescriptorHeaps(D3D12CommandBuffer *commandBuffer)
+{
+    ID3D12DescriptorHeap *heaps[2];
+    D3D12DescriptorHeap *viewHeap;
+    D3D12DescriptorHeap *samplerHeap;
+
+    viewHeap = D3D12_INTERNAL_AcquireGPUDescriptorHeapFromPool(commandBuffer, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+    samplerHeap = D3D12_INTERNAL_AcquireGPUDescriptorHeapFromPool(commandBuffer, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
+
+    commandBuffer->gpuDescriptorHeaps[0] = viewHeap;
+    commandBuffer->gpuDescriptorHeaps[1] = samplerHeap;
+
+    heaps[0] = viewHeap->handle;
+    heaps[1] = samplerHeap->handle;
+
+    ID3D12GraphicsCommandList_SetDescriptorHeaps(
+        commandBuffer->graphicsCommandList,
+        2,
+        heaps);
+}
+
+static void D3D12_INTERNAL_WriteGPUDescriptors(
+    D3D12CommandBuffer *commandBuffer,
+    D3D12_DESCRIPTOR_HEAP_TYPE heapType,
+    D3D12_CPU_DESCRIPTOR_HANDLE *resourceDescriptorHandles,
+    Uint32 resourceHandleCount,
+    D3D12_GPU_DESCRIPTOR_HANDLE *gpuBaseDescriptor)
+{
+    D3D12DescriptorHeap *heap;
+    D3D12_CPU_DESCRIPTOR_HANDLE gpuHeapCpuHandle;
+
+    /* Descriptor overflow, acquire new heaps */
+    if (commandBuffer->gpuDescriptorHeaps[heapType]->currentDescriptorIndex >= commandBuffer->gpuDescriptorHeaps[heapType]->maxDescriptors) {
+        D3D12_INTERNAL_SetGPUDescriptorHeaps(commandBuffer);
+    }
+
+    heap = commandBuffer->gpuDescriptorHeaps[heapType];
+
+    // FIXME: need to error on overflow
+    gpuHeapCpuHandle.ptr = heap->descriptorHeapCPUStart.ptr + (heap->currentDescriptorIndex * heap->descriptorSize);
+    gpuBaseDescriptor->ptr = heap->descriptorHeapGPUStart.ptr + (heap->currentDescriptorIndex * heap->descriptorSize);
+
+    for (Uint32 i = 0; i < resourceHandleCount; i += 1) {
+        // This will crash the driver if it gets a null handle! Cool!
+        if (resourceDescriptorHandles[i].ptr != 0)
+        {
+            ID3D12Device_CopyDescriptorsSimple(
+                commandBuffer->renderer->device,
+                1,
+                gpuHeapCpuHandle,
+                resourceDescriptorHandles[i],
+                heapType);
+
+            heap->currentDescriptorIndex += 1;
+            gpuHeapCpuHandle.ptr += heap->descriptorSize;
+        }
+    }
+}
+
 static void D3D12_BindGraphicsPipeline(
     SDL_GPUCommandBuffer *commandBuffer,
     SDL_GPUGraphicsPipeline *graphicsPipeline)
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
     D3D12GraphicsPipeline *pipeline = (D3D12GraphicsPipeline *)graphicsPipeline;
+    D3D12_CPU_DESCRIPTOR_HANDLE cpuHandles[MAX_TEXTURE_SAMPLERS_PER_STAGE];
+    D3D12_GPU_DESCRIPTOR_HANDLE gpuDescriptorHandle;
     Uint32 i;
 
     d3d12CommandBuffer->currentGraphicsPipeline = pipeline;
@@ -4785,6 +5015,83 @@ static void D3D12_BindGraphicsPipeline(
     ID3D12GraphicsCommandList_SetGraphicsRootSignature(d3d12CommandBuffer->graphicsCommandList, pipeline->rootSignature->handle);
     ID3D12GraphicsCommandList_IASetPrimitiveTopology(d3d12CommandBuffer->graphicsCommandList, SDLToD3D12_PrimitiveType[pipeline->primitiveType]);
 
+    if (d3d12CommandBuffer->gpuDescriptorHeaps[0] == NULL) {
+        D3D12_INTERNAL_SetGPUDescriptorHeaps(d3d12CommandBuffer);
+    }
+
+    // Bind read-write resources after setting root signature
+    if (pipeline->header.num_vertex_readwrite_storage_textures > 0) {
+        for (i = 0; i < pipeline->header.num_vertex_readwrite_storage_textures; i += 1) {
+            cpuHandles[i] = d3d12CommandBuffer->vertexReadWriteStorageTextureDescriptorHandles[i];
+        }
+
+        D3D12_INTERNAL_WriteGPUDescriptors(
+            d3d12CommandBuffer,
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+            cpuHandles,
+            pipeline->header.num_vertex_readwrite_storage_textures,
+            &gpuDescriptorHandle);
+
+        ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->currentGraphicsPipeline->rootSignature->vertexReadWriteStorageTextureRootIndex,
+            gpuDescriptorHandle);
+    }
+
+    if (pipeline->header.num_vertex_readwrite_storage_buffers > 0) {
+        for (i = 0; i < pipeline->header.num_vertex_readwrite_storage_buffers; i += 1) {
+            cpuHandles[i] = d3d12CommandBuffer->vertexReadWriteStorageBufferDescriptorHandles[i];
+        }
+
+        D3D12_INTERNAL_WriteGPUDescriptors(
+            d3d12CommandBuffer,
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+            cpuHandles,
+            pipeline->header.num_vertex_readwrite_storage_buffers,
+            &gpuDescriptorHandle);
+
+        ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->currentGraphicsPipeline->rootSignature->vertexReadWriteStorageBufferRootIndex,
+            gpuDescriptorHandle);
+    }
+
+    if (pipeline->header.num_fragment_readwrite_storage_textures > 0) {
+        for (i = 0; i < pipeline->header.num_fragment_readwrite_storage_textures; i += 1) {
+            cpuHandles[i] = d3d12CommandBuffer->fragmentReadWriteStorageTextureDescriptorHandles[i];
+        }
+
+        D3D12_INTERNAL_WriteGPUDescriptors(
+            d3d12CommandBuffer,
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+            cpuHandles,
+            pipeline->header.num_fragment_readwrite_storage_textures,
+            &gpuDescriptorHandle);
+
+        ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->currentGraphicsPipeline->rootSignature->fragmentReadWriteStorageTextureRootIndex,
+            gpuDescriptorHandle);
+    }
+
+    if (pipeline->header.num_fragment_readwrite_storage_buffers > 0) {
+        for (i = 0; i < pipeline->header.num_fragment_readwrite_storage_buffers; i += 1) {
+            cpuHandles[i] = d3d12CommandBuffer->fragmentReadWriteStorageBufferDescriptorHandles[i];
+        }
+
+        D3D12_INTERNAL_WriteGPUDescriptors(
+            d3d12CommandBuffer,
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
+            cpuHandles,
+            pipeline->header.num_fragment_readwrite_storage_buffers,
+            &gpuDescriptorHandle);
+
+        ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->currentGraphicsPipeline->rootSignature->fragmentReadWriteStorageBufferRootIndex,
+            gpuDescriptorHandle);
+    }
+
     // Mark that bindings are needed
     d3d12CommandBuffer->needVertexSamplerBind = true;
     d3d12CommandBuffer->needVertexStorageTextureBind = true;
@@ -4792,6 +5099,7 @@ static void D3D12_BindGraphicsPipeline(
     d3d12CommandBuffer->needFragmentSamplerBind = true;
     d3d12CommandBuffer->needFragmentStorageTextureBind = true;
     d3d12CommandBuffer->needFragmentStorageBufferBind = true;
+    d3d12CommandBuffer->needVertexBufferBind = true;
 
     for (i = 0; i < MAX_UNIFORM_BUFFERS_PER_STAGE; i += 1) {
         d3d12CommandBuffer->needVertexUniformBufferBind[i] = true;
@@ -4904,10 +5212,10 @@ static void D3D12_BindVertexStorageTextures(
         D3D12TextureContainer *container = (D3D12TextureContainer *)storageTextures[i];
         D3D12Texture *texture = container->activeTexture;
 
-        if (d3d12CommandBuffer->vertexStorageTextureDescriptorHandles[firstSlot + i].ptr != texture->srvHandle.cpuHandle.ptr) {
+        if (d3d12CommandBuffer->vertexReadonlyStorageTextureDescriptorHandles[firstSlot + i].ptr != texture->srvHandle.cpuHandle.ptr) {
             D3D12_INTERNAL_TrackTexture(d3d12CommandBuffer, texture);
 
-            d3d12CommandBuffer->vertexStorageTextureDescriptorHandles[firstSlot + i] = texture->srvHandle.cpuHandle;
+            d3d12CommandBuffer->vertexReadonlyStorageTextureDescriptorHandles[firstSlot + i] = texture->srvHandle.cpuHandle;
             d3d12CommandBuffer->needVertexStorageTextureBind = true;
         }
     }
@@ -4923,12 +5231,12 @@ static void D3D12_BindVertexStorageBuffers(
 
     for (Uint32 i = 0; i < numBindings; i += 1) {
         D3D12BufferContainer *container = (D3D12BufferContainer *)storageBuffers[i];
-        if (d3d12CommandBuffer->vertexStorageBufferDescriptorHandles[firstSlot + i].ptr != container->activeBuffer->srvDescriptor.cpuHandle.ptr) {
+        if (d3d12CommandBuffer->vertexReadonlyStorageBufferDescriptorHandles[firstSlot + i].ptr != container->activeBuffer->srvDescriptor.cpuHandle.ptr) {
             D3D12_INTERNAL_TrackBuffer(
                 d3d12CommandBuffer,
                 container->activeBuffer);
 
-            d3d12CommandBuffer->vertexStorageBufferDescriptorHandles[firstSlot + i] = container->activeBuffer->srvDescriptor.cpuHandle;
+            d3d12CommandBuffer->vertexReadonlyStorageBufferDescriptorHandles[firstSlot + i] = container->activeBuffer->srvDescriptor.cpuHandle;
             d3d12CommandBuffer->needVertexStorageBufferBind = true;
         }
     }
@@ -4978,10 +5286,10 @@ static void D3D12_BindFragmentStorageTextures(
         D3D12TextureContainer *container = (D3D12TextureContainer *)storageTextures[i];
         D3D12Texture *texture = container->activeTexture;
 
-        if (d3d12CommandBuffer->fragmentStorageTextureDescriptorHandles[firstSlot + i].ptr != texture->srvHandle.cpuHandle.ptr) {
+        if (d3d12CommandBuffer->fragmentReadonlyStorageTextureDescriptorHandles[firstSlot + i].ptr != texture->srvHandle.cpuHandle.ptr) {
             D3D12_INTERNAL_TrackTexture(d3d12CommandBuffer, texture);
 
-            d3d12CommandBuffer->fragmentStorageTextureDescriptorHandles[firstSlot + i] = texture->srvHandle.cpuHandle;
+            d3d12CommandBuffer->fragmentReadonlyStorageTextureDescriptorHandles[firstSlot + i] = texture->srvHandle.cpuHandle;
             d3d12CommandBuffer->needFragmentStorageTextureBind = true;
         }
     }
@@ -4998,12 +5306,12 @@ static void D3D12_BindFragmentStorageBuffers(
     for (Uint32 i = 0; i < numBindings; i += 1) {
         D3D12BufferContainer *container = (D3D12BufferContainer *)storageBuffers[i];
 
-        if (d3d12CommandBuffer->fragmentStorageBufferDescriptorHandles[firstSlot + i].ptr != container->activeBuffer->srvDescriptor.cpuHandle.ptr) {
+        if (d3d12CommandBuffer->fragmentReadonlyStorageBufferDescriptorHandles[firstSlot + i].ptr != container->activeBuffer->srvDescriptor.cpuHandle.ptr) {
             D3D12_INTERNAL_TrackBuffer(
                 d3d12CommandBuffer,
                 container->activeBuffer);
 
-            d3d12CommandBuffer->fragmentStorageBufferDescriptorHandles[firstSlot + i] = container->activeBuffer->srvDescriptor.cpuHandle;
+            d3d12CommandBuffer->fragmentReadonlyStorageBufferDescriptorHandles[firstSlot + i] = container->activeBuffer->srvDescriptor.cpuHandle;
             d3d12CommandBuffer->needFragmentStorageBufferBind = true;
         }
     }
@@ -5041,74 +5349,10 @@ static void D3D12_PushFragmentUniformData(
         length);
 }
 
-static void D3D12_INTERNAL_SetGPUDescriptorHeaps(D3D12CommandBuffer *commandBuffer)
-{
-    ID3D12DescriptorHeap *heaps[2];
-    D3D12DescriptorHeap *viewHeap;
-    D3D12DescriptorHeap *samplerHeap;
-
-    viewHeap = D3D12_INTERNAL_AcquireGPUDescriptorHeapFromPool(commandBuffer, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-    samplerHeap = D3D12_INTERNAL_AcquireGPUDescriptorHeapFromPool(commandBuffer, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER);
-
-    commandBuffer->gpuDescriptorHeaps[0] = viewHeap;
-    commandBuffer->gpuDescriptorHeaps[1] = samplerHeap;
-
-    heaps[0] = viewHeap->handle;
-    heaps[1] = samplerHeap->handle;
-
-    ID3D12GraphicsCommandList_SetDescriptorHeaps(
-        commandBuffer->graphicsCommandList,
-        2,
-        heaps);
-}
-
-static void D3D12_INTERNAL_WriteGPUDescriptors(
-    D3D12CommandBuffer *commandBuffer,
-    D3D12_DESCRIPTOR_HEAP_TYPE heapType,
-    D3D12_CPU_DESCRIPTOR_HANDLE *resourceDescriptorHandles,
-    Uint32 resourceHandleCount,
-    D3D12_GPU_DESCRIPTOR_HANDLE *gpuBaseDescriptor)
-{
-    D3D12DescriptorHeap *heap;
-    D3D12_CPU_DESCRIPTOR_HANDLE gpuHeapCpuHandle;
-
-    /* Descriptor overflow, acquire new heaps */
-    if (commandBuffer->gpuDescriptorHeaps[heapType]->currentDescriptorIndex >= commandBuffer->gpuDescriptorHeaps[heapType]->maxDescriptors) {
-        D3D12_INTERNAL_SetGPUDescriptorHeaps(commandBuffer);
-    }
-
-    heap = commandBuffer->gpuDescriptorHeaps[heapType];
-
-    // FIXME: need to error on overflow
-    gpuHeapCpuHandle.ptr = heap->descriptorHeapCPUStart.ptr + (heap->currentDescriptorIndex * heap->descriptorSize);
-    gpuBaseDescriptor->ptr = heap->descriptorHeapGPUStart.ptr + (heap->currentDescriptorIndex * heap->descriptorSize);
-
-    for (Uint32 i = 0; i < resourceHandleCount; i += 1) {
-        // This will crash the driver if it gets a null handle! Cool!
-        if (resourceDescriptorHandles[i].ptr != 0)
-        {
-            ID3D12Device_CopyDescriptorsSimple(
-                commandBuffer->renderer->device,
-                1,
-                gpuHeapCpuHandle,
-                resourceDescriptorHandles[i],
-                heapType);
-
-            heap->currentDescriptorIndex += 1;
-            gpuHeapCpuHandle.ptr += heap->descriptorSize;
-        }
-    }
-}
-
 static void D3D12_INTERNAL_BindGraphicsResources(
     D3D12CommandBuffer *commandBuffer)
 {
     D3D12GraphicsPipeline *graphicsPipeline = commandBuffer->currentGraphicsPipeline;
-
-    /* Acquire GPU descriptor heaps if we haven't yet */
-    if (commandBuffer->gpuDescriptorHeaps[0] == NULL) {
-        D3D12_INTERNAL_SetGPUDescriptorHeaps(commandBuffer);
-    }
 
     D3D12_CPU_DESCRIPTOR_HANDLE cpuHandles[MAX_TEXTURE_SAMPLERS_PER_STAGE];
     D3D12_GPU_DESCRIPTOR_HANDLE gpuDescriptorHandle;
@@ -5168,42 +5412,42 @@ static void D3D12_INTERNAL_BindGraphicsResources(
     }
 
     if (commandBuffer->needVertexStorageTextureBind) {
-        if (graphicsPipeline->header.num_vertex_storage_textures > 0) {
-            for (Uint32 i = 0; i < graphicsPipeline->header.num_vertex_storage_textures; i += 1) {
-                cpuHandles[i] = commandBuffer->vertexStorageTextureDescriptorHandles[i];
+        if (graphicsPipeline->header.num_vertex_readonly_storage_textures > 0) {
+            for (Uint32 i = 0; i < graphicsPipeline->header.num_vertex_readonly_storage_textures; i += 1) {
+                cpuHandles[i] = commandBuffer->vertexReadonlyStorageTextureDescriptorHandles[i];
             }
 
             D3D12_INTERNAL_WriteGPUDescriptors(
                 commandBuffer,
                 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
                 cpuHandles,
-                graphicsPipeline->header.num_vertex_storage_textures,
+                graphicsPipeline->header.num_vertex_readonly_storage_textures,
                 &gpuDescriptorHandle);
 
             ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
                 commandBuffer->graphicsCommandList,
-                graphicsPipeline->rootSignature->vertexStorageTextureRootIndex,
+                graphicsPipeline->rootSignature->vertexReadonlyStorageTextureRootIndex,
                 gpuDescriptorHandle);
         }
         commandBuffer->needVertexStorageTextureBind = false;
     }
 
     if (commandBuffer->needVertexStorageBufferBind) {
-        if (graphicsPipeline->header.num_vertex_storage_buffers > 0) {
-            for (Uint32 i = 0; i < graphicsPipeline->header.num_vertex_storage_buffers; i += 1) {
-                cpuHandles[i] = commandBuffer->vertexStorageBufferDescriptorHandles[i];
+        if (graphicsPipeline->header.num_vertex_readonly_storage_buffers > 0) {
+            for (Uint32 i = 0; i < graphicsPipeline->header.num_vertex_readonly_storage_buffers; i += 1) {
+                cpuHandles[i] = commandBuffer->vertexReadonlyStorageBufferDescriptorHandles[i];
             }
 
             D3D12_INTERNAL_WriteGPUDescriptors(
                 commandBuffer,
                 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
                 cpuHandles,
-                graphicsPipeline->header.num_vertex_storage_buffers,
+                graphicsPipeline->header.num_vertex_readonly_storage_buffers,
                 &gpuDescriptorHandle);
 
             ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
                 commandBuffer->graphicsCommandList,
-                graphicsPipeline->rootSignature->vertexStorageBufferRootIndex,
+                graphicsPipeline->rootSignature->vertexReadonlyStorageBufferRootIndex,
                 gpuDescriptorHandle);
         }
         commandBuffer->needVertexStorageBufferBind = false;
@@ -5259,42 +5503,42 @@ static void D3D12_INTERNAL_BindGraphicsResources(
     }
 
     if (commandBuffer->needFragmentStorageTextureBind) {
-        if (graphicsPipeline->header.num_fragment_storage_textures > 0) {
-            for (Uint32 i = 0; i < graphicsPipeline->header.num_fragment_storage_textures; i += 1) {
-                cpuHandles[i] = commandBuffer->fragmentStorageTextureDescriptorHandles[i];
+        if (graphicsPipeline->header.num_fragment_readonly_storage_textures > 0) {
+            for (Uint32 i = 0; i < graphicsPipeline->header.num_fragment_readonly_storage_textures; i += 1) {
+                cpuHandles[i] = commandBuffer->fragmentReadonlyStorageTextureDescriptorHandles[i];
             }
 
             D3D12_INTERNAL_WriteGPUDescriptors(
                 commandBuffer,
                 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
                 cpuHandles,
-                graphicsPipeline->header.num_fragment_storage_textures,
+                graphicsPipeline->header.num_fragment_readonly_storage_textures,
                 &gpuDescriptorHandle);
 
             ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
                 commandBuffer->graphicsCommandList,
-                graphicsPipeline->rootSignature->fragmentStorageTextureRootIndex,
+                graphicsPipeline->rootSignature->fragmentReadonlyStorageTextureRootIndex,
                 gpuDescriptorHandle);
         }
         commandBuffer->needFragmentStorageTextureBind = false;
     }
 
     if (commandBuffer->needFragmentStorageBufferBind) {
-        if (graphicsPipeline->header.num_fragment_storage_buffers > 0) {
-            for (Uint32 i = 0; i < graphicsPipeline->header.num_fragment_storage_buffers; i += 1) {
-                cpuHandles[i] = commandBuffer->fragmentStorageBufferDescriptorHandles[i];
+        if (graphicsPipeline->header.num_fragment_readonly_storage_buffers > 0) {
+            for (Uint32 i = 0; i < graphicsPipeline->header.num_fragment_readonly_storage_buffers; i += 1) {
+                cpuHandles[i] = commandBuffer->fragmentReadonlyStorageBufferDescriptorHandles[i];
             }
 
             D3D12_INTERNAL_WriteGPUDescriptors(
                 commandBuffer,
                 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
                 cpuHandles,
-                graphicsPipeline->header.num_fragment_storage_buffers,
+                graphicsPipeline->header.num_fragment_readonly_storage_buffers,
                 &gpuDescriptorHandle);
 
             ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(
                 commandBuffer->graphicsCommandList,
-                graphicsPipeline->rootSignature->fragmentStorageBufferRootIndex,
+                graphicsPipeline->rootSignature->fragmentReadonlyStorageBufferRootIndex,
                 gpuDescriptorHandle);
         }
         commandBuffer->needFragmentStorageBufferBind = false;
@@ -5397,11 +5641,57 @@ static void D3D12_DrawIndexedPrimitivesIndirect(
     D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, d3d12Buffer);
 }
 
+static void D3D12_BeginOcclusionQuery(
+    SDL_GPUCommandBuffer *commandBuffer,
+    SDL_GPUOcclusionQueryType type,
+    Uint32 offset)
+{
+    D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer*)commandBuffer;
+
+    if (d3d12CommandBuffer->occlusionQueryHeap) {
+        D3D12_QUERY_TYPE queryType = type == SDL_GPU_OCCLUSION_QUERY_PRECISE ? D3D12_QUERY_TYPE_OCCLUSION : D3D12_QUERY_TYPE_BINARY_OCCLUSION;
+        d3d12CommandBuffer->occlusionQueryOffsets[offset / 8] = offset;
+        d3d12CommandBuffer->occlusionQueryTypes[offset / 8] = queryType;
+
+        d3d12CommandBuffer->occlusionQueryIndices[d3d12CommandBuffer->occlusionQueryCount] = offset / 8;
+        d3d12CommandBuffer->occlusionQueryCount += 1;
+
+        ID3D12GraphicsCommandList_BeginQuery(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->occlusionQueryHeap,
+            queryType,
+            offset / 8);
+    }
+}
+
+static void D3D12_EndOcclusionQuery(
+    SDL_GPUCommandBuffer *commandBuffer,
+    Uint32 offset)
+{
+    D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer*)commandBuffer;
+
+    if (d3d12CommandBuffer->occlusionQueryHeap) {
+        ID3D12GraphicsCommandList_EndQuery(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->occlusionQueryHeap,
+            d3d12CommandBuffer->occlusionQueryTypes[offset / 8],
+            offset / 8);
+    }
+}
+
 static void D3D12_EndRenderPass(
     SDL_GPUCommandBuffer *commandBuffer)
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
     Uint32 i;
+
+    if (d3d12CommandBuffer->timestampBuffer != NULL) {
+        ID3D12GraphicsCommandList_EndQuery(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            1);
+    }
 
     for (i = 0; i < MAX_COLOR_TARGET_BINDINGS; i += 1) {
         if (d3d12CommandBuffer->colorTargetSubresources[i] != NULL) {
@@ -5458,6 +5748,114 @@ static void D3D12_EndRenderPass(
         false,
         NULL);
 
+    // Barrier on read-write resources
+
+    for (i = 0; i < d3d12CommandBuffer->vertexReadWriteStorageTextureSubresourceCount; i += 1) {
+        D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            d3d12CommandBuffer->vertexReadWriteStorageTextureSubresources[i]);
+    }
+    d3d12CommandBuffer->vertexReadWriteStorageTextureSubresourceCount = 0;
+
+    for (i = 0; i < d3d12CommandBuffer->vertexReadWriteStorageBufferCount; i += 1) {
+        D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            d3d12CommandBuffer->vertexReadWriteStorageBuffers[i]);
+    }
+    d3d12CommandBuffer->vertexReadWriteStorageBufferCount = 0;
+
+    for (i = 0; i < d3d12CommandBuffer->fragmentReadWriteStorageTextureSubresourceCount; i += 1) {
+        D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            d3d12CommandBuffer->fragmentReadWriteStorageTextureSubresources[i]);
+    }
+    d3d12CommandBuffer->fragmentReadWriteStorageTextureSubresourceCount = 0;
+
+    for (i = 0; i < d3d12CommandBuffer->fragmentReadWriteStorageBufferCount; i += 1) {
+        D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+            d3d12CommandBuffer->fragmentReadWriteStorageBuffers[i]);
+    }
+    d3d12CommandBuffer->fragmentReadWriteStorageBufferCount = 0;
+
+    // Resolve occlusion queries
+
+    if (d3d12CommandBuffer->occlusionBuffer != NULL) {
+        D3D12Buffer *occlusionBuffer = D3D12_INTERNAL_PrepareBufferForWrite(
+            d3d12CommandBuffer,
+            (D3D12BufferContainer*)d3d12CommandBuffer->occlusionBuffer,
+            false,
+            D3D12_RESOURCE_STATE_COPY_DEST);
+
+        for (i = 0; i < d3d12CommandBuffer->occlusionQueryCount; i += 1) {
+            Uint32 index = d3d12CommandBuffer->occlusionQueryIndices[i];
+
+            ID3D12GraphicsCommandList_ResolveQueryData(
+                d3d12CommandBuffer->graphicsCommandList,
+                d3d12CommandBuffer->occlusionQueryHeap,
+                d3d12CommandBuffer->occlusionQueryTypes[index],
+                index,
+                1,
+                occlusionBuffer->handle,
+                d3d12CommandBuffer->occlusionQueryOffsets[index]);
+        }
+
+        D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            occlusionBuffer);
+
+        D3D12_INTERNAL_TrackBuffer(
+            d3d12CommandBuffer,
+            occlusionBuffer);
+
+        d3d12CommandBuffer->occlusionBuffer = NULL;
+        d3d12CommandBuffer->occlusionQueryCount = 0;
+    }
+
+    // Resolve timestamp query
+
+    if (d3d12CommandBuffer->timestampBuffer != NULL) {
+        D3D12Buffer *timestampBuffer = D3D12_INTERNAL_PrepareBufferForWrite(
+            d3d12CommandBuffer,
+            (D3D12BufferContainer*)d3d12CommandBuffer->timestampBuffer,
+            false,
+            D3D12_RESOURCE_STATE_COPY_DEST);
+
+        ID3D12GraphicsCommandList_ResolveQueryData(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            0,
+            1,
+            timestampBuffer->handle,
+            d3d12CommandBuffer->passStartTimestampOffset);
+
+       ID3D12GraphicsCommandList_ResolveQueryData(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            1,
+            1,
+            timestampBuffer->handle,
+            d3d12CommandBuffer->passEndTimestampOffset);
+
+        D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            timestampBuffer);
+
+        D3D12_INTERNAL_TrackBuffer(
+            d3d12CommandBuffer,
+            timestampBuffer);
+
+        d3d12CommandBuffer->timestampBuffer = NULL;
+    }
+
     // Reset bind state
     SDL_zeroa(d3d12CommandBuffer->colorTargetSubresources);
     SDL_zeroa(d3d12CommandBuffer->colorResolveSubresources);
@@ -5469,25 +5867,31 @@ static void D3D12_EndRenderPass(
 
     SDL_zeroa(d3d12CommandBuffer->vertexSamplerTextureDescriptorHandles);
     SDL_zeroa(d3d12CommandBuffer->vertexSamplerDescriptorHandles);
-    SDL_zeroa(d3d12CommandBuffer->vertexStorageTextureDescriptorHandles);
-    SDL_zeroa(d3d12CommandBuffer->vertexStorageBufferDescriptorHandles);
+    SDL_zeroa(d3d12CommandBuffer->vertexReadonlyStorageTextureDescriptorHandles);
+    SDL_zeroa(d3d12CommandBuffer->vertexReadonlyStorageBufferDescriptorHandles);
+    SDL_zeroa(d3d12CommandBuffer->vertexReadWriteStorageTextureDescriptorHandles);
+    SDL_zeroa(d3d12CommandBuffer->vertexReadWriteStorageBufferDescriptorHandles);
 
     SDL_zeroa(d3d12CommandBuffer->fragmentSamplerTextureDescriptorHandles);
     SDL_zeroa(d3d12CommandBuffer->fragmentSamplerDescriptorHandles);
-    SDL_zeroa(d3d12CommandBuffer->fragmentStorageTextureDescriptorHandles);
-    SDL_zeroa(d3d12CommandBuffer->fragmentStorageBufferDescriptorHandles);
+    SDL_zeroa(d3d12CommandBuffer->fragmentReadonlyStorageTextureDescriptorHandles);
+    SDL_zeroa(d3d12CommandBuffer->fragmentReadonlyStorageBufferDescriptorHandles);
+    SDL_zeroa(d3d12CommandBuffer->fragmentReadWriteStorageTextureDescriptorHandles);
+    SDL_zeroa(d3d12CommandBuffer->fragmentReadWriteStorageBufferDescriptorHandles);
 }
 
 // Compute Pass
 
 static void D3D12_BeginComputePass(
     SDL_GPUCommandBuffer *commandBuffer,
-    const SDL_GPUStorageTextureReadWriteBinding *storageTextureBindings,
-    Uint32 numStorageTextureBindings,
-    const SDL_GPUStorageBufferReadWriteBinding *storageBufferBindings,
-    Uint32 numStorageBufferBindings)
+    const SDL_GPUComputePassInfo *computePassInfo)
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
+
+    const SDL_GPUStorageTextureReadWriteBinding *storageTextureBindings = computePassInfo->readwrite_storage_texture_bindings;
+    Uint32 numStorageTextureBindings = computePassInfo->num_readwrite_storage_texture_bindings;
+    const SDL_GPUStorageBufferReadWriteBinding *storageBufferBindings = computePassInfo->readwrite_storage_buffer_bindings;
+    Uint32 numStorageBufferBindings = computePassInfo->num_readwrite_storage_buffer_bindings;
 
     d3d12CommandBuffer->computeReadWriteStorageTextureSubresourceCount = numStorageTextureBindings;
     d3d12CommandBuffer->computeReadWriteStorageBufferCount = numStorageBufferBindings;
@@ -5533,6 +5937,21 @@ static void D3D12_BeginComputePass(
             D3D12_INTERNAL_TrackBuffer(
                 d3d12CommandBuffer,
                 buffer);
+        }
+    }
+
+    if (computePassInfo->timestamp_info != NULL) {
+        if (d3d12CommandBuffer->timestampQueryHeap) {
+            d3d12CommandBuffer->timestampBuffer = computePassInfo->timestamp_info->timestamp_buffer;
+            d3d12CommandBuffer->passStartTimestampOffset = computePassInfo->timestamp_info->pass_start_timestamp_offset;
+            d3d12CommandBuffer->passEndTimestampOffset = computePassInfo->timestamp_info->pass_end_timestamp_offset;
+
+            // Timestamp begin
+            ID3D12GraphicsCommandList_EndQuery(
+                d3d12CommandBuffer->graphicsCommandList,
+                d3d12CommandBuffer->timestampQueryHeap,
+                D3D12_QUERY_TYPE_TIMESTAMP,
+                0);
         }
     }
 }
@@ -5887,6 +6306,14 @@ static void D3D12_EndComputePass(
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
 
+    if (d3d12CommandBuffer->timestampBuffer != NULL) {
+        ID3D12GraphicsCommandList_EndQuery(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            1);
+    }
+
     for (Uint32 i = 0; i < d3d12CommandBuffer->computeReadWriteStorageTextureSubresourceCount; i += 1) {
         if (d3d12CommandBuffer->computeReadWriteStorageTextureSubresources[i]) {
             D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
@@ -5931,6 +6358,45 @@ static void D3D12_EndComputePass(
 
             d3d12CommandBuffer->computeReadOnlyStorageBuffers[i] = NULL;
         }
+    }
+
+    // Resolve timestamp query
+
+    if (d3d12CommandBuffer->timestampBuffer != NULL) {
+        D3D12Buffer *timestampBuffer = D3D12_INTERNAL_PrepareBufferForWrite(
+            d3d12CommandBuffer,
+            (D3D12BufferContainer*)d3d12CommandBuffer->timestampBuffer,
+            false,
+            D3D12_RESOURCE_STATE_COPY_DEST);
+
+        ID3D12GraphicsCommandList_ResolveQueryData(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            0,
+            1,
+            timestampBuffer->handle,
+            d3d12CommandBuffer->passStartTimestampOffset);
+
+       ID3D12GraphicsCommandList_ResolveQueryData(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            1,
+            1,
+            timestampBuffer->handle,
+            d3d12CommandBuffer->passEndTimestampOffset);
+
+        D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            timestampBuffer);
+
+        D3D12_INTERNAL_TrackBuffer(
+            d3d12CommandBuffer,
+            timestampBuffer);
+
+        d3d12CommandBuffer->timestampBuffer = NULL;
     }
 
     SDL_zeroa(d3d12CommandBuffer->computeSamplerTextureDescriptorHandles);
@@ -5994,10 +6460,25 @@ static void D3D12_UnmapTransferBuffer(
 // Copy Pass
 
 static void D3D12_BeginCopyPass(
-    SDL_GPUCommandBuffer *commandBuffer)
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUCopyPassInfo *copyPassInfo)
 {
-    // no-op
-    (void)commandBuffer;
+    D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
+
+    if (copyPassInfo->timestamp_info != NULL) {
+        if (d3d12CommandBuffer->timestampQueryHeap) {
+            d3d12CommandBuffer->timestampBuffer = copyPassInfo->timestamp_info->timestamp_buffer;
+            d3d12CommandBuffer->passStartTimestampOffset = copyPassInfo->timestamp_info->pass_start_timestamp_offset;
+            d3d12CommandBuffer->passEndTimestampOffset = copyPassInfo->timestamp_info->pass_end_timestamp_offset;
+
+            // Timestamp begin
+            ID3D12GraphicsCommandList_EndQuery(
+                d3d12CommandBuffer->graphicsCommandList,
+                d3d12CommandBuffer->timestampQueryHeap,
+                D3D12_QUERY_TYPE_TIMESTAMP,
+                0);
+        }
+    }
 }
 
 static void D3D12_UploadToTexture(
@@ -6017,8 +6498,12 @@ static void D3D12_UploadToTexture(
     Uint32 blockSize;
     Uint32 rowPitch;
     Uint32 blockHeight;
+    Uint32 blockRows;
+    Uint32 bytesPerRow;
     Uint32 alignedRowPitch;
     Uint32 rowsPerSlice = source->rows_per_layer;
+    Uint32 footprintWidth;
+    Uint32 footprintHeight;
     Uint32 bytesPerSlice;
     Uint32 alignedBytesPerSlice;
     bool needsRealignment;
@@ -6059,21 +6544,28 @@ static void D3D12_UploadToTexture(
     blockSize = SDL_GPUTextureFormatTexelBlockSize(textureContainer->header.info.format);
     rowPitch = (pixelsPerRow + (blockWidth - 1)) / blockWidth * blockSize;
     blockHeight = (rowsPerSlice + (blockWidth - 1)) / blockWidth;
+    bytesPerRow = (destination->w + (blockWidth - 1)) / blockWidth * blockSize;
+    blockRows = (destination->h + (blockWidth - 1)) / blockWidth;
+    footprintWidth = D3D12_INTERNAL_AlignToBlock(destination->w, textureContainer->header.info.format);
+    footprintHeight = D3D12_INTERNAL_AlignToBlock(destination->h, textureContainer->header.info.format);
 
-    bytesPerSlice = rowsPerSlice * rowPitch;
+    bytesPerSlice = blockHeight * rowPitch;
 
     if (renderer->UnrestrictedBufferTextureCopyPitchSupported) {
         alignedRowPitch = rowPitch;
         needsRealignment = false;
         needsPlacementCopy = false;
     } else {
-        alignedRowPitch = (destination->w + (blockWidth - 1)) / blockWidth * blockSize;
-        alignedRowPitch = D3D12_INTERNAL_Align(alignedRowPitch, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+        alignedRowPitch = D3D12_INTERNAL_Align(bytesPerRow, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
         needsRealignment = rowsPerSlice != destination->h || rowPitch != alignedRowPitch;
         needsPlacementCopy = source->offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0;
     }
 
-    alignedBytesPerSlice = alignedRowPitch * destination->h;
+    alignedBytesPerSlice = alignedRowPitch * blockRows;
+    if (!renderer->UnrestrictedBufferTextureCopyPitchSupported && destination->d > 1 && alignedBytesPerSlice % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0) {
+        needsRealignment = true;
+        alignedBytesPerSlice = D3D12_INTERNAL_Align(alignedBytesPerSlice, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+    }
 
     sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     sourceLocation.PlacedFootprint.Footprint.Format = SDLToD3D12_TextureFormat[textureContainer->header.info.format];
@@ -6087,7 +6579,7 @@ static void D3D12_UploadToTexture(
         temporaryBuffer = D3D12_INTERNAL_CreateBuffer(
             d3d12CommandBuffer->renderer,
             0,
-            alignedRowPitch * blockHeight * destination->d,
+            alignedBytesPerSlice * destination->d,
             D3D12_BUFFER_TYPE_UPLOAD,
             NULL);
 
@@ -6098,16 +6590,16 @@ static void D3D12_UploadToTexture(
         sourceLocation.pResource = temporaryBuffer->handle;
 
         for (Uint32 sliceIndex = 0; sliceIndex < destination->d; sliceIndex += 1) {
-            for (Uint32 rowIndex = 0; rowIndex < blockHeight; rowIndex += 1) {
+            for (Uint32 rowIndex = 0; rowIndex < blockRows; rowIndex += 1) {
                 SDL_memcpy(
                     temporaryBuffer->mapPointer + (sliceIndex * alignedBytesPerSlice) + (rowIndex * alignedRowPitch),
                     transferBufferContainer->activeBuffer->mapPointer + source->offset + (sliceIndex * bytesPerSlice) + (rowIndex * rowPitch),
-                    rowPitch);
+                    bytesPerRow);
 
             }
 
-            sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
-            sourceLocation.PlacedFootprint.Footprint.Height = destination->h;
+            sourceLocation.PlacedFootprint.Footprint.Width = footprintWidth;
+            sourceLocation.PlacedFootprint.Footprint.Height = footprintHeight;
             sourceLocation.PlacedFootprint.Footprint.Depth = 1;
             sourceLocation.PlacedFootprint.Offset = (sliceIndex * alignedBytesPerSlice);
 
@@ -6133,7 +6625,7 @@ static void D3D12_UploadToTexture(
         temporaryBuffer = D3D12_INTERNAL_CreateBuffer(
             d3d12CommandBuffer->renderer,
             0,
-            alignedRowPitch * blockHeight * destination->d,
+            alignedRowPitch * blockRows * destination->d,
             D3D12_BUFFER_TYPE_UPLOAD,
             NULL);
 
@@ -6144,12 +6636,12 @@ static void D3D12_UploadToTexture(
         SDL_memcpy(
             temporaryBuffer->mapPointer,
             transferBufferContainer->activeBuffer->mapPointer + source->offset,
-            alignedRowPitch * blockHeight * destination->d);
+            alignedRowPitch * blockRows * destination->d);
 
         sourceLocation.pResource = temporaryBuffer->handle;
         sourceLocation.PlacedFootprint.Offset = 0;
-        sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
-        sourceLocation.PlacedFootprint.Footprint.Height = destination->h;
+        sourceLocation.PlacedFootprint.Footprint.Width = footprintWidth;
+        sourceLocation.PlacedFootprint.Footprint.Height = footprintHeight;
         sourceLocation.PlacedFootprint.Footprint.Depth = destination->d;
 
         ID3D12GraphicsCommandList_CopyTextureRegion(
@@ -6170,20 +6662,29 @@ static void D3D12_UploadToTexture(
             SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Texture upload offset not aligned to 512 bytes! This is suboptimal on D3D12!");
         }
     } else {
-        sourceLocation.pResource = transferBufferContainer->activeBuffer->handle;
-        sourceLocation.PlacedFootprint.Offset = source->offset;
-        sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
-        sourceLocation.PlacedFootprint.Footprint.Height = destination->h;
-        sourceLocation.PlacedFootprint.Footprint.Depth = destination->d;
+        // D3D12 footprints don't have a slice pitch, so copy each slice separately if there is padding between them
+        Uint32 slicesPerCopy = destination->d;
+        if (rowsPerSlice != destination->h) {
+            slicesPerCopy = 1;
+        }
 
-        ID3D12GraphicsCommandList_CopyTextureRegion(
-            d3d12CommandBuffer->graphicsCommandList,
-            &destinationLocation,
-            destination->x,
-            destination->y,
-            destination->z,
-            &sourceLocation,
-            NULL);
+        sourceLocation.pResource = transferBufferContainer->activeBuffer->handle;
+        sourceLocation.PlacedFootprint.Footprint.Width = footprintWidth;
+        sourceLocation.PlacedFootprint.Footprint.Height = footprintHeight;
+        sourceLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
+
+        for (Uint32 sliceIndex = 0; sliceIndex < destination->d; sliceIndex += slicesPerCopy) {
+            sourceLocation.PlacedFootprint.Offset = source->offset + (sliceIndex * bytesPerSlice);
+
+            ID3D12GraphicsCommandList_CopyTextureRegion(
+                d3d12CommandBuffer->graphicsCommandList,
+                &destinationLocation,
+                destination->x,
+                destination->y,
+                destination->z + sliceIndex,
+                &sourceLocation,
+                NULL);
+        }
     }
 
     D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
@@ -6269,7 +6770,14 @@ static void D3D12_CopyTextureToTexture(
     destinationLocation.SubresourceIndex = destinationSubresource->index;
     destinationLocation.pResource = destinationSubresource->parent->resource;
 
-    D3D12_BOX sourceBox = { source->x, source->y, source->z, source->x + w, source->y + h, source->z + d };
+    D3D12_BOX sourceBox;
+    SDL_GPUTextureFormat format = sourceSubresource->parent->container->header.info.format;
+    sourceBox.left = source->x;
+    sourceBox.top = source->y;
+    sourceBox.front = source->z;
+    sourceBox.right = source->x + D3D12_INTERNAL_AlignToBlock(w, format);
+    sourceBox.bottom = source->y + D3D12_INTERNAL_AlignToBlock(h, format);
+    sourceBox.back = source->z + d;
 
     ID3D12GraphicsCommandList_CopyTextureRegion(
         d3d12CommandBuffer->graphicsCommandList,
@@ -6297,6 +6805,251 @@ static void D3D12_CopyTextureToTexture(
     D3D12_INTERNAL_TrackTexture(
         d3d12CommandBuffer,
         destinationSubresource->parent);
+}
+
+// D3D12 requires texture copy footprints in buffers to have a 256 byte aligned row pitch and a
+// 512 byte aligned offset if the UnrestrictedBufferTextureCopyPitchSupported feature isn't
+// supported. If the client's buffer layout isn't aligned, we go through a temporary buffer with
+// an aligned layout and copy the rows between that and the client buffer.
+static void D3D12_INTERNAL_GetBufferTextureLayout(
+    D3D12Renderer *renderer,
+    SDL_GPUTextureFormat format,
+    const SDL_GPUTextureRegion *region,
+    const SDL_GPUTextureCopyInfo *info,
+    D3D12BufferTextureLayout *layout)
+{
+    Uint32 blockWidth = Texture_GetBlockWidth(format);
+    Uint32 pixelsPerRow = info->pixels_per_row;
+    Uint32 rowsPerLayer = info->rows_per_layer;
+
+    if (pixelsPerRow == 0) {
+        pixelsPerRow = region->w;
+    }
+
+    if (rowsPerLayer == 0) {
+        rowsPerLayer = region->h;
+    }
+
+    layout->bytesPerRow = BytesPerRow(region->w, format);
+    layout->blockRows = (region->h + (blockWidth - 1)) / blockWidth;
+    layout->bufferRowPitch = BytesPerRow(pixelsPerRow, format);
+    layout->bufferSlicePitch = (rowsPerLayer + (blockWidth - 1)) / blockWidth * layout->bufferRowPitch;
+    layout->alignedRowPitch = D3D12_INTERNAL_Align(layout->bytesPerRow, D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+    layout->alignedBytesPerSlice = D3D12_INTERNAL_Align(layout->alignedRowPitch * layout->blockRows, D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT);
+    layout->needsTemporaryBuffer = false;
+
+    if (!renderer->UnrestrictedBufferTextureCopyPitchSupported) {
+        if ((layout->bufferRowPitch % D3D12_TEXTURE_DATA_PITCH_ALIGNMENT) != 0 ||
+            (region->d > 1 && (layout->bufferSlicePitch % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT) != 0) ||
+            (info->offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT) != 0) {
+            layout->needsTemporaryBuffer = true;
+        }
+    }
+}
+
+static D3D12Buffer *D3D12_INTERNAL_CreateTemporaryCopyBuffer(
+    D3D12CommandBuffer *commandBuffer,
+    const D3D12BufferTextureLayout *layout,
+    Uint32 depth,
+    D3D12_RESOURCE_STATES state)
+{
+    D3D12Buffer *buffer = D3D12_INTERNAL_CreateBuffer(
+        commandBuffer->renderer,
+        0,
+        layout->alignedBytesPerSlice * depth,
+        D3D12_BUFFER_TYPE_GPU,
+        NULL);
+
+    if (!buffer) {
+        return NULL;
+    }
+
+    D3D12_INTERNAL_ResourceBarrier(
+        commandBuffer,
+        D3D12_RESOURCE_STATE_COMMON,
+        state,
+        buffer->handle,
+        0,
+        false);
+
+    if (commandBuffer->renderer->debug_mode) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Buffer texture copy pitch or offset not aligned properly! This is suboptimal on D3D12!");
+    }
+    return buffer;
+}
+
+static void D3D12_INTERNAL_CopyBufferRows(
+    D3D12CommandBuffer *commandBuffer,
+    ID3D12Resource *destination,
+    Uint32 destinationOffset,
+    Uint32 destinationRowPitch,
+    Uint32 destinationSlicePitch,
+    ID3D12Resource *source,
+    Uint32 sourceOffset,
+    Uint32 sourceRowPitch,
+    Uint32 sourceSlicePitch,
+    const D3D12BufferTextureLayout *layout,
+    Uint32 depth)
+{
+    for (Uint32 sliceIndex = 0; sliceIndex < depth; sliceIndex += 1) {
+        Uint32 destinationSliceOffset = destinationOffset + (sliceIndex * destinationSlicePitch);
+        Uint32 sourceSliceOffset = sourceOffset + (sliceIndex * sourceSlicePitch);
+
+        if (destinationRowPitch == layout->bytesPerRow && sourceRowPitch == layout->bytesPerRow) {
+            ID3D12GraphicsCommandList_CopyBufferRegion(
+                commandBuffer->graphicsCommandList,
+                destination,
+                destinationSliceOffset,
+                source,
+                sourceSliceOffset,
+                layout->bytesPerRow * layout->blockRows);
+        } else {
+            for (Uint32 rowIndex = 0; rowIndex < layout->blockRows; rowIndex += 1) {
+                ID3D12GraphicsCommandList_CopyBufferRegion(
+                    commandBuffer->graphicsCommandList,
+                    destination,
+                    destinationSliceOffset + (rowIndex * destinationRowPitch),
+                    source,
+                    sourceSliceOffset + (rowIndex * sourceRowPitch),
+                    layout->bytesPerRow);
+            }
+        }
+    }
+}
+
+static void D3D12_CopyTextureToBuffer(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureRegion *source,
+    const SDL_GPUTextureCopyInfo *destination,
+    bool cycle)
+{
+    D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
+    D3D12TextureContainer *sourceContainer = (D3D12TextureContainer *)source->texture;
+    D3D12BufferContainer *destinationContainer = (D3D12BufferContainer *)destination->buffer;
+    D3D12Buffer *temporaryBuffer = NULL;
+    D3D12BufferTextureLayout layout;
+    D3D12_TEXTURE_COPY_LOCATION sourceLocation;
+    D3D12_TEXTURE_COPY_LOCATION destinationLocation;
+    Uint32 slicesPerCopy;
+
+    D3D12_INTERNAL_GetBufferTextureLayout(
+        d3d12CommandBuffer->renderer,
+        sourceContainer->header.info.format,
+        source,
+        destination,
+        &layout);
+
+    if (layout.needsTemporaryBuffer) {
+        temporaryBuffer = D3D12_INTERNAL_CreateTemporaryCopyBuffer(
+            d3d12CommandBuffer,
+            &layout,
+            source->d,
+            D3D12_RESOURCE_STATE_COPY_DEST);
+
+        if (!temporaryBuffer) {
+            return;
+        }
+    }
+
+    D3D12Buffer *destinationBuffer = D3D12_INTERNAL_PrepareBufferForWrite(
+        d3d12CommandBuffer,
+        destinationContainer,
+        cycle,
+        D3D12_RESOURCE_STATE_COPY_DEST);
+
+    D3D12TextureSubresource *sourceSubresource = D3D12_INTERNAL_FetchTextureSubresource(
+        sourceContainer,
+        source->layer,
+        source->mip_level);
+
+    D3D12_INTERNAL_TextureSubresourceTransitionFromDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        sourceSubresource);
+
+    sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    sourceLocation.SubresourceIndex = sourceSubresource->index;
+    sourceLocation.pResource = sourceSubresource->parent->resource;
+
+    // FIXME: depth-stencil planes?
+    destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    destinationLocation.PlacedFootprint.Footprint.Format = SDLToD3D12_TextureFormat[sourceContainer->header.info.format];
+    destinationLocation.PlacedFootprint.Footprint.Width = source->w;
+    destinationLocation.PlacedFootprint.Footprint.Height = source->h;
+
+    // Footprints don't have a slice pitch, so copy slices separately if there is padding between them
+    if (temporaryBuffer) {
+        destinationLocation.pResource = temporaryBuffer->handle;
+        destinationLocation.PlacedFootprint.Footprint.RowPitch = layout.alignedRowPitch;
+        slicesPerCopy = 1;
+    } else {
+        destinationLocation.pResource = destinationBuffer->handle;
+        destinationLocation.PlacedFootprint.Footprint.RowPitch = layout.bufferRowPitch;
+        if (layout.bufferSlicePitch == layout.bufferRowPitch * layout.blockRows) {
+            slicesPerCopy = source->d;
+        } else {
+            slicesPerCopy = 1;
+        }
+    }
+    destinationLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
+
+    for (Uint32 sliceIndex = 0; sliceIndex < source->d; sliceIndex += slicesPerCopy) {
+        D3D12_BOX sourceBox = { source->x, source->y, source->z + sliceIndex, source->x + source->w, source->y + source->h, source->z + sliceIndex + slicesPerCopy };
+
+        if (temporaryBuffer) {
+            destinationLocation.PlacedFootprint.Offset = sliceIndex * layout.alignedBytesPerSlice;
+        } else {
+            destinationLocation.PlacedFootprint.Offset = destination->offset + (sliceIndex * layout.bufferSlicePitch);
+        }
+
+        ID3D12GraphicsCommandList_CopyTextureRegion(
+            d3d12CommandBuffer->graphicsCommandList,
+            &destinationLocation,
+            0,
+            0,
+            0,
+            &sourceLocation,
+            &sourceBox);
+    }
+
+    if (temporaryBuffer) {
+        D3D12_INTERNAL_ResourceBarrier(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+            temporaryBuffer->handle,
+            0,
+            false);
+
+        D3D12_INTERNAL_CopyBufferRows(
+            d3d12CommandBuffer,
+            destinationBuffer->handle,
+            destination->offset,
+            layout.bufferRowPitch,
+            layout.bufferSlicePitch,
+            temporaryBuffer->handle,
+            0,
+            layout.alignedRowPitch,
+            layout.alignedBytesPerSlice,
+            &layout,
+            source->d);
+
+        D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, temporaryBuffer);
+        D3D12_INTERNAL_ReleaseBuffer(d3d12CommandBuffer->renderer, temporaryBuffer);
+    }
+
+    D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        sourceSubresource);
+
+    D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_DEST,
+        destinationBuffer);
+
+    D3D12_INTERNAL_TrackTexture(d3d12CommandBuffer, sourceSubresource->parent);
+    D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, destinationBuffer);
 }
 
 static void D3D12_CopyBufferToBuffer(
@@ -6344,6 +7097,138 @@ static void D3D12_CopyBufferToBuffer(
     D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, destinationBuffer);
 }
 
+static void D3D12_CopyBufferToTexture(
+    SDL_GPUCommandBuffer *commandBuffer,
+    const SDL_GPUTextureCopyInfo *source,
+    const SDL_GPUTextureRegion *destination,
+    bool cycle)
+{
+    D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
+    D3D12TextureContainer *destinationContainer = (D3D12TextureContainer *)destination->texture;
+    D3D12Buffer *sourceBuffer = ((D3D12BufferContainer *)source->buffer)->activeBuffer;
+    D3D12Buffer *temporaryBuffer = NULL;
+    D3D12BufferTextureLayout layout;
+    D3D12_TEXTURE_COPY_LOCATION sourceLocation;
+    D3D12_TEXTURE_COPY_LOCATION destinationLocation;
+    Uint32 slicesPerCopy;
+
+    D3D12_INTERNAL_GetBufferTextureLayout(
+        d3d12CommandBuffer->renderer,
+        destinationContainer->header.info.format,
+        destination,
+        source,
+        &layout);
+
+    if (layout.needsTemporaryBuffer) {
+        temporaryBuffer = D3D12_INTERNAL_CreateTemporaryCopyBuffer(
+            d3d12CommandBuffer,
+            &layout,
+            destination->d,
+            D3D12_RESOURCE_STATE_COPY_DEST);
+
+        if (!temporaryBuffer) {
+            return;
+        }
+    }
+
+    D3D12_INTERNAL_BufferTransitionFromDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        sourceBuffer);
+
+    if (temporaryBuffer) {
+        D3D12_INTERNAL_CopyBufferRows(
+            d3d12CommandBuffer,
+            temporaryBuffer->handle,
+            0,
+            layout.alignedRowPitch,
+            layout.alignedBytesPerSlice,
+            sourceBuffer->handle,
+            source->offset,
+            layout.bufferRowPitch,
+            layout.bufferSlicePitch,
+            &layout,
+            destination->d);
+
+        D3D12_INTERNAL_ResourceBarrier(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+            temporaryBuffer->handle,
+            0,
+            false);
+    }
+
+    D3D12TextureSubresource *destinationSubresource = D3D12_INTERNAL_PrepareTextureSubresourceForWrite(
+        d3d12CommandBuffer,
+        destinationContainer,
+        destination->layer,
+        destination->mip_level,
+        cycle,
+        D3D12_RESOURCE_STATE_COPY_DEST);
+
+    // FIXME: depth-stencil planes?
+    sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
+    sourceLocation.PlacedFootprint.Footprint.Format = SDLToD3D12_TextureFormat[destinationContainer->header.info.format];
+    sourceLocation.PlacedFootprint.Footprint.Width = destination->w;
+    sourceLocation.PlacedFootprint.Footprint.Height = destination->h;
+
+    // Footprints don't have a slice pitch, so copy slices separately if there is padding between them
+    if (temporaryBuffer) {
+        sourceLocation.pResource = temporaryBuffer->handle;
+        sourceLocation.PlacedFootprint.Footprint.RowPitch = layout.alignedRowPitch;
+        slicesPerCopy = 1;
+    } else {
+        sourceLocation.pResource = sourceBuffer->handle;
+        sourceLocation.PlacedFootprint.Footprint.RowPitch = layout.bufferRowPitch;
+        if (layout.bufferSlicePitch == layout.bufferRowPitch * layout.blockRows) {
+            slicesPerCopy = destination->d;
+        } else {
+            slicesPerCopy = 1;
+        }
+    }
+    sourceLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
+
+    destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
+    destinationLocation.SubresourceIndex = destinationSubresource->index;
+    destinationLocation.pResource = destinationSubresource->parent->resource;
+
+    for (Uint32 sliceIndex = 0; sliceIndex < destination->d; sliceIndex += slicesPerCopy) {
+        if (temporaryBuffer) {
+            sourceLocation.PlacedFootprint.Offset = sliceIndex * layout.alignedBytesPerSlice;
+        } else {
+            sourceLocation.PlacedFootprint.Offset = source->offset + (sliceIndex * layout.bufferSlicePitch);
+        }
+
+        ID3D12GraphicsCommandList_CopyTextureRegion(
+            d3d12CommandBuffer->graphicsCommandList,
+            &destinationLocation,
+            destination->x,
+            destination->y,
+            destination->z + sliceIndex,
+            &sourceLocation,
+            NULL);
+    }
+
+    if (temporaryBuffer) {
+        D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, temporaryBuffer);
+        D3D12_INTERNAL_ReleaseBuffer(d3d12CommandBuffer->renderer, temporaryBuffer);
+    }
+
+    D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_SOURCE,
+        sourceBuffer);
+
+    D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
+        d3d12CommandBuffer,
+        D3D12_RESOURCE_STATE_COPY_DEST,
+        destinationSubresource);
+
+    D3D12_INTERNAL_TrackBuffer(d3d12CommandBuffer, sourceBuffer);
+    D3D12_INTERNAL_TrackTexture(d3d12CommandBuffer, destinationSubresource->parent);
+}
+
 static void D3D12_DownloadFromTexture(
     SDL_GPUCommandBuffer *commandBuffer,
     const SDL_GPUTextureRegion *source,
@@ -6354,9 +7239,14 @@ static void D3D12_DownloadFromTexture(
     D3D12_TEXTURE_COPY_LOCATION sourceLocation;
     D3D12_TEXTURE_COPY_LOCATION destinationLocation;
     Uint32 pixelsPerRow = destination->pixels_per_row;
+    Uint32 blockWidth;
     Uint32 rowPitch;
+    Uint32 bytesPerRow;
     Uint32 alignedRowPitch;
     Uint32 rowsPerSlice = destination->rows_per_layer;
+    Uint32 blockRows;
+    Uint32 bytesPerSlice;
+    Uint32 slicesPerCopy;
     bool needsRealignment;
     bool needsPlacementCopy;
     D3D12TextureDownload *textureDownload = NULL;
@@ -6387,11 +7277,15 @@ static void D3D12_DownloadFromTexture(
         pixelsPerRow = source->w;
     }
 
-    rowPitch = BytesPerRow(pixelsPerRow, sourceContainer->header.info.format);
-
     if (rowsPerSlice == 0) {
         rowsPerSlice = source->h;
     }
+
+    blockWidth = Texture_GetBlockWidth(sourceContainer->header.info.format);
+    rowPitch = BytesPerRow(pixelsPerRow, sourceContainer->header.info.format);
+    bytesPerRow = BytesPerRow(source->w, sourceContainer->header.info.format);
+    blockRows = (source->h + (blockWidth - 1)) / blockWidth;
+    bytesPerSlice = (rowsPerSlice + (blockWidth - 1)) / blockWidth * rowPitch;
 
     if (renderer->UnrestrictedBufferTextureCopyPitchSupported) {
         alignedRowPitch = rowPitch;
@@ -6403,17 +7297,21 @@ static void D3D12_DownloadFromTexture(
         needsPlacementCopy = destination->offset % D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT != 0;
     }
 
+    // D3D12 footprints don't have a slice pitch, so copy each slice separately if there is padding between them
+    slicesPerCopy = source->d;
+    if (rowsPerSlice != source->h && !needsRealignment) {
+        slicesPerCopy = 1;
+    }
+
     sourceLocation.Type = D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX;
     sourceLocation.SubresourceIndex = sourceSubresource->index;
     sourceLocation.pResource = sourceSubresource->parent->resource;
 
-    D3D12_BOX sourceBox = { source->x, source->y, source->z, source->x + source->w, source->y + rowsPerSlice, source->z + source->d };
-
     destinationLocation.Type = D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT;
     destinationLocation.PlacedFootprint.Footprint.Format = SDLToD3D12_TextureFormat[sourceContainer->header.info.format];
-    destinationLocation.PlacedFootprint.Footprint.Width = source->w;
-    destinationLocation.PlacedFootprint.Footprint.Height = rowsPerSlice;
-    destinationLocation.PlacedFootprint.Footprint.Depth = source->d;
+    destinationLocation.PlacedFootprint.Footprint.Width = D3D12_INTERNAL_AlignToBlock(source->w, sourceContainer->header.info.format);
+    destinationLocation.PlacedFootprint.Footprint.Height = D3D12_INTERNAL_AlignToBlock(source->h, sourceContainer->header.info.format);
+    destinationLocation.PlacedFootprint.Footprint.Depth = slicesPerCopy;
     destinationLocation.PlacedFootprint.Footprint.RowPitch = alignedRowPitch;
 
     if (needsRealignment || needsPlacementCopy) {
@@ -6427,7 +7325,7 @@ static void D3D12_DownloadFromTexture(
         textureDownload->temporaryBuffer = D3D12_INTERNAL_CreateBuffer(
             d3d12CommandBuffer->renderer,
             0,
-            alignedRowPitch * rowsPerSlice * source->d,
+            alignedRowPitch * blockRows * source->d,
             D3D12_BUFFER_TYPE_DOWNLOAD,
             NULL);
 
@@ -6438,21 +7336,19 @@ static void D3D12_DownloadFromTexture(
 
         textureDownload->destinationBuffer = destinationBuffer;
         textureDownload->bufferOffset = destination->offset;
-        textureDownload->width = source->w;
-        textureDownload->height = rowsPerSlice;
+        textureDownload->rows = blockRows;
         textureDownload->depth = source->d;
-        textureDownload->bytesPerRow = rowPitch;
-        textureDownload->bytesPerDepthSlice = rowPitch * rowsPerSlice;
+        textureDownload->bytesPerRow = bytesPerRow;
+        textureDownload->rowPitch = rowPitch;
+        textureDownload->bytesPerDepthSlice = bytesPerSlice;
         textureDownload->alignedBytesPerRow = alignedRowPitch;
 
         destinationLocation.pResource = textureDownload->temporaryBuffer->handle;
-        destinationLocation.PlacedFootprint.Offset = 0;
         if (d3d12CommandBuffer->renderer->debug_mode) {
             SDL_LogWarn(SDL_LOG_CATEGORY_GPU, "Texture pitch or offset not aligned properly! This is suboptimal on D3D12!");
         }
     } else {
         destinationLocation.pResource = destinationBuffer->handle;
-        destinationLocation.PlacedFootprint.Offset = destination->offset;
     }
 
     D3D12_INTERNAL_TextureSubresourceTransitionFromDefaultUsage(
@@ -6460,14 +7356,24 @@ static void D3D12_DownloadFromTexture(
         D3D12_RESOURCE_STATE_COPY_SOURCE,
         sourceSubresource);
 
-    ID3D12GraphicsCommandList_CopyTextureRegion(
-        d3d12CommandBuffer->graphicsCommandList,
-        &destinationLocation,
-        0,
-        0,
-        0,
-        &sourceLocation,
-        &sourceBox);
+    for (Uint32 sliceIndex = 0; sliceIndex < source->d; sliceIndex += slicesPerCopy) {
+        D3D12_BOX sourceBox = { source->x, source->y, source->z + sliceIndex, source->x + destinationLocation.PlacedFootprint.Footprint.Width, source->y + destinationLocation.PlacedFootprint.Footprint.Height, source->z + sliceIndex + slicesPerCopy };
+
+        if (textureDownload) {
+            destinationLocation.PlacedFootprint.Offset = 0;
+        } else {
+            destinationLocation.PlacedFootprint.Offset = destination->offset + (sliceIndex * bytesPerSlice);
+        }
+
+        ID3D12GraphicsCommandList_CopyTextureRegion(
+            d3d12CommandBuffer->graphicsCommandList,
+            &destinationLocation,
+            0,
+            0,
+            0,
+            &sourceLocation,
+            &sourceBox);
+    }
 
     D3D12_INTERNAL_TextureSubresourceTransitionToDefaultUsage(
         d3d12CommandBuffer,
@@ -6531,8 +7437,51 @@ static void D3D12_DownloadFromBuffer(
 static void D3D12_EndCopyPass(
     SDL_GPUCommandBuffer *commandBuffer)
 {
-    // no-op
-    (void)commandBuffer;
+    D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
+
+    // Resolve timestamp query
+    if (d3d12CommandBuffer->timestampBuffer != NULL) {
+        ID3D12GraphicsCommandList_EndQuery(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            1);
+
+        D3D12Buffer *timestampBuffer = D3D12_INTERNAL_PrepareBufferForWrite(
+            d3d12CommandBuffer,
+            (D3D12BufferContainer*)d3d12CommandBuffer->timestampBuffer,
+            false,
+            D3D12_RESOURCE_STATE_COPY_DEST);
+
+        ID3D12GraphicsCommandList_ResolveQueryData(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            0,
+            1,
+            timestampBuffer->handle,
+            d3d12CommandBuffer->passStartTimestampOffset);
+
+       ID3D12GraphicsCommandList_ResolveQueryData(
+            d3d12CommandBuffer->graphicsCommandList,
+            d3d12CommandBuffer->timestampQueryHeap,
+            D3D12_QUERY_TYPE_TIMESTAMP,
+            1,
+            1,
+            timestampBuffer->handle,
+            d3d12CommandBuffer->passEndTimestampOffset);
+
+        D3D12_INTERNAL_BufferTransitionToDefaultUsage(
+            d3d12CommandBuffer,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            timestampBuffer);
+
+        D3D12_INTERNAL_TrackBuffer(
+            d3d12CommandBuffer,
+            timestampBuffer);
+
+        d3d12CommandBuffer->timestampBuffer = NULL;
+    }
 }
 
 static void D3D12_GenerateMipmaps(
@@ -6679,8 +7628,8 @@ static bool D3D12_SupportsSwapchainComposition(
         SET_STRING_ERROR_AND_RETURN("Must claim window before querying swapchain composition support!", false);
     }
 
-    // Check the color space support if necessary
-    if (swapchainComposition != SDL_GPU_SWAPCHAINCOMPOSITION_SDR) {
+    // Assume that SDR and scRGB will be supported by the compositor
+    if (swapchainComposition == SDL_GPU_SWAPCHAINCOMPOSITION_HDR10_ST2084) {
         IDXGISwapChain3_CheckColorSpaceSupport(
             windowData->swapchain,
             SwapchainCompositionToColorSpace[swapchainComposition],
@@ -6958,11 +7907,13 @@ static bool D3D12_INTERNAL_ResizeSwapchain(
     }
 
     // Resize the swapchain
+    int width, height;
+    SDL_GetWindowSizeInPixels(windowData->window, &width, &height);
     HRESULT res = IDXGISwapChain_ResizeBuffers(
         windowData->swapchain,
         0, // Keep buffer count the same
-        0, // use client window width
-        0, // use client window height
+        (UINT)width,
+        (UINT)height,
         DXGI_FORMAT_UNKNOWN, // Keep the old format
         renderer->supportsTearing ? DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING : 0);
     CHECK_D3D12_ERROR_AND_RETURN("Could not resize swapchain buffers", false);
@@ -7037,9 +7988,13 @@ static bool D3D12_INTERNAL_CreateSwapchain(
     // Min swapchain image count is 2
     windowData->swapchainTextureCount = SDL_clamp(renderer->allowedFramesInFlight, 2, 3);
 
+    // Use the window size rather than the client area, which is empty while minimized
+    int width, height;
+    SDL_GetWindowSizeInPixels(windowData->window, &width, &height);
+
     // Initialize the swapchain buffer descriptor
-    swapchainDesc.Width = 0;  // use client window width
-    swapchainDesc.Height = 0; // use client window height
+    swapchainDesc.Width = (UINT)width;
+    swapchainDesc.Height = (UINT)height;
     swapchainDesc.Format = swapchainFormat;
     swapchainDesc.SampleDesc.Count = 1;
     swapchainDesc.SampleDesc.Quality = 0;
@@ -7087,10 +8042,13 @@ static bool D3D12_INTERNAL_CreateSwapchain(
     CHECK_D3D12_ERROR_AND_RETURN("Could not create IDXGISwapChain3", false);
 
     if (swapchainComposition != SDL_GPU_SWAPCHAINCOMPOSITION_SDR) {
-        // Support already verified if we hit this block
-        IDXGISwapChain3_SetColorSpace1(
+        res = IDXGISwapChain3_SetColorSpace1(
             swapchain3,
             SwapchainCompositionToColorSpace[swapchainComposition]);
+        if (FAILED(res)) {
+            IDXGISwapChain3_Release(swapchain3);
+        }
+        CHECK_D3D12_ERROR_AND_RETURN("Could not set swapchain color space", false);
     }
 
     /*
@@ -7340,6 +8298,20 @@ static bool D3D12_SetAllowedFramesInFlight(
         }
     }
 
+#if (defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
+    // Update the frame interval
+    HRESULT res;
+    res = renderer->device->SetFrameIntervalX(
+        NULL,
+        D3D12XBOX_FRAME_INTERVAL_60_HZ,
+        allowedFramesInFlight,
+        D3D12XBOX_FRAME_INTERVAL_FLAG_NONE);
+    if (FAILED(res)) {
+        SDL_SetError("Could not set frame interval: %X", res);
+        return false;
+    }
+#endif
+
     return true;
 }
 
@@ -7407,6 +8379,7 @@ static bool D3D12_INTERNAL_AllocateCommandBuffer(
     HRESULT res;
     ID3D12CommandAllocator *commandAllocator;
     ID3D12GraphicsCommandList *commandList;
+    D3D12_QUERY_HEAP_DESC queryHeapDesc;
 
     commandBuffer = (D3D12CommandBuffer *)SDL_calloc(1, sizeof(D3D12CommandBuffer));
     if (!commandBuffer) {
@@ -7512,6 +8485,40 @@ static bool D3D12_INTERNAL_AllocateCommandBuffer(
         D3D12_INTERNAL_DestroyCommandBuffer(commandBuffer);
         SET_STRING_ERROR_AND_RETURN("Failed to create ID3D12CommandList. Out of Memory", false);
     }
+
+    commandBuffer->occlusionQueryHeap = NULL;
+    commandBuffer->occlusionBuffer = NULL;
+    commandBuffer->occlusionQueryCount = 0;
+    commandBuffer->timestampQueryHeap = NULL;
+
+    queryHeapDesc.Type = D3D12_QUERY_HEAP_TYPE_OCCLUSION;
+    queryHeapDesc.Count = MAX_OCCLUSION_QUERIES_PER_PASS;
+    queryHeapDesc.NodeMask = 0;
+
+    res = ID3D12Device_CreateQueryHeap(
+        renderer->device,
+        &queryHeapDesc,
+        D3D_GUID(D3D_IID_ID3D12QueryHeap),
+        (void **)&commandBuffer->occlusionQueryHeap);
+
+    if (FAILED(res)) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create occlusion query heap");
+    }
+
+    queryHeapDesc.Type = D3D12_QUERY_HEAP_TYPE_TIMESTAMP;
+    queryHeapDesc.Count = 2;
+    queryHeapDesc.NodeMask = 0;
+
+    res = ID3D12Device_CreateQueryHeap(
+        renderer->device,
+        &queryHeapDesc,
+        D3D_GUID(D3D_IID_ID3D12QueryHeap),
+        (void **)&commandBuffer->timestampQueryHeap);
+
+    if (FAILED(res)) {
+        SDL_LogError(SDL_LOG_CATEGORY_GPU, "Failed to create timestamp query heap");
+    }
+
     // Add to inactive command buffer array
     renderer->availableCommandBufferCapacity += 1;
     renderer->availableCommandBuffers = resizedAvailableCommandBuffers;
@@ -7568,14 +8575,16 @@ static SDL_GPUCommandBuffer *D3D12_AcquireCommandBuffer(
 
     SDL_zeroa(commandBuffer->vertexSamplerTextureDescriptorHandles);
     SDL_zeroa(commandBuffer->vertexSamplerDescriptorHandles);
-    SDL_zeroa(commandBuffer->vertexStorageTextureDescriptorHandles);
-    SDL_zeroa(commandBuffer->vertexStorageBufferDescriptorHandles);
+    SDL_zeroa(commandBuffer->vertexReadonlyStorageTextureDescriptorHandles);
+    SDL_zeroa(commandBuffer->vertexReadonlyStorageBufferDescriptorHandles);
+    SDL_zeroa(commandBuffer->vertexReadWriteStorageTextureDescriptorHandles);
+    SDL_zeroa(commandBuffer->vertexReadWriteStorageBufferDescriptorHandles);
     SDL_zeroa(commandBuffer->vertexUniformBuffers);
 
     SDL_zeroa(commandBuffer->fragmentSamplerTextureDescriptorHandles);
     SDL_zeroa(commandBuffer->fragmentSamplerDescriptorHandles);
-    SDL_zeroa(commandBuffer->fragmentStorageTextureDescriptorHandles);
-    SDL_zeroa(commandBuffer->fragmentStorageBufferDescriptorHandles);
+    SDL_zeroa(commandBuffer->fragmentReadonlyStorageTextureDescriptorHandles);
+    SDL_zeroa(commandBuffer->fragmentReadonlyStorageBufferDescriptorHandles);
     SDL_zeroa(commandBuffer->fragmentUniformBuffers);
 
     SDL_zeroa(commandBuffer->computeSamplerTextureDescriptorHandles);
@@ -7845,10 +8854,10 @@ static bool D3D12_INTERNAL_CopyTextureDownload(
     CHECK_D3D12_ERROR_AND_RETURN("Failed to map destination buffer", false);
 
     for (Uint32 sliceIndex = 0; sliceIndex < download->depth; sliceIndex += 1) {
-        for (Uint32 rowIndex = 0; rowIndex < download->height; rowIndex += 1) {
+        for (Uint32 rowIndex = 0; rowIndex < download->rows; rowIndex += 1) {
             SDL_memcpy(
-                destPtr + download->bufferOffset + (sliceIndex * download->bytesPerDepthSlice) + (rowIndex * download->bytesPerRow),
-                sourcePtr + (sliceIndex * download->height) + (rowIndex * download->alignedBytesPerRow),
+                destPtr + download->bufferOffset + (sliceIndex * download->bytesPerDepthSlice) + (rowIndex * download->rowPitch),
+                sourcePtr + (sliceIndex * download->rows * download->alignedBytesPerRow) + (rowIndex * download->alignedBytesPerRow),
                 download->bytesPerRow);
         }
     }
@@ -7989,8 +8998,9 @@ static bool D3D12_INTERNAL_CleanCommandBuffer(
     return true;
 }
 
-static bool D3D12_Submit(
-    SDL_GPUCommandBuffer *commandBuffer)
+static bool D3D12_INTERNAL_Submit(
+    SDL_GPUCommandBuffer *commandBuffer,
+    SDL_GPUFence **fence)
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
     D3D12Renderer *renderer = d3d12CommandBuffer->renderer;
@@ -8042,6 +9052,9 @@ static bool D3D12_Submit(
 
     // Notify the command buffer that we have completed recording
     res = ID3D12GraphicsCommandList_Close(d3d12CommandBuffer->graphicsCommandList);
+#if !(defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
+    D3D12_INTERNAL_DrainInfoQueueMessages(renderer);
+#endif
     CHECK_D3D12_ERROR_AND_RETURN("Failed to close command list!", false);
 
     res = ID3D12GraphicsCommandList_QueryInterface(
@@ -8066,6 +9079,12 @@ static bool D3D12_Submit(
     if (!d3d12CommandBuffer->inFlightFence) {
         SDL_UnlockMutex(renderer->submitLock);
         return false;
+    }
+
+    // Return the fence while submitLock is held, another thread could
+    // recycle this command buffer as soon as the lock is released.
+    if (fence) {
+        *fence = (SDL_GPUFence *)d3d12CommandBuffer->inFlightFence;
     }
 
     // Mark that a fence should be signaled after command list execution
@@ -8166,15 +9185,22 @@ static bool D3D12_Submit(
     return result;
 }
 
+static bool D3D12_Submit(
+    SDL_GPUCommandBuffer *commandBuffer)
+{
+    return D3D12_INTERNAL_Submit(commandBuffer, NULL);
+}
+
 static SDL_GPUFence *D3D12_SubmitAndAcquireFence(
     SDL_GPUCommandBuffer *commandBuffer)
 {
     D3D12CommandBuffer *d3d12CommandBuffer = (D3D12CommandBuffer *)commandBuffer;
+    SDL_GPUFence *fence = NULL;
     d3d12CommandBuffer->autoReleaseFence = false;
-    if (!D3D12_Submit(commandBuffer)) {
+    if (!D3D12_INTERNAL_Submit(commandBuffer, &fence)) {
         return NULL;
     }
-    return (SDL_GPUFence *)d3d12CommandBuffer->inFlightFence;
+    return fence;
 }
 
 static bool D3D12_Cancel(
@@ -8187,6 +9213,9 @@ static bool D3D12_Cancel(
 
     // Notify the command buffer that we have completed recording
     res = ID3D12GraphicsCommandList_Close(d3d12CommandBuffer->graphicsCommandList);
+#if !(defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
+    D3D12_INTERNAL_DrainInfoQueueMessages(renderer);
+#endif
     CHECK_D3D12_ERROR_AND_RETURN("Failed to close command list!", false);
 
     d3d12CommandBuffer->autoReleaseFence = false;
@@ -8310,6 +9339,28 @@ static bool D3D12_WaitForFences(
     return result;
 }
 
+static float D3D12_GetTimestampFrequency(SDL_GPURenderer *driverData)
+{
+    D3D12Renderer *renderer = (D3D12Renderer *)driverData;
+    Uint64 ticksPerSecond;
+
+    HRESULT res = ID3D12CommandQueue_GetTimestampFrequency(
+        renderer->commandQueue,
+        (UINT64 *)&ticksPerSecond);
+
+    if (FAILED(res)) {
+        return 0;
+    }
+
+    // Not sure if this ever happens, but we'll handle it just in case.
+    if (ticksPerSecond == 0) {
+        return 0;
+    }
+
+    // Convert to nanoseconds per tick
+    return 1000000000.0f / ticksPerSecond;
+}
+
 // Feature Queries
 
 static bool D3D12_SupportsTextureFormat(
@@ -8357,7 +9408,7 @@ static bool D3D12_SupportsTextureFormat(
     if ((usage & (SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_READ | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_READ)) && !(formatSupport.Support1 & D3D12_FORMAT_SUPPORT1_SHADER_LOAD)) {
         return false;
     }
-    if ((usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE) && !(formatSupport.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)) {
+    if ((usage & (SDL_GPU_TEXTUREUSAGE_GRAPHICS_STORAGE_WRITE | SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_WRITE)) && !(formatSupport.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_STORE)) {
         return false;
     }
     if ((usage & SDL_GPU_TEXTUREUSAGE_COMPUTE_STORAGE_SIMULTANEOUS_READ_WRITE) && !(formatSupport.Support2 & D3D12_FORMAT_SUPPORT2_UAV_TYPED_LOAD)) {
@@ -8404,6 +9455,13 @@ static bool D3D12_SupportsSampleCount(
     featureData.Flags = (D3D12_MULTISAMPLE_QUALITY_LEVEL_FLAGS)0;
 #endif
     featureData.Format = SDLToD3D12_TextureFormat[format];
+
+    if (IsDepthFormat(format)) {
+        featureData.Format = SDLToD3D12_DepthFormat[format];
+    } else {
+        featureData.Format = SDLToD3D12_TextureFormat[format];
+    }
+
     featureData.SampleCount = SDLToD3D12_SampleCount[sampleCount];
     res = ID3D12Device_CheckFeatureSupport(
         renderer->device,
@@ -8417,7 +9475,7 @@ static bool D3D12_SupportsSampleCount(
 static void D3D12_INTERNAL_InitBlitResources(
     D3D12Renderer *renderer)
 {
-    SDL_GPUShaderCreateInfo shaderCreateInfo;
+    SDL_GPUShaderCreateInfo2 shaderCreateInfo;
     SDL_GPUSamplerCreateInfo samplerCreateInfo;
 
     renderer->blitPipelineCapacity = 2;
@@ -8430,7 +9488,11 @@ static void D3D12_INTERNAL_InitBlitResources(
     shaderCreateInfo.code = (Uint8 *)D3D12_FullscreenVert;
     shaderCreateInfo.code_size = sizeof(D3D12_FullscreenVert);
     shaderCreateInfo.stage = SDL_GPU_SHADERSTAGE_VERTEX;
+#if defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES)
     shaderCreateInfo.format = SDL_GPU_SHADERFORMAT_DXIL;
+#else
+    shaderCreateInfo.format = SDL_GPU_SHADERFORMAT_DXBC;
+#endif
 
     renderer->blitVertexShader = D3D12_CreateShader(
         (SDL_GPURenderer *)renderer,
@@ -8504,11 +9566,10 @@ static void D3D12_INTERNAL_InitBlitResources(
     }
 
     // Create samplers
+    SDL_zero(samplerCreateInfo);
     samplerCreateInfo.address_mode_u = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     samplerCreateInfo.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
     samplerCreateInfo.address_mode_w = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
-    samplerCreateInfo.enable_anisotropy = 0;
-    samplerCreateInfo.enable_compare = 0;
     samplerCreateInfo.mag_filter = SDL_GPU_FILTER_NEAREST;
     samplerCreateInfo.min_filter = SDL_GPU_FILTER_NEAREST;
     samplerCreateInfo.mipmap_mode = SDL_GPU_SAMPLERMIPMAPMODE_NEAREST;
@@ -8850,7 +9911,7 @@ static void D3D12_INTERNAL_TryInitializeD3D12DebugInfoQueue(D3D12Renderer *rende
         D3D12_MESSAGE_SEVERITY_CORRUPTION,
         true);
 
-    ID3D12InfoQueue_Release(infoQueue);
+    renderer->debugInfoQueue = infoQueue;
 }
 
 static void WINAPI D3D12_INTERNAL_OnD3D12DebugInfoMsg(
@@ -8945,6 +10006,7 @@ static void WINAPI D3D12_INTERNAL_OnD3D12DebugInfoMsg(
 static void D3D12_INTERNAL_TryInitializeD3D12DebugInfoLogger(D3D12Renderer *renderer)
 {
     ID3D12InfoQueue1 *infoQueue = NULL;
+    DWORD callbackCookie = 0;
     HRESULT res;
 
     res = ID3D12Device_QueryInterface(
@@ -8955,14 +10017,49 @@ static void D3D12_INTERNAL_TryInitializeD3D12DebugInfoLogger(D3D12Renderer *rend
         return;
     }
 
-    ID3D12InfoQueue1_RegisterMessageCallback(
+    res = ID3D12InfoQueue1_RegisterMessageCallback(
         infoQueue,
         D3D12_INTERNAL_OnD3D12DebugInfoMsg,
         D3D12_MESSAGE_CALLBACK_FLAG_NONE,
         NULL,
-        NULL);
+        &callbackCookie);
+    if (SUCCEEDED(res)) {
+        renderer->InfoQueueMessageCallbackSupported = true;
+    }
 
     ID3D12InfoQueue1_Release(infoQueue);
+}
+
+static void D3D12_INTERNAL_DrainInfoQueueMessages(D3D12Renderer *renderer)
+{
+    ID3D12InfoQueue *infoQueue = renderer->debugInfoQueue;
+    UINT64 count, i;
+
+    if (renderer->InfoQueueMessageCallbackSupported || infoQueue == NULL) {
+        return;
+    }
+
+    count = ID3D12InfoQueue_GetNumStoredMessages(infoQueue);
+    if (count == 0) {
+        return;
+    }
+
+    for (i = 0; i < count; i += 1) {
+        SIZE_T size = 0;
+        ID3D12InfoQueue_GetMessage(infoQueue, i, NULL, &size);
+        D3D12_MESSAGE *message = (D3D12_MESSAGE *)SDL_malloc(size);
+        if (message && SUCCEEDED(ID3D12InfoQueue_GetMessage(infoQueue, i, message, &size))) {
+            D3D12_INTERNAL_OnD3D12DebugInfoMsg(
+                message->Category,
+                message->Severity,
+                message->ID,
+                message->pDescription,
+                NULL);
+        }
+        SDL_free(message);
+    }
+
+    ID3D12InfoQueue_ClearStoredMessages(infoQueue);
 }
 #endif
 
@@ -9056,24 +10153,6 @@ static bool D3D12_INTERNAL_GetAdapterByLuid(LUID luid, IDXGIFactory1 *factory, I
         IDXGIAdapter1_Release(adapter);
     }
 }
-
-static bool D3D12_INTERNAL_FindXRSrgbSwapchain(
-    int64_t *supportedFormats,
-    Uint32 supportedFormatsCount,
-    SDL_GPUTextureFormat *sdlFormat,
-    DXGI_FORMAT *dxgiFormat)
-{
-    for (Uint32 i = 0; i < SDL_arraysize(SDLToD3D12_TextureFormat_SrgbOnly); i++) {
-        for (Uint32 j = 0; j < supportedFormatsCount; j++) {
-            if (SDLToD3D12_TextureFormat_SrgbOnly[i].dxgi == supportedFormats[j]) {
-                *sdlFormat = SDLToD3D12_TextureFormat_SrgbOnly[i].sdl;
-                *dxgiFormat = SDLToD3D12_TextureFormat_SrgbOnly[i].dxgi;
-                return true;
-            }
-        }
-    }
-    return false;
-}
 #endif /* HAVE_GPU_OPENXR */
 
 static XrResult D3D12_DestroyXRSwapchain(
@@ -9143,38 +10222,37 @@ static SDL_GPUTextureFormat* D3D12_GetXRSwapchainFormats(
         return NULL;
     }
 
-    // FIXME: For now we're just searching for the optimal format, not all supported formats.
-    // FIXME: Expand this search for all SDL_GPU formats!
+    SDL_GPUTextureFormat *sdl_formats = SDL_stack_alloc(SDL_GPUTextureFormat, num_supported_formats);
+    uint32_t num_found_formats = 0;
 
-    SDL_GPUTextureFormat sdlFormat = SDL_GPU_TEXTUREFORMAT_INVALID;
-    DXGI_FORMAT dxgiFormat = DXGI_FORMAT_UNKNOWN;
-    // The OpenXR spec recommends applications not submit linear data, so let's try to explicitly find an sRGB swapchain before we search the whole list
-    if (!D3D12_INTERNAL_FindXRSrgbSwapchain(supported_formats, num_supported_formats, &sdlFormat, &dxgiFormat)) {
-        // Iterate over all formats the runtime supports
-        for (i = 0; i < num_supported_formats && dxgiFormat == DXGI_FORMAT_UNKNOWN; i++) {
-            // Iterate over all formats we support
-            for (j = 0; j < SDL_arraysize(SDLToD3D12_TextureFormat); j++) {
-                // Pick the first format the runtime wants that we also support, the runtime should return these in order of preference
-                if (SDLToD3D12_TextureFormat[j] == supported_formats[i]) {
-                    dxgiFormat = (DXGI_FORMAT)supported_formats[i];
-                    sdlFormat = j;
-                    break;
-                }
+    // Iterate over all formats the runtime supports
+    for (i = 0; i < num_supported_formats; i++) {
+        // Iterate over all formats we support
+        for (j = 0; j < SDL_arraysize(SDLToD3D12_TextureFormat); j++) {
+            if (SDLToD3D12_TextureFormat[j] == supported_formats[i]) {
+                // Add the format match we found, linearly. The output order should match the order of the runtime.
+                sdl_formats[num_found_formats++] = j;
+                break;
             }
         }
     }
 
     SDL_stack_free(supported_formats);
 
-    if (dxgiFormat == DXGI_FORMAT_UNKNOWN) {
+    if (num_found_formats == 0) {
         SDL_SetError("Failed to find a swapchain format supported by both OpenXR and SDL");
+        SDL_stack_free(sdl_formats);
         return NULL;
     }
 
-    SDL_GPUTextureFormat *retval = (SDL_GPUTextureFormat*) SDL_malloc(sizeof(SDL_GPUTextureFormat) * 2);
-    retval[0] = sdlFormat;
-    retval[1] = SDL_GPU_TEXTUREFORMAT_INVALID;
-    *num_formats = 1;
+    SDL_GPUTextureFormat *retval = (SDL_GPUTextureFormat *)SDL_calloc((size_t)num_found_formats + 1, sizeof(SDL_GPUTextureFormat));
+    SDL_memcpy(retval, sdl_formats, sizeof(SDL_GPUTextureFormat) * num_found_formats); // Copy the translated formats
+    retval[num_found_formats] = SDL_GPU_TEXTUREFORMAT_INVALID; // Add a termination for good measure
+
+    *num_formats = num_found_formats;
+
+    SDL_stack_free(supported_formats);
+
     return retval;
 #else
     SDL_SetError("SDL not built with OpenXR support");
@@ -9382,7 +10460,6 @@ static SDL_GPUDevice *D3D12_CreateDevice(bool debugMode, bool preferLowPower, SD
     PFN_D3D12_GET_INTERFACE pD3D12GetInterface;
     PFN_D3D12_CREATE_DEVICE pD3D12CreateDevice;
 #endif
-    D3D12_FEATURE_DATA_ARCHITECTURE architecture;
     D3D12_COMMAND_QUEUE_DESC queueDesc;
 
     bool verboseLogs = SDL_GetBooleanProperty(
@@ -9788,21 +10865,6 @@ static SDL_GPUDevice *D3D12_CreateDevice(bool debugMode, bool preferLowPower, SD
     }
 #endif
 
-    // Check UMA
-    architecture.NodeIndex = 0;
-    res = ID3D12Device_CheckFeatureSupport(
-        renderer->device,
-        D3D12_FEATURE_ARCHITECTURE,
-        &architecture,
-        sizeof(D3D12_FEATURE_DATA_ARCHITECTURE));
-    if (FAILED(res)) {
-        D3D12_INTERNAL_DestroyRenderer(renderer);
-        CHECK_D3D12_ERROR_AND_RETURN("Could not get device architecture", NULL);
-    }
-
-    renderer->UMA = (bool)architecture.UMA;
-    renderer->UMACacheCoherent = (bool)architecture.CacheCoherentUMA;
-
 #if (defined(SDL_PLATFORM_XBOXONE) || defined(SDL_PLATFORM_XBOXSERIES))
     renderer->GPUUploadHeapSupported = false;
 #else
@@ -10054,7 +11116,7 @@ static SDL_GPUDevice *D3D12_CreateDevice(bool debugMode, bool preferLowPower, SD
     res = renderer->device->SetFrameIntervalX(
         NULL,
         D3D12XBOX_FRAME_INTERVAL_60_HZ,
-        renderer->allowedFramesInFlight - 1,
+        renderer->allowedFramesInFlight,
         D3D12XBOX_FRAME_INTERVAL_FLAG_NONE);
     if (FAILED(res)) {
         D3D12_INTERNAL_DestroyRenderer(renderer);
@@ -10152,7 +11214,7 @@ void SDL_GDKResumeGPU(SDL_GPUDevice *device)
     res = renderer->device->SetFrameIntervalX(
         NULL,
         D3D12XBOX_FRAME_INTERVAL_60_HZ,
-        renderer->allowedFramesInFlight - 1,
+        renderer->allowedFramesInFlight,
         D3D12XBOX_FRAME_INTERVAL_FLAG_NONE);
     if (FAILED(res)) {
         SDL_LogError(SDL_LOG_CATEGORY_GPU, "Could not set frame interval: %X", res);

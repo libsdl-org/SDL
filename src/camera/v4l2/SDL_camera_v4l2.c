@@ -32,13 +32,8 @@
 #include <unistd.h>
 #include <linux/videodev2.h>
 
-#ifndef V4L2_PIX_FMT_RGBX32
+#ifndef V4L2_PIX_FMT_RGBX32 /* added in kernel 5.2 */
 #define V4L2_PIX_FMT_RGBX32 v4l2_fourcc('X','B','2','4')
-#endif
-#ifndef V4L2_CAP_DEVICE_CAPS
-// device_caps was added to struct v4l2_capability as of kernel 3.4.
-#define device_caps reserved[0]
-SDL_COMPILE_TIME_ASSERT(v4l2devicecaps, offsetof(struct v4l2_capability,device_caps) == offsetof(struct v4l2_capability,capabilities) + 4);
 #endif
 
 #include "../SDL_syscamera.h"
@@ -419,8 +414,9 @@ static void format_v4l2_to_sdl(Uint32 fmt, SDL_PixelFormat *format, SDL_Colorspa
 {
     switch (fmt) {
     #define CASE(x, y, z)  case x: *format = y; *colorspace = z; return
-    CASE(V4L2_PIX_FMT_YUYV, SDL_PIXELFORMAT_YUY2, SDL_COLORSPACE_BT709_LIMITED);
-    CASE(V4L2_PIX_FMT_MJPEG, SDL_PIXELFORMAT_MJPG, SDL_COLORSPACE_SRGB);
+    CASE(V4L2_PIX_FMT_YUYV, SDL_PIXELFORMAT_YUY2, SDL_COLORSPACE_BT601_LIMITED);
+    CASE(V4L2_PIX_FMT_YUV420, SDL_PIXELFORMAT_IYUV, SDL_COLORSPACE_BT601_LIMITED);
+    CASE(V4L2_PIX_FMT_MJPEG, SDL_PIXELFORMAT_MJPG, SDL_COLORSPACE_JPEG);
     CASE(V4L2_PIX_FMT_RGBX32, SDL_PIXELFORMAT_RGBX32, SDL_COLORSPACE_SRGB);
     #undef CASE
     default:
@@ -444,10 +440,90 @@ static Uint32 format_sdl_to_v4l2(SDL_PixelFormat fmt)
         CASE(V4L2_PIX_FMT_YUYV, SDL_PIXELFORMAT_YUY2);
         CASE(V4L2_PIX_FMT_MJPEG, SDL_PIXELFORMAT_MJPG);
         CASE(V4L2_PIX_FMT_RGBX32, SDL_PIXELFORMAT_RGBX32);
+        CASE(V4L2_PIX_FMT_YUV420, SDL_PIXELFORMAT_IYUV);
         #undef CASE
         default:
             return 0;
     }
+}
+
+static SDL_Colorspace colorspace_v4l2_to_sdl(SDL_PixelFormat format, const struct v4l2_pix_format *pix, SDL_Colorspace default_colorspace)
+{
+    if (!SDL_ISPIXELFORMAT_FOURCC(format) || format == SDL_PIXELFORMAT_MJPG) {
+        return default_colorspace;  // the colorspace only describes raw YUV data
+    }
+    if (pix->colorspace == V4L2_COLORSPACE_DEFAULT) {
+        return default_colorspace;  // the driver didn't tell us.
+    }
+    if (pix->priv != V4L2_PIX_FMT_PRIV_MAGIC) {
+        return default_colorspace;  // the encoding and quantization fields aren't valid.
+    }
+
+    Uint32 ycbcr_enc = pix->ycbcr_enc;
+    if (ycbcr_enc == V4L2_YCBCR_ENC_DEFAULT) {
+        ycbcr_enc = V4L2_MAP_YCBCR_ENC_DEFAULT(pix->colorspace);
+    }
+
+    Uint32 quantization = pix->quantization;
+    if (quantization == V4L2_QUANTIZATION_DEFAULT) {
+        quantization = V4L2_MAP_QUANTIZATION_DEFAULT(false, pix->colorspace, ycbcr_enc);
+    }
+    const bool full_range = (quantization == V4L2_QUANTIZATION_FULL_RANGE);
+
+    Uint32 xfer_func = pix->xfer_func;
+    if (xfer_func == V4L2_XFER_FUNC_DEFAULT) {
+        xfer_func = V4L2_MAP_XFER_FUNC_DEFAULT(pix->colorspace);
+    }
+
+    switch (ycbcr_enc) {
+    case V4L2_YCBCR_ENC_601:
+    case V4L2_YCBCR_ENC_XV601:
+        if (full_range) {
+            return SDL_COLORSPACE_BT601_FULL;
+        } else {
+            return SDL_COLORSPACE_BT601_LIMITED;
+        }
+    case V4L2_YCBCR_ENC_709:
+    case V4L2_YCBCR_ENC_XV709:
+        if (full_range) {
+            return SDL_COLORSPACE_BT709_FULL;
+        } else {
+            return SDL_COLORSPACE_BT709_LIMITED;
+        }
+    case V4L2_YCBCR_ENC_BT2020:
+    case V4L2_YCBCR_ENC_BT2020_CONST_LUM:
+        if (xfer_func != V4L2_XFER_FUNC_SMPTE2084) {
+            break;  // SDL's BT2020 colorspaces are HDR10, with the PQ transfer function.
+        }
+        if (full_range) {
+            return SDL_COLORSPACE_BT2020_FULL;
+        } else {
+            return SDL_COLORSPACE_BT2020_LIMITED;
+        }
+    default:
+        break;
+    }
+    return default_colorspace;
+}
+
+static SDL_Colorspace GetFormatColorspace(int fd, Uint32 v4l2fmt, SDL_PixelFormat format, SDL_Colorspace default_colorspace)
+{
+    struct v4l2_format fmt;
+    SDL_zero(fmt);
+    fmt.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    fmt.fmt.pix.pixelformat = v4l2fmt;
+    if (xioctl(fd, VIDIOC_TRY_FMT, &fmt) == 0) {
+        const SDL_Colorspace colorspace = colorspace_v4l2_to_sdl(format, &fmt.fmt.pix, default_colorspace);
+        #if DEBUG_CAMERA
+        SDL_Log("CAMERA:     * Has colorspace 0x%.8x (V4L2 colorspace %" SDL_PRIu32 ", ycbcr_enc %" SDL_PRIu32 ", quantization %" SDL_PRIu32 ", xfer_func %" SDL_PRIu32 ")",
+            colorspace, fmt.fmt.pix.colorspace, fmt.fmt.pix.ycbcr_enc, fmt.fmt.pix.quantization, fmt.fmt.pix.xfer_func);
+        #endif
+        return colorspace;
+    }
+    #if DEBUG_CAMERA
+    SDL_Log("CAMERA:     * Has colorspace 0x%.8x (VIDIOC_TRY_FMT failed)", default_colorspace);
+    #endif
+    return default_colorspace;
 }
 
 static void V4L2_CloseDevice(SDL_Camera *device)
@@ -501,7 +577,7 @@ static void V4L2_CloseDevice(SDL_Camera *device)
     }
 }
 
-static bool V4L2_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
+static bool V4L2_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
 {
     const V4L2DeviceHandle *handle = (const V4L2DeviceHandle *) device->handle;
     struct stat st;
@@ -569,20 +645,25 @@ static bool V4L2_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
         return SDL_SetError("Error VIDIOC_S_FMT");
     }
 
-    if (spec->framerate_numerator && spec->framerate_denominator) {
-        struct v4l2_streamparm setfps;
-        SDL_zero(setfps);
-        setfps.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-        if (xioctl(fd, VIDIOC_G_PARM, &setfps) == 0) {
-            if ( (setfps.parm.capture.timeperframe.denominator != spec->framerate_numerator) ||
-                 (setfps.parm.capture.timeperframe.numerator != spec->framerate_denominator) ) {
-                setfps.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-                setfps.parm.capture.timeperframe.numerator = spec->framerate_denominator;
-                setfps.parm.capture.timeperframe.denominator = spec->framerate_numerator;
-                if (xioctl(fd, VIDIOC_S_PARM, &setfps) == -1) {
-                    return SDL_SetError("Error VIDIOC_S_PARM");
-                }
+    struct v4l2_streamparm setfps;
+    SDL_zero(setfps);
+    setfps.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+    if (xioctl(fd, VIDIOC_G_PARM, &setfps) == 0) {
+        struct v4l2_fract *timeperframe = &setfps.parm.capture.timeperframe;
+        if (spec->framerate_numerator && spec->framerate_denominator &&
+            ((timeperframe->denominator != spec->framerate_numerator) ||
+             (timeperframe->numerator != spec->framerate_denominator))) {
+            timeperframe->numerator = spec->framerate_denominator;
+            timeperframe->denominator = spec->framerate_numerator;
+            if (xioctl(fd, VIDIOC_S_PARM, &setfps) == -1) {
+                return SDL_SetError("Error VIDIOC_S_PARM");
             }
+        }
+
+        // The driver writes back the frame rate it actually selected
+        if (timeperframe->numerator > 0 && timeperframe->denominator > 0) {
+            spec->framerate_numerator = (int)timeperframe->denominator;
+            spec->framerate_denominator = (int)timeperframe->numerator;
         }
     }
 
@@ -592,6 +673,13 @@ static bool V4L2_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
         return SDL_SetError("Error VIDIOC_G_FMT");
     }
     device->hidden->driver_pitch = fmt.fmt.pix.bytesperline;
+
+    // The driver may have adjusted the size, and now we know the actual colorspace
+    if (fmt.fmt.pix.width > 0 && fmt.fmt.pix.height > 0) {
+        spec->width = (int)fmt.fmt.pix.width;
+        spec->height = (int)fmt.fmt.pix.height;
+    }
+    spec->colorspace = colorspace_v4l2_to_sdl(spec->format, &fmt.fmt.pix, spec->colorspace);
 
     io_method io = IO_METHOD_INVALID;
     if ((io == IO_METHOD_INVALID) && (cap.device_caps & V4L2_CAP_STREAMING)) {
@@ -632,7 +720,7 @@ static bool V4L2_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
     }
 
     size_t size, pitch;
-    if (!SDL_CalculateSurfaceSize(device->spec.format, device->spec.width, device->spec.height, &size, &pitch, false)) {
+    if (!SDL_CalculateSurfaceSize(spec->format, spec->width, spec->height, &size, &pitch, false)) {
         return false;
     }
 
@@ -672,97 +760,144 @@ static bool V4L2_OpenDevice(SDL_Camera *device, const SDL_CameraSpec *spec)
     return true;
 }
 
-static bool FindV4L2CameraByBusInfoCallback(SDL_Camera *device, void *userdata)
+static bool FindV4L2CameraByBusInfoCallback(void *userdata, SDL_Camera *device)
 {
     const V4L2DeviceHandle *handle = (const V4L2DeviceHandle *) device->handle;
     return (SDL_strcmp(handle->bus_info, (const char *) userdata) == 0);
 }
 
-static bool AddCameraFormat(const int fd, CameraFormatAddData *data, SDL_PixelFormat sdlfmt, SDL_Colorspace colorspace, Uint32 v4l2fmt, int w, int h)
+static void AddStepwiseFramerates(CameraFormatAddData *data, SDL_PixelFormat sdlfmt, SDL_Colorspace colorspace, Uint32 w, Uint32 h, const struct v4l2_frmivalenum *frmivalenum)
+{
+    // These are the most commonly supported framerates across V4L2 camera drivers
+    static const int framerates[] = {
+        15, 30, 60
+    };
+
+    const struct v4l2_frmival_stepwise *stepwise = &frmivalenum->stepwise;
+    #if DEBUG_CAMERA
+    SDL_Log("CAMERA:       * Has %s frame interval %"SDL_PRIu32" / %"SDL_PRIu32" - %"SDL_PRIu32" / %"SDL_PRIu32", step %"SDL_PRIu32" / %"SDL_PRIu32,
+        (frmivalenum->type == V4L2_FRMIVAL_TYPE_STEPWISE) ? "stepwise" : "continuous",
+        stepwise->min.numerator, stepwise->min.denominator,
+        stepwise->max.numerator, stepwise->max.denominator,
+        stepwise->step.numerator, stepwise->step.denominator);
+    #endif
+    if (stepwise->min.numerator == 0 || stepwise->min.denominator == 0 ||
+        stepwise->max.numerator == 0 || stepwise->max.denominator == 0) {
+        return;
+    }
+
+    // V4L2 uses intervals and we're working with framerates
+    const double framerate_epsilon = 0.001;
+    const double min_framerate = (double)stepwise->max.denominator / stepwise->max.numerator;
+    const double max_framerate = (double)stepwise->min.denominator / stepwise->min.numerator;
+    bool added_largest = false;
+    for (int i = 0; i < SDL_arraysize(framerates); ++i) {
+        const int framerate = framerates[i];
+        if (framerate < (min_framerate - framerate_epsilon) ||
+            framerate > (max_framerate + framerate_epsilon)) {
+            continue;
+        }
+
+        #if DEBUG_CAMERA
+        SDL_Log("CAMERA:       * Has framerate %d / 1 (%d)", framerate, framerate);
+        #endif
+        SDL_AddCameraFormat(data, sdlfmt, colorspace, (int)w, (int)h, framerate, 1);
+
+        if (SDL_fabs(max_framerate - framerate) <= framerate_epsilon) {
+            added_largest = true;
+        }
+    }
+
+    // Add the largest framerate if it looks valid and we haven't added it already
+    if (!added_largest) {
+        #if DEBUG_CAMERA
+        SDL_Log("CAMERA:       * Has framerate %"SDL_PRIu32" / %"SDL_PRIu32" (%g)",
+            stepwise->min.denominator, stepwise->min.numerator, max_framerate);
+        #endif
+        SDL_AddCameraFormat(data, sdlfmt, colorspace, (int)w, (int)h, (int)stepwise->min.denominator, (int)stepwise->min.numerator);
+    }
+}
+
+static void AddCameraFormat(const int fd, CameraFormatAddData *data, SDL_PixelFormat sdlfmt, SDL_Colorspace colorspace, Uint32 v4l2fmt, Uint32 w, Uint32 h)
 {
     struct v4l2_frmivalenum frmivalenum;
     SDL_zero(frmivalenum);
     frmivalenum.pixel_format = v4l2fmt;
-    frmivalenum.width = (Uint32) w;
-    frmivalenum.height = (Uint32) h;
+    frmivalenum.width = w;
+    frmivalenum.height = h;
 
     while (ioctl(fd, VIDIOC_ENUM_FRAMEINTERVALS, &frmivalenum) == 0) {
         if (frmivalenum.type == V4L2_FRMIVAL_TYPE_DISCRETE) {
-            const int numerator = (int) frmivalenum.discrete.numerator;
-            const int denominator = (int) frmivalenum.discrete.denominator;
+            const Uint32 numerator = frmivalenum.discrete.numerator;
+            const Uint32 denominator = frmivalenum.discrete.denominator;
             #if DEBUG_CAMERA
             const float fps = (float) denominator / (float) numerator;
-            SDL_Log("CAMERA:       * Has discrete frame interval (%d / %d), fps=%f", numerator, denominator, fps);
+            SDL_Log("CAMERA:       * Has discrete frame interval (%"SDL_PRIu32" / %"SDL_PRIu32") (%g)", numerator, denominator, fps);
             #endif
-            if (!SDL_AddCameraFormat(data, sdlfmt, colorspace, w, h, denominator, numerator)) {
-                return false;  // Probably out of memory; we'll go with what we have, if anything.
-            }
+            SDL_AddCameraFormat(data, sdlfmt, colorspace, (int)w, (int)h, (int)denominator, (int)numerator);
+
             frmivalenum.index++;  // set up for the next one.
-        } else if (frmivalenum.type == V4L2_FRMIVAL_TYPE_STEPWISE) {
-            int d = frmivalenum.stepwise.min.denominator;
-            // !!! FIXME: should we step by the numerator...?
-            for (int n = (int) frmivalenum.stepwise.min.numerator; n <= (int) frmivalenum.stepwise.max.numerator; n += (int) frmivalenum.stepwise.step.numerator) {
-                #if DEBUG_CAMERA
-                const float fps = (float) d / (float) n;
-                SDL_Log("CAMERA:       * Has %s frame interval (%d / %d), fps=%f", (frmivalenum.type == V4L2_FRMIVAL_TYPE_STEPWISE) ? "stepwise" : "continuous", n, d, fps);
-                #endif
-                // SDL expects framerate, V4L2 provides interval
-                if (!SDL_AddCameraFormat(data, sdlfmt, colorspace, w, h, d, n)) {
-                    return false;  // Probably out of memory; we'll go with what we have, if anything.
-                }
-                d += (int) frmivalenum.stepwise.step.denominator;
-            }
-            break;
-        } else if (frmivalenum.type == V4L2_FRMIVAL_TYPE_CONTINUOUS) {
-            // FIXME: The current API does not enable exposing continuous ranges, so for now let's expose some common values that are within the range
-            const int min_numer = frmivalenum.stepwise.min.numerator;
-            const int min_denom = frmivalenum.stepwise.min.denominator;
-            const int max_numer = frmivalenum.stepwise.max.numerator;
-            const int max_denom = frmivalenum.stepwise.max.denominator;
-            const float minrate = (float) min_numer / (float) min_denom;
-            const float maxrate = (float) max_numer / (float) max_denom;
-            if (minrate <= 1.001 / 24 && maxrate >= 1.001 / 24) {
-                if (!SDL_AddCameraFormat(data, sdlfmt, colorspace, w, h, 24000, 1001)) {
-                    return false;
-                }
-            }
-            if (minrate <= 1.000 / 24 && maxrate >= 1.000 / 24) {
-                if (!SDL_AddCameraFormat(data, sdlfmt, colorspace, w, h, 24000, 1000)) {
-                    return false;
-                }
-            }
-            if (minrate <= 1.001 / 30 && maxrate >= 1.001 / 30) {
-                if (!SDL_AddCameraFormat(data, sdlfmt, colorspace, w, h, 30000, 1001)) {
-                    return false;
-                }
-            }
-            if (minrate <= 1.000 / 30 && maxrate >= 1.000 / 30) {
-                if (!SDL_AddCameraFormat(data, sdlfmt, colorspace, w, h, 30000, 1000)) {
-                    return false;
-                }
-            }
-            if (minrate <= 1.000 / 50 && maxrate >= 1.000 / 50) {
-                if (!SDL_AddCameraFormat(data, sdlfmt, colorspace, w, h, 50000, 1000)) {
-                    return false;
-                }
-            }
-            if (minrate <= 1.001 / 60 && maxrate >= 1.001 / 60) {
-                if (!SDL_AddCameraFormat(data, sdlfmt, colorspace, w, h, 60000, 1001)) {
-                    return false;
-                }
-            }
-            if (minrate <= 1.000 / 60 && maxrate >= 1.000 / 60) {
-                if (!SDL_AddCameraFormat(data, sdlfmt, colorspace, w, h, 60000, 1000)) {
-                    return false;
-                }
-            }
+        } else if ((frmivalenum.type == V4L2_FRMIVAL_TYPE_STEPWISE) ||
+                   (frmivalenum.type == V4L2_FRMIVAL_TYPE_CONTINUOUS)) {
+            AddStepwiseFramerates(data, sdlfmt, colorspace, w, h, &frmivalenum);
             break;
         }
     }
-
-    return true;
 }
 
+static void AddStepwiseSizes(const int fd, CameraFormatAddData *data, SDL_PixelFormat sdlfmt, SDL_Colorspace colorspace, Uint32 v4l2fmt, const struct v4l2_frmsizeenum *frmsizeenum)
+{
+    // These are the most commonly supported sizes across V4L2 camera drivers
+    static const struct {
+        Uint32 w;
+        Uint32 h;
+    } sizes[] = {
+        { 320, 240 },
+        { 640, 480 },
+        { 1280, 720 },
+        { 1920, 1080 },
+    };
+
+    const struct v4l2_frmsize_stepwise *stepwise = &frmsizeenum->stepwise;
+    #if DEBUG_CAMERA
+    SDL_Log("CAMERA:     * Has %s size range %"SDL_PRIu32"x%"SDL_PRIu32" - %"SDL_PRIu32"x%"SDL_PRIu32", step %"SDL_PRIu32"x%"SDL_PRIu32,
+        (frmsizeenum->type == V4L2_FRMSIZE_TYPE_STEPWISE) ? "stepwise" : "continuous",
+        stepwise->min_width, stepwise->min_height,
+        stepwise->max_width, stepwise->max_height,
+        stepwise->step_width, stepwise->step_height);
+    #endif
+
+    bool added_largest = false;
+    for (int i = 0; i < SDL_arraysize(sizes); ++i) {
+        const Uint32 w = sizes[i].w;
+        const Uint32 h = sizes[i].h;
+        if (w < stepwise->min_width || w > stepwise->max_width ||
+            h < stepwise->min_height || h > stepwise->max_height ||
+            (stepwise->step_width > 0 && ((w - stepwise->min_width) % stepwise->step_width) != 0) ||
+            (stepwise->step_height > 0 && ((h - stepwise->min_height) % stepwise->step_height) != 0)) {
+            continue;
+        }
+
+        #if DEBUG_CAMERA
+        SDL_Log("CAMERA:     * Has %s size %"SDL_PRIu32"x%"SDL_PRIu32, (frmsizeenum->type == V4L2_FRMSIZE_TYPE_STEPWISE) ? "stepwise" : "continuous", w, h);
+        #endif
+        AddCameraFormat(fd, data, sdlfmt, colorspace, v4l2fmt, w, h);
+
+        if (w == stepwise->max_width && h == stepwise->max_height) {
+            added_largest = true;
+        }
+    }
+
+    // Add the largest size if it looks valid and we haven't added it already
+    if (!added_largest &&
+        stepwise->max_width > 0 && stepwise->max_width <= 4096 &&
+        stepwise->max_height > 0 && stepwise->max_height <= 4096) {
+        #if DEBUG_CAMERA
+        SDL_Log("CAMERA:     * Has %s size %"SDL_PRIu32"x%"SDL_PRIu32, (frmsizeenum->type == V4L2_FRMSIZE_TYPE_STEPWISE) ? "stepwise" : "continuous", stepwise->max_width, stepwise->max_height);
+        #endif
+        AddCameraFormat(fd, data, sdlfmt, colorspace, v4l2fmt, stepwise->max_width, stepwise->max_height);
+    }
+}
 
 static void MaybeAddDevice(const char *path)
 {
@@ -822,38 +957,25 @@ static void MaybeAddDevice(const char *path)
             continue;  // unsupported by SDL atm.
         }
 
+        colorspace = GetFormatColorspace(fd, fmtdesc.pixelformat, sdlfmt, colorspace);
+
         struct v4l2_frmsizeenum frmsizeenum;
         SDL_zero(frmsizeenum);
         frmsizeenum.pixel_format = fmtdesc.pixelformat;
 
         while (ioctl(fd, VIDIOC_ENUM_FRAMESIZES, &frmsizeenum) == 0) {
             if (frmsizeenum.type == V4L2_FRMSIZE_TYPE_DISCRETE) {
-                const int w = (int) frmsizeenum.discrete.width;
-                const int h = (int) frmsizeenum.discrete.height;
+                const Uint32 w = frmsizeenum.discrete.width;
+                const Uint32 h = frmsizeenum.discrete.height;
                 #if DEBUG_CAMERA
-                SDL_Log("CAMERA:     * Has discrete size %dx%d", w, h);
+                SDL_Log("CAMERA:     * Has discrete size %"SDL_PRIu32"x%"SDL_PRIu32, w, h);
                 #endif
-                if (!AddCameraFormat(fd, &add_data, sdlfmt, colorspace, fmtdesc.pixelformat, w, h)) {
-                    break;  // Probably out of memory; we'll go with what we have, if anything.
-                }
+                AddCameraFormat(fd, &add_data, sdlfmt, colorspace, fmtdesc.pixelformat, w, h);
+
                 frmsizeenum.index++;  // set up for the next one.
-            } else if ((frmsizeenum.type == V4L2_FRMSIZE_TYPE_STEPWISE) || (frmsizeenum.type == V4L2_FRMSIZE_TYPE_CONTINUOUS)) {
-                const int minw = (int) frmsizeenum.stepwise.min_width;
-                const int minh = (int) frmsizeenum.stepwise.min_height;
-                const int maxw = (int) frmsizeenum.stepwise.max_width;
-                const int maxh = (int) frmsizeenum.stepwise.max_height;
-                const int stepw = (int) frmsizeenum.stepwise.step_width;
-                const int steph = (int) frmsizeenum.stepwise.step_height;
-                for (int w = minw; w <= maxw; w += stepw) {
-                    for (int h = minh; h <= maxh; h += steph) {
-                        #if DEBUG_CAMERA
-                        SDL_Log("CAMERA:     * Has %s size %dx%d", (frmsizeenum.type == V4L2_FRMSIZE_TYPE_STEPWISE) ? "stepwise" : "continuous", w, h);
-                        #endif
-                        if (!AddCameraFormat(fd, &add_data, sdlfmt, colorspace, fmtdesc.pixelformat, w, h)) {
-                            break;  // Probably out of memory; we'll go with what we have, if anything.
-                        }
-                    }
-                }
+            } else if ((frmsizeenum.type == V4L2_FRMSIZE_TYPE_STEPWISE) ||
+                       (frmsizeenum.type == V4L2_FRMSIZE_TYPE_CONTINUOUS)) {
+                AddStepwiseSizes(fd, &add_data, sdlfmt, colorspace, fmtdesc.pixelformat, &frmsizeenum);
                 break;
             }
         }
@@ -897,7 +1019,9 @@ static void V4L2_FreeDeviceHandle(SDL_Camera *device)
 }
 
 #ifdef SDL_USE_LIBUDEV
-static bool FindV4L2CameraByPathCallback(SDL_Camera *device, void *userdata)
+static bool V4L2_udev_initialized;
+
+static bool FindV4L2CameraByPathCallback(void *userdata, SDL_Camera *device)
 {
     const V4L2DeviceHandle *handle = (const V4L2DeviceHandle *) device->handle;
     return (SDL_strcmp(handle->path, (const char *) userdata) == 0);
@@ -925,8 +1049,11 @@ static void CameraUdevCallback(SDL_UDEV_deviceevent udev_type, int udev_class, c
 static void V4L2_Deinitialize(void)
 {
 #ifdef SDL_USE_LIBUDEV
-    SDL_UDEV_DelCallback(CameraUdevCallback);
-    SDL_UDEV_Quit();
+    if (V4L2_udev_initialized) {
+        SDL_UDEV_DelCallback(CameraUdevCallback);
+        SDL_UDEV_Quit();
+        V4L2_udev_initialized = false;
+    }
 #endif // SDL_USE_LIBUDEV
 }
 
@@ -934,6 +1061,7 @@ static void V4L2_DetectDevices(void)
 {
 #ifdef SDL_USE_LIBUDEV
     if (SDL_UDEV_Init()) {
+        V4L2_udev_initialized = true;
         if (SDL_UDEV_AddCallback(CameraUdevCallback)) {
             SDL_UDEV_Scan();  // Force a scan to build the initial device list
         }

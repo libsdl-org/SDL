@@ -15,6 +15,8 @@
 #include <SDL3/SDL_test.h>
 #include <SDL3/SDL_test_common.h>
 
+#define DEBUG_TESTCAMERA 1
+
 static SDL_Window *window = NULL;
 static SDL_Renderer *renderer = NULL;
 static SDLTest_CommonState *state = NULL;
@@ -24,6 +26,7 @@ static bool texture_updated = false;
 static SDL_Surface *frame_current = NULL;
 static SDL_CameraID front_camera = 0;
 static SDL_CameraID back_camera = 0;
+static Sint64 save_image_num = -1;
 
 /* For frequency logging */
 static Uint64 last_log_time = 0;
@@ -74,6 +77,10 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
     const char *camera_name = NULL;
     SDL_CameraSpec spec;
 
+    #if DEBUG_TESTCAMERA
+    SDL_Log("DEBUG_TESTCAMERA is defined! We will log a lot of information!");
+    #endif
+
     /* Initialize test framework */
     state = SDLTest_CommonCreateState(argv, SDL_INIT_VIDEO | SDL_INIT_CAMERA);
     if (!state) {
@@ -89,11 +96,15 @@ SDL_AppResult SDL_AppInit(void **appstate, int argc, char *argv[])
             if (SDL_strcmp(argv[i], "--camera") == 0 && argv[i+1]) {
                 camera_name = argv[i+1];
                 consumed = 2;
+            } else if (SDL_strcmp(argv[i], "--save-images") == 0) {
+                save_image_num = 0;
+                consumed = 1;
             }
         }
         if (consumed <= 0) {
             static const char *options[] = {
                 "[--camera name]",
+                "[--save-images]",
                 NULL,
             };
             SDLTest_CommonLogUsage(state, argv[0], options);
@@ -307,20 +318,29 @@ SDL_AppResult SDL_AppIterate(void *appstate)
     Uint64 timestampNS = 0;
     SDL_Surface *frame_next = camera ? SDL_AcquireCameraFrame(camera, &timestampNS) : NULL;
 
-    #if 0
     if (frame_next) {
+        #if DEBUG_TESTCAMERA
         SDL_Log("frame: %p  at %" SDL_PRIu64, frame_next->pixels, timestampNS);
-    }
-    #endif
+        #endif
 
-    if (frame_next) {
+        if (save_image_num >= 0) {
+            const bool is_mjpg = (frame_next->format == SDL_PIXELFORMAT_MJPG);
+            char fname[64];
+            SDL_snprintf(fname, sizeof (fname), "camera-frame-%lld.%s", (long long) save_image_num, is_mjpg ? "jpg" : "bmp");
+            if ( (is_mjpg && !SDL_SaveFile(fname, frame_next->pixels, frame_next->pitch)) ||
+                 (!is_mjpg && !SDL_SaveBMP(frame_next, fname)) ) {
+                SDL_Log("Failed to save frame #%lld: %s", (long long) save_image_num, SDL_GetError());
+            }
+            save_image_num++;
+        }
+
         frame_count++;
 
         if (frame_current) {
             SDL_ReleaseCameraFrame(camera, frame_current);
         }
 
-        /* It's not needed to keep the frame once updated the texture is updated.
+        /* It's not needed to keep the frame once the texture is updated.
          * But in case of 0-copy, it's needed to have the frame while using the texture.
          */
          frame_current = frame_next;
@@ -356,8 +376,14 @@ SDL_AppResult SDL_AppIterate(void *appstate)
 
         /* Update SDL_Texture with last video frame (only once per new frame) */
         if (frame_current && !texture_updated) {
-            SDL_UpdateTexture(texture, NULL, frame_current->pixels, frame_current->pitch);
-            texture_updated = true;
+            #if DEBUG_TESTCAMERA
+            SDL_Log("Updating texture!");
+            #endif
+            if (!SDL_UpdateTexture(texture, NULL, frame_current->pixels, frame_current->pitch)) {
+                SDL_Log("SDL_UpdateTexture failed! %s", SDL_GetError());
+            } else {
+                texture_updated = true;
+            }
         }
 
         // the image might be coming from a mobile device that provides images in only one orientation, but the
@@ -370,6 +396,10 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         d.y = ((win_h - texture->h) / 2.0f);
         d.w = (float)texture->w;
         d.h = (float)texture->h;
+
+        #if DEBUG_TESTCAMERA
+        SDL_Log("Rendering texture at [(%f, %f), %fx%f], with rotation %f!", d.x, d.y, d.w, d.h, rotation);
+        #endif
         SDL_RenderTextureRotated(renderer, texture, NULL, &d, rotation, NULL, SDL_FLIP_NONE);
     }
 

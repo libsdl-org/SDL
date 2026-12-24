@@ -21,22 +21,30 @@
  * This program creates two system tray icons to demonstrate and test the
  * SDL tray API:
  *
- * 1. Control tray (sdl-test_round.png) - Provides a menu to:
+ * 1. Control tray (a generated icon showing its size, with alternate images
+ *    from 16x16 to 256x256, so you can see which size the platform uses) -
+ *    Logs when its menu is opened and closed, and provides a menu to:
  *    - Quit: Exit the application
  *    - Destroy trays: Remove both tray icons and show the window
  *    - Hide/Show window: Toggle the window visibility
+ *    - Raise window: Show the window if it's hidden, otherwise raise it
  *    - Change icon: Change the example tray's icon via file dialog
+ *    - Show/Hide secondary tray icon: Toggle the example tray's visibility
  *    - Create button/checkbox/submenu/separator: Add menu items to the
  *      example tray, demonstrating dynamic menu construction
  *
- * 2. Example tray (speaker.png) - A target tray that can be manipulated
- *    through the control tray's menu. Menu items created here can be
- *    enabled, disabled, checked, unchecked, or removed via submenus that
- *    appear in the control tray. This tray is created with
- *    SDL_CreateTrayWithProperties to demonstrate click callbacks:
- *    - Left click: Logs a message and shows the menu (returns true)
- *    - Right click: Logs a message and suppresses the menu (returns false)
- *    - Middle click: Logs a message (menu never shows for middle click)
+ * 2. Example tray (sdl-test_round.png) - A target tray that can be
+ *    manipulated through the control tray's menu. Menu items created here
+ *    can be enabled, disabled, checked, unchecked, or removed via submenus
+ *    that appear in the control tray. This tray is created with
+ *    SDL_CreateTrayWithProperties to demonstrate activation callbacks,
+ *    which replace showing the menu:
+ *    - Activate (usually left click): Logs the position and icon rect, then
+ *      shows the menu with SDL_ShowTrayMenu()
+ *    - Context menu (usually right click): Logs the position, the menu isn't
+ *      shown
+ *    - Secondary activate (usually middle click): Logs the position, then
+ *      shows or raises the window like "Raise window"
  *
  * Window behavior:
  * - Closing the window (X button) hides it to the tray rather than exiting
@@ -45,6 +53,11 @@
  * - If trays are destroyed, closing the window exits the application
  */
 
+static bool trays_destroyed = false;
+static SDL_Window *window = NULL;
+static SDL_Renderer *renderer = NULL;
+static SDL_TrayEntry *entry_toggle = NULL;
+
 static void SDLCALL tray_quit(void *ptr, SDL_TrayEntry *entry)
 {
     SDL_Event e;
@@ -52,28 +65,86 @@ static void SDLCALL tray_quit(void *ptr, SDL_TrayEntry *entry)
     SDL_PushEvent(&e);
 }
 
-static bool SDLCALL tray2_leftclick(void *userdata, SDL_Tray *tray)
+static void print_click_info(const SDL_FPoint *position)
 {
-    SDL_Log("Left click on example tray - menu shown");
-    return true;
+    if (position) {
+        SDL_Log("-Click position: (%g, %g)", position->x, position->y);
+    } else {
+        SDL_Log("-Click position not available");
+    }
 }
 
-static bool SDLCALL tray2_rightclick(void *userdata, SDL_Tray *tray)
+static void print_tray_icon_rect(SDL_Tray *tray)
 {
-    SDL_Log("Right click on example tray - menu suppressed");
-    return false;
+    SDL_Rect rect;
+
+    if (SDL_GetTrayIconRect(tray, &rect)) {
+        SDL_Log("-Tray icon rect: (%d, %d) %dx%d", rect.x, rect.y, rect.w, rect.h);
+    } else {
+        SDL_Log("-Tray icon rect not available: %s", SDL_GetError());
+    }
 }
 
-static bool SDLCALL tray2_middleclick(void *userdata, SDL_Tray *tray)
+static void raise_window(void)
 {
-    SDL_Log("Middle click on example tray - menu doesn't show for middle click");
-    return false;
+    if (SDL_GetWindowFlags(window) & SDL_WINDOW_HIDDEN) {
+        SDL_Log("Showing window");
+        SDL_ShowWindow(window);
+        SDL_SetTrayEntryLabel(entry_toggle, "Hide window");
+    } else {
+        SDL_Log("Raising window");
+        if (!SDL_RaiseWindow(window)) {
+            SDL_Log("Couldn't raise window: %s", SDL_GetError());
+        }
+    }
 }
 
-static bool trays_destroyed = false;
-static SDL_Window *window = NULL;
-static SDL_Renderer *renderer = NULL;
-static SDL_TrayEntry *entry_toggle = NULL;
+static void SDLCALL tray_raise(void *ptr, SDL_TrayEntry *entry)
+{
+    raise_window();
+}
+
+static void SDLCALL tray2_activate(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
+{
+    SDL_Log("Example tray activated (showing menu):");
+    print_click_info(position);
+    print_tray_icon_rect(tray);
+    if (!SDL_ShowTrayMenu(tray, position)) {
+        SDL_Log("Couldn't show tray menu: %s", SDL_GetError());
+    }
+}
+
+static void SDLCALL tray2_context_menu(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
+{
+    SDL_Log("Example tray context menu requested (not showing menu):");
+    print_click_info(position);
+}
+
+static void SDLCALL tray2_secondary_activate(void *userdata, SDL_Tray *tray, const SDL_FPoint *position)
+{
+    SDL_Log("Example tray secondary activation:");
+    print_click_info(position);
+    raise_window();
+}
+
+static void SDLCALL tray_menu_open(void *ptr, SDL_TrayMenu *menu, bool open)
+{
+    SDL_Log(open ? "Control tray menu opened" : "Control tray menu closed");
+}
+
+static void SDLCALL change_vis_show(void *ptr, SDL_TrayEntry *entry)
+{
+    if (!SDL_SetTrayVisible((SDL_Tray *)ptr, true)) {
+        SDL_Log("Couldn't show tray: %s", SDL_GetError());
+    }
+}
+
+static void SDLCALL change_vis_hide(void *ptr, SDL_TrayEntry *entry)
+{
+    if (!SDL_SetTrayVisible((SDL_Tray *)ptr, false)) {
+        SDL_Log("Couldn't hide tray: %s", SDL_GetError());
+    }
+}
 
 static void SDLCALL tray_close(void *ptr, SDL_TrayEntry *entry)
 {
@@ -560,6 +631,43 @@ static void SDLCALL append_submenu_to(void *ptr, SDL_TrayEntry *entry)
     SDL_InsertTrayEntryAt(submenu, -1, NULL, 0);
 }
 
+static SDL_Surface *CreateTrayIcon(void)
+{
+    static int icon_sizes[] = {
+        32, 16, 22, 24, 44, 48, 64, 128, 256
+    };
+
+    SDL_Surface *icon = NULL;
+    for (int i = 0; i < SDL_arraysize(icon_sizes); ++i) {
+        int size = icon_sizes[i];
+        SDL_Surface *surface = SDL_CreateSurface(size, size, SDL_PIXELFORMAT_RGBA32);
+        SDL_Renderer *software = SDL_CreateSoftwareRenderer(surface);
+
+        // Clear the icon to white
+        SDL_SetRenderDrawColor(software, 255, 255, 255, SDL_ALPHA_OPAQUE);
+        SDL_RenderFillRect(software, NULL);
+
+        // Center and draw the icon size in black
+        char label[8];
+        SDL_snprintf(label, sizeof(label), "%d", size);
+        float x = (size - (SDL_strlen(label) * SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE)) / 2.0f;
+        float y = (size - SDL_DEBUG_TEXT_FONT_CHARACTER_SIZE) / 2.0f;
+        SDL_SetRenderDrawColor(software, 0, 0, 0, SDL_ALPHA_OPAQUE);
+        SDL_RenderDebugText(software, x, y, label);
+
+        SDL_RenderPresent(software);
+        SDL_DestroyRenderer(software);
+
+        if (!icon) {
+            icon = surface;
+        } else {
+            SDL_AddSurfaceAlternateImage(icon, surface);
+            SDL_DestroySurface(surface);
+        }
+    }
+    return icon;
+}
+
 int main(int argc, char **argv)
 {
     SDL_Tray **trays = NULL;
@@ -597,15 +705,12 @@ int main(int argc, char **argv)
         goto quit;
     }
 
-    char *icon1filename = GetResourceFilename(NULL, "sdl-test_round.png");
-    SDL_Surface *icon = SDL_LoadPNG(icon1filename);
-    SDL_free(icon1filename);
-
+    SDL_Surface *icon = CreateTrayIcon();
     if (!icon) {
-        SDL_Log("Couldn't load icon 1, proceeding without: %s", SDL_GetError());
+        SDL_Log("Couldn't create icon 1, proceeding without: %s", SDL_GetError());
     }
 
-    char *icon2filename = GetResourceFilename(NULL, "speaker.png");
+    char *icon2filename = GetResourceFilename(NULL, "sdl-test_round.png");
     SDL_Surface *icon2 = SDL_LoadPNG(icon2filename);
     SDL_free(icon2filename);
 
@@ -623,9 +728,9 @@ int main(int argc, char **argv)
     SDL_PropertiesID tray2_props = SDL_CreateProperties();
     SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_ICON_POINTER, icon2);
     SDL_SetStringProperty(tray2_props, SDL_PROP_TRAY_CREATE_TOOLTIP_STRING, "SDL Tray example");
-    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_LEFTCLICK_CALLBACK_POINTER, tray2_leftclick);
-    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_RIGHTCLICK_CALLBACK_POINTER, tray2_rightclick);
-    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_MIDDLECLICK_CALLBACK_POINTER, tray2_middleclick);
+    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_ACTIVATE_CALLBACK_POINTER, tray2_activate);
+    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_CONTEXT_MENU_CALLBACK_POINTER, tray2_context_menu);
+    SDL_SetPointerProperty(tray2_props, SDL_PROP_TRAY_CREATE_SECONDARY_ACTIVATE_CALLBACK_POINTER, tray2_secondary_activate);
     SDL_Tray *tray2 = SDL_CreateTrayWithProperties(tray2_props);
     SDL_DestroyProperties(tray2_props);
 
@@ -666,6 +771,9 @@ int main(int argc, char **argv)
 
     SDL_SetTrayEntryCallback(entry_quit, tray_quit, NULL);
     SDL_SetTrayEntryCallback(entry_close, tray_close, trays);
+    if (!SDL_SetTrayMenuOpenCallback(menu, tray_menu_open, NULL)) {
+        SDL_Log("Couldn't set tray menu open callback: %s", SDL_GetError());
+    }
 
     SDL_InsertTrayEntryAt(menu, -1, NULL, 0);
 
@@ -674,12 +782,31 @@ int main(int argc, char **argv)
 
     SDL_SetTrayEntryCallback(entry_toggle, toggle_window, NULL);
 
+    SDL_TrayEntry *entry_raise = SDL_InsertTrayEntryAt(menu, -1, "Raise window", SDL_TRAYENTRY_BUTTON);
+    CHECK(entry_raise);
+
+    SDL_SetTrayEntryCallback(entry_raise, tray_raise, NULL);
+
     SDL_InsertTrayEntryAt(menu, -1, NULL, 0);
 
     SDL_TrayEntry *entry_icon = SDL_InsertTrayEntryAt(menu, -1, "Change icon", SDL_TRAYENTRY_BUTTON);
     CHECK(entry_icon);
 
     SDL_SetTrayEntryCallback(entry_icon, change_icon, tray2);
+
+    SDL_InsertTrayEntryAt(menu, -1, NULL, 0);
+
+    SDL_TrayEntry *entry_show = SDL_InsertTrayEntryAt(menu, -1, "Show secondary tray icon", SDL_TRAYENTRY_BUTTON);
+
+    CHECK(entry_show);
+
+    SDL_SetTrayEntryCallback(entry_show, change_vis_show, tray2);
+
+    SDL_TrayEntry *entry_hide = SDL_InsertTrayEntryAt(menu, -1, "Hide secondary tray icon", SDL_TRAYENTRY_BUTTON);
+
+    CHECK(entry_hide);
+
+    SDL_SetTrayEntryCallback(entry_hide, change_vis_hide, tray2);
 
     SDL_InsertTrayEntryAt(menu, -1, NULL, 0);
 

@@ -183,6 +183,9 @@ typedef struct
     Uint64 sensor_ticks;
     Uint16 last_tick;
     Uint16 valid_crc_packets; // wrapping counter
+    Uint8 override_effect_mask;
+    int override_rumble_refresh_interval;
+    Uint64 last_rumble;
     PS4StatePacket_t last_state;
 } SDL_DriverPS4_Context;
 
@@ -290,6 +293,7 @@ static bool HIDAPI_DriverPS4_InitDevice(SDL_HIDAPI_Device *device)
         return false;
     }
     ctx->device = device;
+    ctx->last_packet = SDL_GetTicks();
 
     ctx->gyro_numerator = 1;
     ctx->gyro_denominator = 16;
@@ -468,11 +472,6 @@ static bool HIDAPI_DriverPS4_InitDevice(SDL_HIDAPI_Device *device)
         return true;
     }
     return HIDAPI_JoystickConnected(device, NULL);
-}
-
-static int HIDAPI_DriverPS4_GetDevicePlayerIndex(SDL_HIDAPI_Device *device, SDL_JoystickID instance_id)
-{
-    return -1;
 }
 
 static bool HIDAPI_DriverPS4_LoadOfficialCalibrationData(SDL_HIDAPI_Device *device)
@@ -882,10 +881,28 @@ static bool HIDAPI_DriverPS4_OpenJoystick(SDL_HIDAPI_Device *device, SDL_Joystic
     joystick->naxes = SDL_GAMEPAD_AXIS_COUNT;
     joystick->nhats = 1;
 
+    // Set up some overrides for third party controllers
+    const char *hint = SDL_GetHint("SDL_JOYSTICK_HIDAPI_PS4_EFFECT_MASK");
+    if (hint) {
+        ctx->override_effect_mask = (Uint8)SDL_strtoul(hint, NULL, 0);
+    } else {
+        ctx->override_effect_mask = 0;
+    }
+    hint = SDL_GetHint("SDL_JOYSTICK_HIDAPI_PS4_RUMBLE_INTERVAL");
+    if (hint) {
+        ctx->override_rumble_refresh_interval = SDL_atoi(hint);
+        if (ctx->override_rumble_refresh_interval < 0) {
+            ctx->override_rumble_refresh_interval = 0;
+        }
+    } else {
+        ctx->override_rumble_refresh_interval = 0;
+    }
+
     SDL_AddHintCallback(SDL_HINT_JOYSTICK_HIDAPI_PS4_REPORT_INTERVAL,
                         SDL_PS4ReportIntervalHintChanged, ctx);
     SDL_AddHintCallback(SDL_HINT_JOYSTICK_ENHANCED_REPORTS,
                         SDL_PS4EnhancedReportsChanged, ctx);
+
     return true;
 }
 
@@ -901,11 +918,6 @@ static bool HIDAPI_DriverPS4_RumbleJoystick(SDL_HIDAPI_Device *device, SDL_Joyst
     ctx->rumble_right = (high_frequency_rumble >> 8);
 
     return HIDAPI_DriverPS4_UpdateEffects(ctx, k_EPS4EffectRumble, true);
-}
-
-static bool HIDAPI_DriverPS4_RumbleJoystickTriggers(SDL_HIDAPI_Device *device, SDL_Joystick *joystick, Uint16 left_rumble, Uint16 right_rumble)
-{
-    return SDL_Unsupported();
 }
 
 static Uint32 HIDAPI_DriverPS4_GetJoystickCapabilities(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
@@ -968,23 +980,35 @@ static bool HIDAPI_DriverPS4_InternalSendJoystickEffect(SDL_DriverPS4_Context *c
         data[0] = k_EPS4ReportIdBluetoothEffects;
         data[1] = 0xC0 | ctx->report_interval; // Magic value HID + CRC, also sets update interval
 
-        // Some third-party PS4 gamepads expect to receive both rumble and LED together,
-        // so we will only send them separately to official Sony gamepads. Unfortunately,
-        // this means that we'll fight with other apps that might be controlling one or
-        // the other separately for third-party PS4 gamepads. We can add a whitelist for
-        // compatible third-party gamepads later if we want.
-        data[3] = (Uint8)(ctx->official_controller ? mask : (k_EPS4EffectRumble | k_EPS4EffectLED));
+        if (ctx->override_effect_mask) {
+            data[3] = ctx->override_effect_mask;
+        } else {
+            // Some third-party PS4 gamepads expect to receive both rumble and LED together,
+            // so we will only send them separately to official Sony gamepads. Unfortunately,
+            // this means that we'll fight with other apps that might be controlling one or
+            // the other separately for third-party PS4 gamepads. We can add a whitelist for
+            // compatible third-party gamepads later if we want.
+            data[3] = (Uint8)(ctx->official_controller ? mask : (k_EPS4EffectRumble | k_EPS4EffectLED));
+        }
 
         report_size = 78;
         offset = 6;
     } else {
         data[0] = k_EPS4ReportIdUsbEffects;
 
-        // FIXME: Should we send a consistent default effect mask between BT and USB?
-        data[1] = (Uint8)(ctx->official_controller ? mask : (k_EPS4EffectRumble | k_EPS4EffectLED | k_EPS4EffectLEDBlink));
+        if (ctx->override_effect_mask) {
+            data[1] = ctx->override_effect_mask;
+        } else {
+            // FIXME: Should we send a consistent default effect mask between BT and USB?
+            data[1] = (Uint8)(ctx->official_controller ? mask : (k_EPS4EffectRumble | k_EPS4EffectLED | k_EPS4EffectLEDBlink));
+        }
 
         report_size = 32;
         offset = 4;
+    }
+
+    if (mask & k_EPS4EffectRumble) {
+        ctx->last_rumble = SDL_GetTicks();
     }
 
     SDL_memcpy(&data[offset], effect, SDL_min((sizeof(data) - offset), (size_t)size));
@@ -1398,6 +1422,12 @@ static bool HIDAPI_DriverPS4_UpdateDevice(SDL_HIDAPI_Device *device)
         }
     }
 
+    if (joystick && ctx->override_rumble_refresh_interval &&
+        (ctx->rumble_left || ctx->rumble_right) &&
+        now >= (ctx->last_rumble + ctx->override_rumble_refresh_interval)) {
+        HIDAPI_DriverPS4_UpdateEffects(ctx, k_EPS4EffectRumble, false);
+    }
+
     if (packet_count == 0 && size < 0 && device->num_joysticks > 0) {
         // Read error, device is disconnected
         HIDAPI_JoystickDisconnected(device, device->joysticks[0]);
@@ -1421,30 +1451,23 @@ static void HIDAPI_DriverPS4_CloseJoystick(SDL_HIDAPI_Device *device, SDL_Joysti
     ctx->enhanced_mode_available = false;
 }
 
-static void HIDAPI_DriverPS4_FreeDevice(SDL_HIDAPI_Device *device)
-{
-}
-
 SDL_HIDAPI_DeviceDriver SDL_HIDAPI_DriverPS4 = {
-    SDL_HINT_JOYSTICK_HIDAPI_PS4,
-    true,
-    HIDAPI_DriverPS4_RegisterHints,
-    HIDAPI_DriverPS4_UnregisterHints,
-    HIDAPI_DriverPS4_IsEnabled,
-    HIDAPI_DriverPS4_IsSupportedDevice,
-    HIDAPI_DriverPS4_InitDevice,
-    HIDAPI_DriverPS4_GetDevicePlayerIndex,
-    HIDAPI_DriverPS4_SetDevicePlayerIndex,
-    HIDAPI_DriverPS4_UpdateDevice,
-    HIDAPI_DriverPS4_OpenJoystick,
-    HIDAPI_DriverPS4_RumbleJoystick,
-    HIDAPI_DriverPS4_RumbleJoystickTriggers,
-    HIDAPI_DriverPS4_GetJoystickCapabilities,
-    HIDAPI_DriverPS4_SetJoystickLED,
-    HIDAPI_DriverPS4_SendJoystickEffect,
-    HIDAPI_DriverPS4_SetJoystickSensorsEnabled,
-    HIDAPI_DriverPS4_CloseJoystick,
-    HIDAPI_DriverPS4_FreeDevice,
+    .name = SDL_HINT_JOYSTICK_HIDAPI_PS4,
+    .enabled = true,
+    .RegisterHints = HIDAPI_DriverPS4_RegisterHints,
+    .UnregisterHints = HIDAPI_DriverPS4_UnregisterHints,
+    .IsEnabled = HIDAPI_DriverPS4_IsEnabled,
+    .IsSupportedDevice = HIDAPI_DriverPS4_IsSupportedDevice,
+    .InitDevice = HIDAPI_DriverPS4_InitDevice,
+    .SetDevicePlayerIndex = HIDAPI_DriverPS4_SetDevicePlayerIndex,
+    .UpdateDevice = HIDAPI_DriverPS4_UpdateDevice,
+    .OpenJoystick = HIDAPI_DriverPS4_OpenJoystick,
+    .RumbleJoystick = HIDAPI_DriverPS4_RumbleJoystick,
+    .GetJoystickCapabilities = HIDAPI_DriverPS4_GetJoystickCapabilities,
+    .SetJoystickLED = HIDAPI_DriverPS4_SetJoystickLED,
+    .SendJoystickEffect = HIDAPI_DriverPS4_SendJoystickEffect,
+    .SetJoystickSensorsEnabled = HIDAPI_DriverPS4_SetJoystickSensorsEnabled,
+    .CloseJoystick = HIDAPI_DriverPS4_CloseJoystick,
 };
 
 #endif // SDL_JOYSTICK_HIDAPI_PS4

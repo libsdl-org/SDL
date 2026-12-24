@@ -50,21 +50,43 @@ typedef struct
 {
     SDL_Surface *surface;
     SDL_Surface *window;
+    bool window_retained;
 } SW_RenderData;
+
+static void SW_SetOutputSurface(SW_RenderData *data, SDL_Surface *surface)
+{
+    bool retained = false;
+    if (surface && !(surface->internal_flags & SDL_INTERNAL_SURFACE_DONTFREE)) {
+        // This isn't a window surface, so keep a reference to it while we're using it for output.
+        ++surface->refcount;
+        retained = true;
+    }
+
+    if (data->window_retained) {
+        SDL_DestroySurface(data->window);
+    }
+
+    // Draw to the new output surface if we aren't using a render target
+    if (data->surface == data->window) {
+        data->surface = surface;
+    }
+    data->window = surface;
+    data->window_retained = retained;
+}
 
 static SDL_Surface *SW_ActivateRenderer(SDL_Renderer *renderer)
 {
     SW_RenderData *data = (SW_RenderData *)renderer->internal;
     SDL_Window *window = renderer->window;
 
-    if (!data->surface) {
-        data->surface = data->window;
-    }
-    if (window && (!data->surface || !window->surface_valid)) {
+    if (window && (!data->window || !window->surface_valid)) {
         SDL_Surface *surface = SDL_GetWindowSurface(window);
         if (surface) {
-            data->surface = data->window = surface;
+            SW_SetOutputSurface(data, surface);
         }
+    }
+    if (!data->surface) {
+        data->surface = data->window;
     }
     return data->surface;
 }
@@ -74,8 +96,7 @@ static void SW_WindowEvent(SDL_Renderer *renderer, const SDL_WindowEvent *event)
     SW_RenderData *data = (SW_RenderData *)renderer->internal;
 
     if (event->type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED) {
-        data->surface = NULL;
-        data->window = NULL;
+        SW_SetOutputSurface(data, NULL);
     }
 }
 
@@ -83,12 +104,12 @@ static bool SW_GetOutputSize(SDL_Renderer *renderer, int *w, int *h)
 {
     SW_RenderData *data = (SW_RenderData *)renderer->internal;
 
-    if (data->surface) {
+    if (data->window) {
         if (w) {
-            *w = data->surface->w;
+            *w = data->window->w;
         }
         if (h) {
-            *h = data->surface->h;
+            *h = data->window->h;
         }
         return true;
     }
@@ -664,7 +685,7 @@ static bool SW_QueueGeometry(SDL_Renderer *renderer, SDL_RenderCommand *cmd, SDL
     return true;
 }
 
-static void PrepTextureForCopy(const SDL_RenderCommand *cmd, SW_DrawStateCache *drawstate)
+static void PrepTextureForCopy(const SDL_RenderCommand *cmd, SW_DrawStateCache *drawstate, const SDL_Rect *srcrect)
 {
     const Uint8 r = drawstate->color.r;
     const Uint8 g = drawstate->color.g;
@@ -673,6 +694,14 @@ static void PrepTextureForCopy(const SDL_RenderCommand *cmd, SW_DrawStateCache *
     const SDL_BlendMode blend = cmd->data.draw.blend;
     SDL_Texture *texture = cmd->data.draw.texture;
     SDL_Surface *surface = (SDL_Surface *)texture->internal;
+
+    if (SDL_SurfaceHasRLE(surface) &&
+        srcrect &&
+        texture->access == SDL_TEXTUREACCESS_STATIC &&
+        SDL_ISPIXELFORMAT_ALPHA(surface->format) &&
+        (srcrect->x != 0 || srcrect->y != 0 || srcrect->w != surface->w || srcrect->h != surface->h)) {
+        SDL_SetSurfaceRLE(surface, false);
+    }
 
     // !!! FIXME: we can probably avoid some of these calls.
     SDL_SetSurfaceColorMod(surface, r, g, b);
@@ -857,7 +886,7 @@ static bool SW_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, v
 
             SetDrawState(surface, &drawstate);
 
-            PrepTextureForCopy(cmd, &drawstate);
+            PrepTextureForCopy(cmd, &drawstate, srcrect);
 
             // Apply viewport
             if (drawstate.viewport && (drawstate.viewport->x || drawstate.viewport->y)) {
@@ -912,7 +941,7 @@ static bool SW_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, v
         {
             CopyExData *copydata = (CopyExData *)(((Uint8 *)vertices) + cmd->data.draw.first);
             SetDrawState(surface, &drawstate);
-            PrepTextureForCopy(cmd, &drawstate);
+            PrepTextureForCopy(cmd, &drawstate, &copydata->srcrect);
 
             // Apply viewport
             if (drawstate.viewport &&
@@ -943,7 +972,7 @@ static bool SW_RunCommandQueue(SDL_Renderer *renderer, SDL_RenderCommand *cmd, v
 
                 GeometryCopyData *ptr = (GeometryCopyData *)verts;
 
-                PrepTextureForCopy(cmd, &drawstate);
+                PrepTextureForCopy(cmd, &drawstate, NULL);
 
                 // Apply viewport
                 if (drawstate.viewport && (drawstate.viewport->x || drawstate.viewport->y)) {
@@ -1050,6 +1079,9 @@ static void SW_DestroyRenderer(SDL_Renderer *renderer)
     if (window) {
         SDL_DestroyWindowSurface(window);
     }
+    if (data->window_retained) {
+        SDL_DestroySurface(data->window);
+    }
     SDL_free(data);
 }
 
@@ -1151,17 +1183,45 @@ static void SW_SelectBestFormats(SDL_Renderer *renderer, SDL_PixelFormat format)
     SDL_AddSupportedTextureFormat(renderer, SDL_PIXELFORMAT_INDEX8);
 }
 
+bool SW_UpdateRendererSurface(SDL_Renderer *renderer, SDL_Surface *surface)
+{
+    SW_RenderData *data = (SW_RenderData *)renderer->internal;
+
+    if (surface) {
+        CHECK_PARAM(!SDL_SurfaceValid(surface)) {
+            return SDL_InvalidParamError("surface");
+        }
+
+        CHECK_PARAM(SDL_BITSPERPIXEL(surface->format) < 8 ||
+                    SDL_BITSPERPIXEL(surface->format) > 32) {
+            return SDL_SetError("Unsupported surface format");
+        }
+    }
+
+    if (data->window != surface) {
+        SW_SetOutputSurface(data, surface);
+
+        if (surface) {
+            renderer->num_texture_formats = 0;
+            SW_SelectBestFormats(renderer, surface->format);
+        }
+    }
+    return true;
+}
+
 bool SW_CreateRendererForSurface(SDL_Renderer *renderer, SDL_Surface *surface, SDL_PropertiesID create_props)
 {
     SW_RenderData *data;
 
-    CHECK_PARAM(!SDL_SurfaceValid(surface)) {
-        return SDL_InvalidParamError("surface");
-    }
+    if (surface) {
+        CHECK_PARAM(!SDL_SurfaceValid(surface)) {
+            return SDL_InvalidParamError("surface");
+        }
 
-    CHECK_PARAM(SDL_BITSPERPIXEL(surface->format) < 8 ||
-                SDL_BITSPERPIXEL(surface->format) > 32) {
-        return SDL_SetError("Unsupported surface format");
+        CHECK_PARAM(SDL_BITSPERPIXEL(surface->format) < 8 ||
+                    SDL_BITSPERPIXEL(surface->format) > 32) {
+            return SDL_SetError("Unsupported surface format");
+        }
     }
 
     SDL_SetupRendererColorspace(renderer, create_props);
@@ -1176,8 +1236,7 @@ bool SW_CreateRendererForSurface(SDL_Renderer *renderer, SDL_Surface *surface, S
     if (!data) {
         return false;
     }
-    data->surface = surface;
-    data->window = surface;
+    SW_SetOutputSurface(data, surface);
 
     renderer->WindowEvent = SW_WindowEvent;
     renderer->GetOutputSize = SW_GetOutputSize;
@@ -1209,7 +1268,9 @@ bool SW_CreateRendererForSurface(SDL_Renderer *renderer, SDL_Surface *surface, S
 
     renderer->name = SW_RenderDriver.name;
 
-    SW_SelectBestFormats(renderer, surface->format);
+    if (surface) {
+        SW_SelectBestFormats(renderer, surface->format);
+    }
 
     return true;
 }
@@ -1228,19 +1289,24 @@ static bool SW_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, SDL_Pr
         }
     }
 
-    SDL_Surface *surface = SDL_GetWindowSurface(window);
+    SDL_Surface *surface = NULL;
+    if (window) {
+        surface = SDL_GetWindowSurface(window);
+    }
 
     // Reset the vsync hint if we set it above
     if (no_hint_set) {
         SDL_SetHint(SDL_HINT_RENDER_VSYNC, "");
     }
 
-    if (!SDL_SurfaceValid(surface)) {
+    if (window && !SDL_SurfaceValid(surface)) {
         return false;
     }
 
     if (!SW_CreateRendererForSurface(renderer, surface, create_props)) {
-        SDL_DestroyWindowSurface(window);
+        if (window) {
+            SDL_DestroyWindowSurface(window);
+        }
         return false;
     }
     return true;

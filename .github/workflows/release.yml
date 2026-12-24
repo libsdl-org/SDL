@@ -338,8 +338,7 @@ jobs:
         id: zip
         run: |
           New-Item C:\temp -ItemType Directory -ErrorAction SilentlyContinue
-          cd C:\temp
-          unzip "${{ github.workspace }}/${{ needs.src.outputs.src-zip }}"
+          Expand-Archive -Path "${{ github.workspace }}/${{ needs.src.outputs.src-zip }}" -DestinationPath "C:\temp" -Force
           echo "path=C:\temp\${{ needs.src.outputs.project }}-${{ needs.src.outputs.version }}" >>$Env:GITHUB_OUTPUT
       - name: 'Build MSVC binary archives'
         id: releaser
@@ -378,15 +377,13 @@ jobs:
         id: src
         run: |
           mkdir '${{ github.workspace }}/sources'
-          cd '${{ github.workspace }}/sources'
-          unzip "${{ github.workspace }}/${{ needs.src.outputs.src-zip }}"
+          Expand-Archive -Path "${{ github.workspace }}/${{ needs.src.outputs.src-zip }}" -DestinationPath "${{ github.workspace }}/sources" -Force
           echo "path=${{ github.workspace }}/sources/${{ needs.src.outputs.project }}-${{ needs.src.outputs.version }}" >>$env:GITHUB_OUTPUT
       - name: 'Unzip ${{ needs.msvc.outputs.VC-devel }}'
         id: bin
         run: |
           mkdir '${{ github.workspace }}/vc'
-          cd '${{ github.workspace }}/vc'
-          unzip "${{ github.workspace }}/${{ needs.msvc.outputs.VC-devel }}"
+          Expand-Archive -Path "${{ github.workspace }}/${{ needs.msvc.outputs.VC-devel }}" -DestinationPath "${{ github.workspace }}/vc" -Force
           echo "path=${{ github.workspace }}/vc/${{ needs.src.outputs.project }}-${{ needs.src.outputs.version }}" >>$env:GITHUB_OUTPUT
       - name: Set up ninja
         uses: ./.github/actions/setup-ninja

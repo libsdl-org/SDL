@@ -168,7 +168,7 @@ int main(int argc, char *argv[])
     SDL_SetRenderDrawColor(renderer, 0xA0, 0xA0, 0xA0, 0xFF);
     SDL_RenderClear(renderer);
 
-    sprite = LoadTexture(renderer, "icon.png", true);
+    sprite = LoadTexture(renderer, "icon.png");
     if (!sprite) {
         quit(6);
     }
@@ -198,6 +198,9 @@ int main(int argc, char *argv[])
     done = 0;
     while (!done) {
         /* Check for events */
+        if (factory->PumpNativeEvents) {
+            factory->PumpNativeEvents(native_window);
+        }
         while (SDL_PollEvent(&event)) {
             if (state->verbose & VERBOSE_EVENT) {
                 if (((event.type != SDL_EVENT_MOUSE_MOTION) &&

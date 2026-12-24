@@ -58,13 +58,17 @@ typedef enum
 
 static RawInputIterateResult IterateRawInputThread(void)
 {
-    // The high-order word of GetQueueStatus() will let us know if there's immediate raw input to be processed.
+    // PeekMessage() will let us know if there's immediate raw input to be processed, leaving it for GetRawInputBuffer().
     // A (necessary!) side effect is that it also marks the message queue bits as stale,
     // so MsgWaitForMultipleObjects will block.
 
+    // It also processes internal work Windows queues for this thread (e.g. keyboard state updates).
+    // If that's left to build up, the queue eventually fills and raw input starts getting dropped.
+
     // Any pending flag update won't be processed until the queue drains, but this is
-    // at most one poll cycle since GetQueueStatus clears the wake bits.
-    if (HIWORD(GetQueueStatus(QS_RAWINPUT)) & QS_RAWINPUT) {
+    // at most one poll cycle since PeekMessage clears the wake bits.
+    MSG msg;
+    if (PeekMessage(&msg, NULL, WM_INPUT, WM_INPUT, PM_NOREMOVE)) {
         return thread_data.done ? RINP_QUIT : RINP_CONTINUE;
     }
 

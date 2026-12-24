@@ -44,19 +44,19 @@
 #define SDL_MINIMUM_GUIDE_BUTTON_DELAY_MS 250
 
 #define SDL_GAMEPAD_CRC_FIELD           "crc:"
-#define SDL_GAMEPAD_CRC_FIELD_SIZE      4 // hard-coded for speed
+#define SDL_GAMEPAD_CRC_FIELD_SIZE      (sizeof(SDL_GAMEPAD_CRC_FIELD) - 1)
 #define SDL_GAMEPAD_TYPE_FIELD          "type:"
-#define SDL_GAMEPAD_TYPE_FIELD_SIZE     SDL_strlen(SDL_GAMEPAD_TYPE_FIELD)
+#define SDL_GAMEPAD_TYPE_FIELD_SIZE     (sizeof(SDL_GAMEPAD_TYPE_FIELD) - 1)
 #define SDL_GAMEPAD_FACE_FIELD          "face:"
-#define SDL_GAMEPAD_FACE_FIELD_SIZE     5 // hard-coded for speed
+#define SDL_GAMEPAD_FACE_FIELD_SIZE     (sizeof(SDL_GAMEPAD_FACE_FIELD) - 1)
 #define SDL_GAMEPAD_PLATFORM_FIELD      "platform:"
-#define SDL_GAMEPAD_PLATFORM_FIELD_SIZE SDL_strlen(SDL_GAMEPAD_PLATFORM_FIELD)
+#define SDL_GAMEPAD_PLATFORM_FIELD_SIZE (sizeof(SDL_GAMEPAD_PLATFORM_FIELD) - 1)
 #define SDL_GAMEPAD_HINT_FIELD          "hint:"
-#define SDL_GAMEPAD_HINT_FIELD_SIZE     SDL_strlen(SDL_GAMEPAD_HINT_FIELD)
+#define SDL_GAMEPAD_HINT_FIELD_SIZE     (sizeof(SDL_GAMEPAD_HINT_FIELD) - 1)
 #define SDL_GAMEPAD_SDKGE_FIELD         "sdk>=:"
-#define SDL_GAMEPAD_SDKGE_FIELD_SIZE    SDL_strlen(SDL_GAMEPAD_SDKGE_FIELD)
+#define SDL_GAMEPAD_SDKGE_FIELD_SIZE    (sizeof(SDL_GAMEPAD_SDKGE_FIELD) - 1)
 #define SDL_GAMEPAD_SDKLE_FIELD         "sdk<=:"
-#define SDL_GAMEPAD_SDKLE_FIELD_SIZE    SDL_strlen(SDL_GAMEPAD_SDKLE_FIELD)
+#define SDL_GAMEPAD_SDKLE_FIELD_SIZE    (sizeof(SDL_GAMEPAD_SDKLE_FIELD) - 1)
 
 // Helper function to add button mapping
 #define SDL_ADD_BUTTON_MAPPING(sdl_name, button_id, maxlen)                     \
@@ -75,8 +75,8 @@
     } while (0)
 
 static bool SDL_gamepads_initialized;
-static SDL_Gamepad *SDL_gamepads SDL_GUARDED_BY(SDL_event_lock) = NULL;
-static SDL_HashTable *SDL_gamepad_names SDL_GUARDED_BY(SDL_event_lock) = NULL;
+static SDL_Gamepad *SDL_gamepads SDL_GUARDED_BY(SDL_joystick_lock) = NULL;
+static SDL_HashTable *SDL_gamepad_names SDL_GUARDED_BY(SDL_joystick_lock) = NULL;
 
 // The face button style of a gamepad
 typedef enum
@@ -96,7 +96,7 @@ typedef enum
     SDL_GAMEPAD_MAPPING_PRIORITY_USER,
 } SDL_GamepadMappingPriority;
 
-#define _guarded SDL_GUARDED_BY(SDL_event_lock)
+#define _guarded SDL_GUARDED_BY(SDL_joystick_lock)
 
 typedef struct GamepadMapping_t
 {
@@ -120,14 +120,15 @@ typedef struct
 
 #undef _guarded
 
-static SDL_GUID s_zeroGUID;
-static GamepadMapping_t *s_pSupportedGamepads SDL_GUARDED_BY(SDL_event_lock) = NULL;
-static GamepadMapping_t *s_pDefaultMapping SDL_GUARDED_BY(SDL_event_lock) = NULL;
-static GamepadMapping_t *s_pXInputMapping SDL_GUARDED_BY(SDL_event_lock) = NULL;
-static MappingChangeTracker *s_mappingChangeTracker SDL_GUARDED_BY(SDL_event_lock) = NULL;
-static SDL_HashTable *s_gamepadInstanceIDs SDL_GUARDED_BY(SDL_event_lock) = NULL;
+static GamepadMapping_t *s_pSupportedGamepads SDL_GUARDED_BY(SDL_joystick_lock) = NULL;
+static GamepadMapping_t *s_pDefaultMapping SDL_GUARDED_BY(SDL_joystick_lock) = NULL;
+static MappingChangeTracker *s_mappingChangeTracker SDL_GUARDED_BY(SDL_joystick_lock) = NULL;
+static SDL_HashTable *s_gamepadInstanceIDs SDL_GUARDED_BY(SDL_joystick_lock) = NULL;
+#ifdef SDL_JOYSTICK_XINPUT
+static GamepadMapping_t *s_pXInputMapping SDL_GUARDED_BY(SDL_joystick_lock) = NULL;
+#endif
 
-#define _guarded SDL_GUARDED_BY(SDL_event_lock)
+#define _guarded SDL_GUARDED_BY(SDL_joystick_lock)
 
 // The SDL gamepad structure
 struct SDL_Gamepad
@@ -162,12 +163,14 @@ static SDL_vidpid_list SDL_allowed_gamepads = {
     SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT, 0, 0, NULL,
     NULL, 0, 0, NULL,
     0, NULL,
+    true,
     false
 };
 static SDL_vidpid_list SDL_ignored_gamepads = {
     SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES, 0, 0, NULL,
     NULL, 0, 0, NULL,
     0, NULL,
+    true,
     false
 };
 
@@ -215,11 +218,13 @@ static const struct SDL_GamepadBlacklistWords SDL_gamepad_blacklist_words[] = {
     {"Mouse ",          GAMEPAD_BLACKLIST_BEGIN}, // "Mouse passthrough"
     {" Pen",            GAMEPAD_BLACKLIST_END}, // "Wacom One by Wacom S Pen"
     {" Finger",         GAMEPAD_BLACKLIST_END}, // "Wacom HID 495F Finger"
+    {" Consumer Control", GAMEPAD_BLACKLIST_END}, // "PG-9083S Consumer Control"
     {" System Control", GAMEPAD_BLACKLIST_END}, // "hid-over-i2c 0107 System Control"
     {" LED ",           GAMEPAD_BLACKLIST_ANYWHERE}, // "ASRock LED Controller"
     {" Thelio ",        GAMEPAD_BLACKLIST_ANYWHERE}, // "System76 Thelio Io 2"
 };
 
+static bool SDL_GetGamepadTypeFromMappingString(const char *mapping, SDL_GamepadType *type);
 static GamepadMapping_t *SDL_PrivateAddMappingForGUID(SDL_GUID jGUID, const char *mappingString, bool *existing, SDL_GamepadMappingPriority priority);
 static void SDL_PrivateLoadButtonMapping(SDL_Gamepad *gamepad, GamepadMapping_t *pGamepadMapping);
 static GamepadMapping_t *SDL_PrivateGetGamepadMapping(SDL_JoystickID instance_id, bool create_mapping);
@@ -421,23 +426,22 @@ static const char *SDL_UpdateGamepadNameForID(SDL_JoystickID instance_id)
 
 void SDL_PrivateGamepadAdded(SDL_JoystickID instance_id)
 {
-    SDL_Event event;
-
     if (!SDL_gamepads_initialized || SDL_IsJoystickBeingAdded()) {
         return;
     }
 
     SDL_UpdateGamepadNameForID(instance_id);
 
-    event.type = SDL_EVENT_GAMEPAD_ADDED;
-    event.common.timestamp = 0;
-    event.gdevice.which = instance_id;
-    SDL_PushEvent(&event);
+    SDL_Event *event;
+    SDL_JoystickEventEntry *entry = SDL_AllocJoystickEvent(SDL_EVENT_GAMEPAD_ADDED, 0, &event);
+    if (entry) {
+        event->gdevice.which = instance_id;
+        SDL_QueueJoystickEvent(entry);
+    }
 }
 
 void SDL_PrivateGamepadRemoved(SDL_JoystickID instance_id)
 {
-    SDL_Event event;
     SDL_Gamepad *gamepad;
 
     SDL_AssertJoysticksLocked();
@@ -453,38 +457,42 @@ void SDL_PrivateGamepadRemoved(SDL_JoystickID instance_id)
         }
     }
 
-    event.type = SDL_EVENT_GAMEPAD_REMOVED;
-    event.common.timestamp = 0;
-    event.gdevice.which = instance_id;
-    SDL_PushEvent(&event);
+    SDL_Event *event;
+    SDL_JoystickEventEntry *entry = SDL_AllocJoystickEvent(SDL_EVENT_GAMEPAD_REMOVED, 0, &event);
+    if (entry) {
+        event->gdevice.which = instance_id;
+        SDL_QueueJoystickEvent(entry);
+    }
 }
 
 static void SDL_PrivateGamepadRemapped(SDL_JoystickID instance_id)
 {
-    SDL_Event event;
-
     if (!SDL_gamepads_initialized || SDL_IsJoystickBeingAdded()) {
         return;
     }
 
-    event.type = SDL_EVENT_GAMEPAD_REMAPPED;
-    event.common.timestamp = 0;
-    event.gdevice.which = instance_id;
-    SDL_PushEvent(&event);
+    SDL_Event *event;
+    SDL_JoystickEventEntry *entry = SDL_AllocJoystickEvent(SDL_EVENT_GAMEPAD_REMAPPED, 0, &event);
+    if (entry) {
+        event->gdevice.which = instance_id;
+        SDL_QueueJoystickEvent(entry);
+    }
 }
 
 /*
  * Event filter to fire gamepad events from joystick ones
+ *
+ * If the events filtered here change, update SDL_QueueJoystickEvent() to match
  */
-static bool SDLCALL SDL_GamepadEventWatcher(void *userdata, SDL_Event *event)
+void SDL_GamepadEventWatcher(SDL_Event *event)
 {
     SDL_Gamepad *gamepad;
+
+    SDL_AssertJoysticksLocked();
 
     switch (event->type) {
     case SDL_EVENT_JOYSTICK_AXIS_MOTION:
     {
-        SDL_AssertJoysticksLocked();
-
         for (gamepad = SDL_gamepads; gamepad; gamepad = gamepad->next) {
             if (gamepad->joystick->instance_id == event->jaxis.which) {
                 HandleJoystickAxis(event->common.timestamp, gamepad, event->jaxis.axis, event->jaxis.value);
@@ -495,8 +503,6 @@ static bool SDLCALL SDL_GamepadEventWatcher(void *userdata, SDL_Event *event)
     case SDL_EVENT_JOYSTICK_BUTTON_DOWN:
     case SDL_EVENT_JOYSTICK_BUTTON_UP:
     {
-        SDL_AssertJoysticksLocked();
-
         for (gamepad = SDL_gamepads; gamepad; gamepad = gamepad->next) {
             if (gamepad->joystick->instance_id == event->jbutton.which) {
                 HandleJoystickButton(event->common.timestamp, gamepad, event->jbutton.button, event->jbutton.down);
@@ -506,8 +512,6 @@ static bool SDLCALL SDL_GamepadEventWatcher(void *userdata, SDL_Event *event)
     } break;
     case SDL_EVENT_JOYSTICK_HAT_MOTION:
     {
-        SDL_AssertJoysticksLocked();
-
         for (gamepad = SDL_gamepads; gamepad; gamepad = gamepad->next) {
             if (gamepad->joystick->instance_id == event->jhat.which) {
                 HandleJoystickHat(event->common.timestamp, gamepad, event->jhat.hat, event->jhat.value);
@@ -517,17 +521,15 @@ static bool SDLCALL SDL_GamepadEventWatcher(void *userdata, SDL_Event *event)
     } break;
     case SDL_EVENT_JOYSTICK_UPDATE_COMPLETE:
     {
-        SDL_AssertJoysticksLocked();
-
         if (SDL_EventEnabled(SDL_EVENT_GAMEPAD_UPDATE_COMPLETE)) {
             for (gamepad = SDL_gamepads; gamepad; gamepad = gamepad->next) {
                 if (gamepad->joystick->instance_id == event->jdevice.which) {
-                    SDL_Event deviceevent;
-
-                    deviceevent.type = SDL_EVENT_GAMEPAD_UPDATE_COMPLETE;
-                    deviceevent.common.timestamp = event->jdevice.timestamp;
-                    deviceevent.gdevice.which = event->jdevice.which;
-                    SDL_PushEvent(&deviceevent);
+                    SDL_Event *deviceevent;
+                    SDL_JoystickEventEntry *entry = SDL_AllocJoystickEvent(SDL_EVENT_GAMEPAD_UPDATE_COMPLETE, event->jdevice.timestamp, &deviceevent);
+                    if (entry) {
+                        deviceevent->gdevice.which = event->jdevice.which;
+                        SDL_QueueJoystickEvent(entry);
+                    }
                     break;
                 }
             }
@@ -536,8 +538,6 @@ static bool SDLCALL SDL_GamepadEventWatcher(void *userdata, SDL_Event *event)
     default:
         break;
     }
-
-    return true;
 }
 
 /* SDL defines sensor orientation relative to the device natural
@@ -702,6 +702,74 @@ static void PopMappingChangeTracking(void)
     SDL_free(tracker);
 }
 
+static void SDL_AppendTypeAndFaceToMappingString(SDL_GUID guid, char *mapping_string, size_t mapping_string_len)
+{
+    // Make sure the mapping ends with a comma
+    size_t length = SDL_strlen(mapping_string);
+    if (length > 0 && mapping_string[length - 1] != ',') {
+        SDL_strlcat(mapping_string, ",", mapping_string_len);
+    }
+
+    SDL_GamepadType type;
+    if (!SDL_GetGamepadTypeFromMappingString(mapping_string, &type)) {
+        Uint16 vendor, product;
+        SDL_GetJoystickGUIDInfo(guid, &vendor, &product, NULL, NULL);
+        if ((vendor == 0 && product == 0) ||
+            (vendor == USB_VENDOR_NINTENDO &&
+             (product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_RIGHT ||
+              product == USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_RIGHT ||
+              product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_GRIP))) {
+            // The type of these controllers depends on the joystick name,
+            // so don't set it universally for this mapping.
+            return;
+        }
+
+        type = SDL_GetGamepadTypeFromGUID(guid, NULL);
+        if (type != SDL_GAMEPAD_TYPE_UNKNOWN && type != SDL_GAMEPAD_TYPE_STANDARD) {
+            SDL_strlcat(mapping_string, SDL_GAMEPAD_TYPE_FIELD, mapping_string_len);
+            SDL_strlcat(mapping_string, SDL_GetGamepadStringForType(type), mapping_string_len);
+            SDL_strlcat(mapping_string, ",", mapping_string_len);
+        }
+    }
+
+    if (!SDL_strstr(mapping_string, "," SDL_GAMEPAD_FACE_FIELD)) {
+        const char *face = NULL;
+
+        if (SDL_strstr(mapping_string, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS")) {
+            face = "axby";
+        } else if (SDL_strstr(mapping_string, "SDL_GAMECONTROLLER_USE_BUTTON_LABELS")) {
+            face = "bayx";
+        } else {
+            switch (type) {
+            case SDL_GAMEPAD_TYPE_PS3:
+            case SDL_GAMEPAD_TYPE_PS4:
+            case SDL_GAMEPAD_TYPE_PS5:
+                face = "sony";
+                break;
+            case SDL_GAMEPAD_TYPE_NES:
+            case SDL_GAMEPAD_TYPE_SNES:
+            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+            case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+                face = "bayx";
+                break;
+            case SDL_GAMEPAD_TYPE_GAMECUBE:
+                face = "axby";
+                break;
+            default:
+                // ABXY is the default, and N64 and Wii controllers don't have a diamond of face buttons
+                break;
+            }
+        }
+        if (face) {
+            SDL_strlcat(mapping_string, SDL_GAMEPAD_FACE_FIELD, mapping_string_len);
+            SDL_strlcat(mapping_string, face, mapping_string_len);
+            SDL_strlcat(mapping_string, ",", mapping_string_len);
+        }
+    }
+}
+
 #ifdef SDL_PLATFORM_ANDROID
 /*
  * Helper function to guess at a mapping based on the elements reported for this gamepad
@@ -717,29 +785,29 @@ static GamepadMapping_t *SDL_CreateMappingForAndroidGamepad(SDL_GUID guid)
     int button_mask;
     int axis_mask;
     Uint16 vendor, product;
-    
+
     SDL_strlcpy(mapping_string, "none,", sizeof(mapping_string));
 
     SDL_GetJoystickGUIDInfo(guid, &vendor, &product, NULL, NULL);
     if (vendor == USB_VENDOR_NINTENDO) {
         if (product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_LEFT || product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_RIGHT) {
             // FIXME: Should we have a separate hint for non-HIDAPI JoyCon handling?
-            // Android doesn't report JoyCon SL/SR presses for some reason, so no horizontal triggers/vertical paddles
             if (SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, false)) {
                 // Vertical mode
                 if (product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_LEFT) {
-                    SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (L),back:b4,dpdown:b12,dpleft:b13,dpright:b14,dpup:b11,leftshoulder:b9,leftstick:b7,lefttrigger:b15,leftx:a0,lefty:a1,misc1:b18,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (L),back:b4,dpdown:b12,dpleft:b13,dpright:b14,dpup:b11,leftshoulder:b9,leftstick:b7,lefttrigger:b15,leftx:a0,lefty:a1,misc1:b18,paddle2:b10,paddle4:b16,", sizeof(mapping_string));
                 } else {
-                    SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (R),a:b0,b:b1,guide:b5,rightshoulder:b10,rightstick:b8,righttrigger:b16,rightx:a0,righty:a1,start:b6,x:b3,y:b2,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (R),a:b0,b:b1,guide:b5,rightshoulder:b10,rightstick:b8,righttrigger:b16,rightx:a0,righty:a1,start:b6,x:b3,y:b2,paddle1:b15,paddle3:b9,", sizeof(mapping_string));
                 }
             } else {
                 // Mini gamepad mode
                 if (product == USB_PRODUCT_NINTENDO_SWITCH_JOYCON_LEFT) {
-                    SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (L),a:b13,b:b12,guide:b18,leftstick:b7,leftx:a1,lefty:a0~,start:b4,x:b11,y:b14,paddle2:b9,paddle4:b15,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (L),a:b13,b:b12,guide:b18,leftshoulder:b10,leftstick:b7,leftx:a1,lefty:a0~,rightshoulder:b16,start:b4,x:b11,y:b14,paddle2:b9,paddle4:b15,", sizeof(mapping_string));
                 } else {
-                    SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (R),a:b1,b:b2,guide:b5,leftstick:b8,leftx:a1~,lefty:a0,start:b6,x:b0,y:b3,paddle1:b10,paddle3:b16,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "Nintendo Switch Joy-Con (R),a:b1,b:b2,guide:b5,leftshoulder:b9,leftstick:b8,leftx:a1~,lefty:a0,rightshoulder:b15,start:b6,x:b0,y:b3,paddle1:b10,paddle3:b16,", sizeof(mapping_string));
                 }
             }
+            SDL_AppendTypeAndFaceToMappingString(guid, mapping_string, sizeof(mapping_string));
         }
     } else {
         button_mask = SDL_Swap16LE(*(Uint16 *)(&guid.data[sizeof(guid.data) - 4]));
@@ -825,6 +893,7 @@ static GamepadMapping_t *SDL_CreateMappingForAndroidGamepad(SDL_GUID guid)
         if (axis_mask & (1 << SDL_GAMEPAD_AXIS_RIGHT_TRIGGER)) {
             SDL_strlcat(mapping_string, "righttrigger:a5,", sizeof(mapping_string));
         }
+        SDL_AppendTypeAndFaceToMappingString(guid, mapping_string, sizeof(mapping_string));
     }
     return SDL_PrivateAddMappingForGUID(guid, mapping_string, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
 }
@@ -1056,9 +1125,10 @@ static inline void SDL_SInputStylesMapExtraction(SDL_SInputStyles_t* styles, cha
 /*
 * Helper function to decode SInput features information packed into version
 */
-static void SDL_CreateMappingStringForSInputGamepad(Uint16 vendor, Uint16 product, Uint8 sub_product, Uint16 version, Uint8 face_style, char* mapping_string, size_t mapping_string_len)
+static void SDL_CreateMappingStringForSInputGamepad(Uint16 vendor, Uint16 product, Uint8 sub_product, Uint16 version, Uint8 face_style, SDL_GamepadType gamepad_type, char *mapping_string, size_t mapping_string_len)
 {
     SDL_SInputStyles_t decoded = { 0 };
+    bool no_type_configured;
 
     switch (face_style) {
     default:
@@ -1097,6 +1167,83 @@ static void SDL_CreateMappingStringForSInputGamepad(Uint16 vendor, Uint16 produc
 
     decoded.analog_style = (SInput_AnalogStyleType)(version % SINPUT_ANALOGSTYLE_MAX);
 
+    no_type_configured = (gamepad_type == SDL_GAMEPAD_TYPE_UNKNOWN || gamepad_type == SDL_GAMEPAD_TYPE_STANDARD);
+
+    /* Use a gamepad type with a matching face button style.
+     * Try to find an actual matching gamepad type, otherwise fall
+     * back to SDL_GAMEPAD_TYPE_STANDARD */
+    /* FIXME -- no way to check sticks are clickable,
+     * d-pad and start button present, x and y buttons present */
+    switch (face_style) {
+    case 1: // abxy
+        if (no_type_configured) {
+            gamepad_type = SDL_GAMEPAD_TYPE_STANDARD;
+        }
+        break;
+    case 2: // axby
+        if (no_type_configured) {
+            if (decoded.bumper_style != SINPUT_BUMPERSTYLE_NONE && decoded.trigger_style == SINPUT_TRIGGERSTYLE_ANALOG && decoded.analog_style == SINPUT_ANALOGSTYLE_LEFTRIGHT) {
+                gamepad_type = SDL_GAMEPAD_TYPE_GAMECUBE;
+            } else {
+                gamepad_type = SDL_GAMEPAD_TYPE_STANDARD;
+            }
+        }
+        break;
+    case 3: // bayx
+        if (no_type_configured) {
+            /* assign best-match gamepad style */
+            if (decoded.analog_style == SINPUT_ANALOGSTYLE_LEFTRIGHT &&
+                decoded.bumper_style != (int)SINPUT_BUMPERSTYLE_NONE &&
+                decoded.bumper_style != (int)SINPUT_BUMPERSTYLE_ONE &&
+                decoded.trigger_style != (int)SINPUT_TRIGGERSTYLE_NONE &&
+                decoded.meta_style != SINPUT_METASTYLE_NONE &&
+                decoded.meta_style != SINPUT_METASTYLE_BACK) {
+                gamepad_type = SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO;
+            } else if (decoded.bumper_style != (int)SINPUT_BUMPERSTYLE_NONE &&
+                decoded.bumper_style != (int)SINPUT_BUMPERSTYLE_ONE &&
+                decoded.meta_style != SINPUT_METASTYLE_NONE) {
+                gamepad_type = SDL_GAMEPAD_TYPE_SNES;
+            } else if (decoded.meta_style != SINPUT_METASTYLE_NONE) {
+                gamepad_type = SDL_GAMEPAD_TYPE_NES;
+            } else {
+                /* not even so much as a 'select' button */
+                gamepad_type = SDL_GAMEPAD_TYPE_STANDARD;
+            }
+        }
+        break;
+    case 4: // sony
+        if (no_type_configured) {
+            gamepad_type = SDL_GAMEPAD_TYPE_STANDARD;
+            if (decoded.analog_style != SINPUT_ANALOGSTYLE_LEFTRIGHT ||
+                decoded.trigger_style != SINPUT_TRIGGERSTYLE_ANALOG ||
+                decoded.meta_style == SINPUT_METASTYLE_NONE ||
+                decoded.meta_style == SINPUT_METASTYLE_BACK
+            ) {
+                // TODO -- psx gamepad?
+            } else if (decoded.touch_style == SINPUT_TOUCHSTYLE_NONE) {
+                gamepad_type = SDL_GAMEPAD_TYPE_PS3;
+            } else if (decoded.meta_style == SINPUT_METASTYLE_BACKGUIDE) {
+                gamepad_type = SDL_GAMEPAD_TYPE_PS4;
+            } else {
+                /* misc button present (mic) */
+                gamepad_type = SDL_GAMEPAD_TYPE_PS5;
+            }
+        }
+        break;
+    default:
+        break;
+    }
+
+    /* Append 'type:', even if it's just 'standard' */
+    if (gamepad_type != SDL_GAMEPAD_TYPE_UNKNOWN) {
+        const char *gamepad_type_s = SDL_GetGamepadStringForType(gamepad_type);
+        if (gamepad_type_s) {
+            SDL_strlcat(mapping_string, SDL_GAMEPAD_TYPE_FIELD, mapping_string_len);
+            SDL_strlcat(mapping_string, gamepad_type_s, mapping_string_len);
+            SDL_strlcat(mapping_string, ",", mapping_string_len);
+        }
+    }
+
     SDL_SInputStylesMapExtraction(&decoded, mapping_string, mapping_string_len);
 }
 
@@ -1123,38 +1270,38 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
 
     if ((vendor == USB_VENDOR_NINTENDO && product == USB_PRODUCT_NINTENDO_GAMECUBE_ADAPTER) ||
         (vendor == USB_VENDOR_DRAGONRISE &&
-         (product == USB_PRODUCT_EVORETRO_GAMECUBE_ADAPTER1 ||
-          product == USB_PRODUCT_EVORETRO_GAMECUBE_ADAPTER2 ||
-          product == USB_PRODUCT_EVORETRO_GAMECUBE_ADAPTER3))) {
+         (product == USB_PRODUCT_DRAGONRISE_GAMECUBE_ADAPTER1 ||
+          product == USB_PRODUCT_DRAGONRISE_GAMECUBE_ADAPTER2 ||
+          product == USB_PRODUCT_DRAGONRISE_GAMECUBE_ADAPTER3))) {
         // GameCube driver has 12 buttons and 6 axes
-        SDL_strlcat(mapping_string, "a:b0,b:b2,dpdown:b6,dpleft:b4,dpright:b5,dpup:b7,lefttrigger:a4,leftx:a0,lefty:a1~,rightshoulder:b9,righttrigger:a5,rightx:a2,righty:a3~,start:b8,x:b1,y:b3,misc3:b11,misc4:b10,hint:!SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS:=1,", sizeof(mapping_string));
+        SDL_strlcat(mapping_string, "a:b0,b:b2,dpdown:b6,dpleft:b4,dpright:b5,dpup:b7,lefttrigger:a4,leftx:a0,lefty:a1~,rightshoulder:b9,righttrigger:a5,rightx:a2,righty:a3~,start:b8,x:b1,y:b3,misc3:b11,misc4:b10,hint:!SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS:=1,type:gamecube,", sizeof(mapping_string));
     } else if (vendor == USB_VENDOR_NINTENDO &&
                product == USB_PRODUCT_NINTENDO_SWITCH2_GAMECUBE_CONTROLLER) {
-        SDL_strlcat(mapping_string, "a:b1,b:b3,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b4,leftshoulder:b6,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b7,righttrigger:a5,rightx:a2,righty:a3,start:b5,x:b0,y:b2,misc1:b8,misc2:b9,misc3:b10,misc4:b11,hint:!SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS:=1,", sizeof(mapping_string));
+        SDL_strlcat(mapping_string, "a:b1,b:b3,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b4,leftshoulder:b6,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b7,righttrigger:a5,rightx:a2,righty:a3,start:b5,x:b0,y:b2,misc1:b8,misc2:b9,misc3:b10,misc4:b11,hint:!SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS:=1,type:gamecube,", sizeof(mapping_string));
     } else if (vendor == USB_VENDOR_NINTENDO &&
                product == USB_PRODUCT_NINTENDO_SWITCH2_PRO) {
-        SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3,misc1:b11,misc2:b12,paddle1:b13,paddle2:b14,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
+        SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3,misc1:b11,misc2:b12,paddle1:b13,paddle2:b14,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:switchpro,", sizeof(mapping_string));
     } else if (vendor == USB_VENDOR_NINTENDO &&
                product == USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_LEFT) {
         if (SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, false)) {
             // Vertical mode
-            SDL_strlcat(mapping_string, "back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,misc1:b11,paddle2:b14,paddle4:b16,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,misc1:b11,paddle2:b14,paddle4:b16,type:joyconleft,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
         } else {
             // Mini gamepad mode
-            SDL_strlcat(mapping_string, "a:b1,b:b2,guide:b5,leftshoulder:b9,leftstick:b7,leftx:a0,lefty:a1,rightshoulder:b10,start:b6,x:b3,y:b0,paddle2:b14,paddle4:b16,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b1,b:b2,guide:b5,leftshoulder:b9,leftstick:b7,leftx:a0,lefty:a1,rightshoulder:b10,start:b6,x:b3,y:b0,paddle2:b14,paddle4:b16,type:joyconlefthoriz,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
         }
     } else if (vendor == USB_VENDOR_NINTENDO &&
                product == USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_RIGHT) {
         if (SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, false)) {
             // Vertical mode
-            SDL_strlcat(mapping_string, "a:b0,b:b1,guide:b5,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3,misc2:b12,paddle1:b13,paddle3:b15,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b0,b:b1,guide:b5,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3,misc2:b12,paddle1:b13,paddle3:b15,type:joyconright,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
         } else {
             // Mini gamepad mode
-            SDL_strlcat(mapping_string, "a:b1,b:b3,guide:b5,leftshoulder:b9,leftstick:b7,leftx:a0,lefty:a1,rightshoulder:b10,start:b6,x:b0,y:b2,misc2:b12,paddle1:b13,paddle3:b15,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b1,b:b3,guide:b5,leftshoulder:b9,leftstick:b7,leftx:a0,lefty:a1,rightshoulder:b10,start:b6,x:b0,y:b2,misc2:b12,paddle1:b13,paddle3:b15,type:joyconrighthoriz,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
         }
     } else if (vendor == USB_VENDOR_NINTENDO &&
                product == USB_PRODUCT_NINTENDO_SWITCH2_JOYCON_PAIR) {
-        SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3,misc1:b11,misc2:b12,paddle1:b13,paddle2:b14,paddle3:b15,paddle4:b16,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
+        SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3,misc1:b11,misc2:b12,paddle1:b13,paddle2:b14,paddle3:b15,paddle4:b16,type:joyconpair,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
     } else if (vendor == USB_VENDOR_NINTENDO &&
                (guid.data[15] == k_eSwitchDeviceInfoControllerType_HVCLeft ||
                 guid.data[15] == k_eSwitchDeviceInfoControllerType_HVCRight ||
@@ -1169,26 +1316,26 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
                 guid.data[15] == k_eSwitchDeviceInfoControllerType_JoyConRight)) {
         switch (guid.data[15]) {
         case k_eSwitchDeviceInfoControllerType_HVCLeft:
-            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,rightshoulder:b10,start:b6,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,rightshoulder:b10,start:b6,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:nes,", sizeof(mapping_string));
             break;
         case k_eSwitchDeviceInfoControllerType_HVCRight:
-            SDL_strlcat(mapping_string, "a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,rightshoulder:b10,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,rightshoulder:b10,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:nes,", sizeof(mapping_string));
             break;
         case k_eSwitchDeviceInfoControllerType_NESLeft:
         case k_eSwitchDeviceInfoControllerType_NESRight:
-            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,rightshoulder:b10,start:b6,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,rightshoulder:b10,start:b6,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:nes,", sizeof(mapping_string));
             break;
         case k_eSwitchDeviceInfoControllerType_SNES:
-            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,lefttrigger:a4,rightshoulder:b10,righttrigger:a5,start:b6,x:b2,y:b3,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,lefttrigger:a4,rightshoulder:b10,righttrigger:a5,start:b6,x:b2,y:b3,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:snes,", sizeof(mapping_string));
             break;
         case k_eSwitchDeviceInfoControllerType_N64:
-            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b3,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,lefttrigger:a4,leftx:a0,lefty:a1,misc1:b11,misc2:b4,rightshoulder:b10,righttrigger:b7,start:b6,x:a5,y:b2,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b3,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,lefttrigger:a4,leftx:a0,lefty:a1,misc1:b11,misc2:b4,rightshoulder:b10,righttrigger:b7,start:b6,x:a5,y:b2,type:n64,", sizeof(mapping_string));
             break;
         case k_eSwitchDeviceInfoControllerType_SEGA_Genesis:
-            SDL_strlcat(mapping_string, "a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,rightshoulder:b10,righttrigger:a5,start:b6,x:b2,y:b3,misc1:b11,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b0,b:b1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,rightshoulder:b10,righttrigger:a5,start:b6,x:b2,y:b3,misc1:b11,type:genesis,", sizeof(mapping_string));
             break;
         case k_eWiiExtensionControllerType_None:
-            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,start:b6,x:b2,y:b3,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,start:b6,x:b2,y:b3,type:wii,", sizeof(mapping_string));
             break;
         case k_eWiiExtensionControllerType_Nunchuk:
         {
@@ -1196,78 +1343,88 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
             const bool map_nunchuck_left_side = true;
 
             if (map_nunchuck_left_side) {
-                SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:b12,dpleft:b13,dpright:b14,dpup:b11,guide:b5,leftshoulder:b9,lefttrigger:a4,leftx:a0,lefty:a1,start:b6,x:b2,y:b3,", sizeof(mapping_string));
+                SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,lefttrigger:a4,leftx:a0,lefty:a1,start:b6,x:b2,y:b3,type:wii,", sizeof(mapping_string));
             } else {
-                SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:b12,dpleft:b13,dpright:b14,dpup:b11,guide:b5,rightshoulder:b9,righttrigger:a4,rightx:a0,righty:a1,start:b6,x:b2,y:b3,", sizeof(mapping_string));
+                SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,rightshoulder:b9,righttrigger:a4,rightx:a0,righty:a1,start:b6,x:b2,y:b3,type:wii,", sizeof(mapping_string));
             }
         } break;
         default:
             if (SDL_GetHintBoolean(SDL_HINT_JOYSTICK_HIDAPI_VERTICAL_JOY_CONS, false)) {
                 // Vertical mode
                 if (guid.data[15] == k_eSwitchDeviceInfoControllerType_JoyConLeft) {
-                    SDL_strlcat(mapping_string, "back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,misc1:b11,paddle2:b13,paddle4:b15,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,misc1:b11,paddle2:b13,paddle4:b15,type:joyconleft,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
                 } else {
-                    SDL_strlcat(mapping_string, "a:b0,b:b1,guide:b5,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3,paddle1:b12,paddle3:b14,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "a:b0,b:b1,guide:b5,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3,paddle1:b12,paddle3:b14,type:joyconright,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
                 }
             } else {
                 // Mini gamepad mode
                 if (guid.data[15] == k_eSwitchDeviceInfoControllerType_JoyConLeft) {
-                    SDL_strlcat(mapping_string, "a:b0,b:b1,guide:b5,leftshoulder:b9,leftstick:b7,leftx:a0,lefty:a1,rightshoulder:b10,start:b6,x:b2,y:b3,paddle2:b13,paddle4:b15,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "a:b0,b:b1,guide:b5,leftshoulder:b9,leftstick:b7,leftx:a0,lefty:a1,rightshoulder:b10,start:b6,x:b2,y:b3,paddle2:b13,paddle4:b15,type:joyconlefthoriz,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
                 } else {
-                    SDL_strlcat(mapping_string, "a:b0,b:b1,guide:b5,leftshoulder:b9,leftstick:b7,leftx:a0,lefty:a1,rightshoulder:b10,start:b6,x:b2,y:b3,paddle1:b12,paddle3:b14,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "a:b0,b:b1,guide:b5,leftshoulder:b9,leftstick:b7,leftx:a0,lefty:a1,rightshoulder:b10,start:b6,x:b2,y:b3,paddle1:b12,paddle3:b14,type:joyconrighthoriz,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
                 }
             }
             break;
         }
     } else if (vendor == USB_VENDOR_8BITDO &&
-               (product == USB_PRODUCT_8BITDO_SF30_PRO ||
-                product == USB_PRODUCT_8BITDO_SF30_PRO_BT ||
-                product == USB_PRODUCT_8BITDO_SN30_PRO ||
+               (product == USB_PRODUCT_8BITDO_SN30_PRO ||
                 product == USB_PRODUCT_8BITDO_SN30_PRO_BT ||
                 product == USB_PRODUCT_8BITDO_PRO_2 ||
                 product == USB_PRODUCT_8BITDO_PRO_2_BT ||
+                product == USB_PRODUCT_8BITDO_ULTIMATE2_BT ||
                 product == USB_PRODUCT_8BITDO_PRO_3)) {
-            SDL_strlcat(mapping_string, "a:b1,b:b0,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b3,y:b2,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b1,b:b0,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b3,y:b2,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:switchpro,", sizeof(mapping_string));
             if (product == USB_PRODUCT_8BITDO_PRO_2 || product == USB_PRODUCT_8BITDO_PRO_2_BT) {
                 SDL_strlcat(mapping_string, "paddle1:b14,paddle2:b13,", sizeof(mapping_string));
-            } else if (product == USB_PRODUCT_8BITDO_PRO_3) {
+            } else if (product == USB_PRODUCT_8BITDO_PRO_3 || product == USB_PRODUCT_8BITDO_ULTIMATE2_BT) {
                 SDL_strlcat(mapping_string, "paddle1:b12,paddle2:b11,paddle3:b14,paddle4:b13,", sizeof(mapping_string));
             }
     } else if (vendor == USB_VENDOR_8BITDO &&
                (product == USB_PRODUCT_8BITDO_SF30_PRO ||
                 product == USB_PRODUCT_8BITDO_SF30_PRO_BT)) {
-            // This controller has no guide button
-            SDL_strlcat(mapping_string, "a:b1,b:b0,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b3,y:b2,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b1,b:b0,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b3,y:b2,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:switchpro,", sizeof(mapping_string));
+            
+            // The USB variant of this controller has no guide button
+            if (product == USB_PRODUCT_8BITDO_SF30_PRO_BT) {
+                SDL_strlcat(mapping_string, "guide:b5,", sizeof(mapping_string));
+            }
     } else if (SDL_IsJoystickSInputController(vendor, product)) {
 
         Uint8 face_style = (guid.data[15] & 0xE0) >> 5;
         Uint8 sub_product  = guid.data[15] & 0x1F;
+        SDL_GamepadType gamepad_type = SDL_GetGamepadTypeFromGUID(guid, NULL);
 
-        SDL_CreateMappingStringForSInputGamepad(vendor, product, sub_product, version, face_style, mapping_string, sizeof(mapping_string));
+        SDL_CreateMappingStringForSInputGamepad(vendor, product, sub_product, version, face_style, gamepad_type, mapping_string, sizeof(mapping_string));
+    } else if ((vendor == USB_VENDOR_MICROSOFT) && (product == USB_PRODUCT_XBOX360_BIGBUTTON_RECEIVER)) {
+        SDL_strlcat(mapping_string, "dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,a:b0,b:b1,x:b2,y:b3,back:b4,guide:b5,start:b6,misc1:b7", sizeof(mapping_string));
     } else {
         // All other gamepads have the standard set of 19 buttons and 6 axes
         if (SDL_IsJoystickGameCube(vendor, product)) {
-            SDL_strlcat(mapping_string, "a:b0,b:b2,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b1,y:b3,hint:!SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS:=1,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b0,b:b2,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b1,y:b3,hint:!SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS:=1,type:gamecube,", sizeof(mapping_string));
         } else {
             SDL_strlcat(mapping_string, "a:b0,b:b1,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b2,y:b3,", sizeof(mapping_string));
         }
 
         if (SDL_IsJoystickSteamController(vendor, product)) {
             // Steam controllers have 2 back paddle buttons
-            SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b12,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b12,type:steam,", sizeof(mapping_string));
         } else if (SDL_IsJoystickSteamDeck(vendor, product)) {
             // The Steam Deck's built-in controller has QAM, 4 back buttons, L/R trackpads, and L/R capacitive touch sticks
-            SDL_strlcat(mapping_string, "misc1:b11,paddle1:b12,paddle2:b13,paddle3:b14,paddle4:b15,touchpad:b17,misc2:b16", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "misc1:b11,paddle1:b12,paddle2:b13,paddle3:b14,paddle4:b15,touchpad:b17,misc2:b16,type:steam,", sizeof(mapping_string));
         } else if (SDL_IsJoystickSteamTriton(vendor, product)) {
-            // Second generation Steam controllers have 4 back paddle buttons
-            SDL_strlcat(mapping_string, "misc1:b11,paddle1:b12,paddle2:b13,paddle3:b14,paddle4:b15,touchpad:b17,misc2:b16", sizeof(mapping_string));
+            // Second generation Steam controllers have 4 back paddle buttons, 2 trackpad clicks, and digital trigger clicks
+            SDL_strlcat(mapping_string, "misc1:b11,paddle1:b12,paddle2:b13,paddle3:b14,paddle4:b15,touchpad:b17,misc2:b16,misc3:b18,misc4:b19,type:steam,", sizeof(mapping_string));
         } else if (SDL_IsJoystickNintendoSwitchPro(vendor, product) ||
                    SDL_IsJoystickNintendoSwitchProInputOnly(vendor, product)) {
             // Nintendo Switch Pro controllers have a screenshot button
             SDL_strlcat(mapping_string, "misc1:b11,", sizeof(mapping_string));
+        } else if (SDL_IsJoystickNintendoSwitch2Pro(vendor, product) ||
+                   SDL_IsJoystickNintendoSwitch2ProInputOnly(vendor, product)) {
+            // Nintendo Switch 2 Pro controllers have a screenshot button and C button
+            SDL_strlcat(mapping_string, "misc1:b11,misc2:b12", sizeof(mapping_string));
         } else if (SDL_IsJoystickNintendoSwitchJoyConPair(vendor, product)) {
             // The Nintendo Switch Joy-Con combined controllers has a share button and paddles
-            SDL_strlcat(mapping_string, "misc1:b11,paddle1:b12,paddle2:b13,paddle3:b14,paddle4:b15,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "misc1:b11,paddle1:b12,paddle2:b13,paddle3:b14,paddle4:b15,type:joyconpair,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
         } else if (SDL_IsJoystickAmazonLunaController(vendor, product)) {
             // Amazon Luna Controller has a mic button under the guide button
             SDL_strlcat(mapping_string, "misc1:b11,", sizeof(mapping_string));
@@ -1284,35 +1441,54 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
             }
         } else if (SDL_IsJoystickHoriSteamController(vendor, product)) {
             /* The Wireless HORIPad for Steam has QAM, Steam, Capsense L/R Sticks, 2 rear buttons, and 2 misc buttons */
-            SDL_strlcat(mapping_string, "paddle1:b13,paddle2:b12,paddle3:b15,paddle4:b14,misc1:b11", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "paddle1:b13,paddle2:b12,paddle3:b15,paddle4:b14,misc1:b11,type:steam,", sizeof(mapping_string));
         } else if (SDL_IsJoystickFlydigiController(vendor, product)) {
-            SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b12,paddle3:b13,paddle4:b14,", sizeof(mapping_string));
-            if (guid.data[15] >= SDL_FLYDIGI_VADER2) {
-                // Vader series of controllers have C/Z buttons
-                SDL_strlcat(mapping_string, "misc2:b15,misc3:b16,", sizeof(mapping_string));
-                if (guid.data[15] == SDL_FLYDIGI_VADER5_PRO) {
-                    // Vader 5 has additional shoulder macro buttons and a circle button
-                    SDL_strlcat(mapping_string, "misc4:b17,misc5:b18,misc6:b19", sizeof(mapping_string));
+            if (guid.data[15] == SDL_FLYDIGI_DIREWOLF_3) {
+                // The Direwolf 3 has M1 on the left and M2 on the right (according to #16700)
+                SDL_strlcat(mapping_string, "paddle1:b12,paddle2:b11,", sizeof(mapping_string));
+            } else if (guid.data[15] >= SDL_FLYDIGI_DIREWOLF_2) {
+                // The Direwolf controllers have a single set of back paddles
+                SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b12,", sizeof(mapping_string));
+            } else {
+                // The Vader and Apex controllers have two sets of back paddles
+                SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b12,paddle3:b13,paddle4:b14,", sizeof(mapping_string));
+                if (guid.data[15] >= SDL_FLYDIGI_VADER2) {
+                    // Vader series of controllers have C/Z buttons
+                    SDL_strlcat(mapping_string, "misc2:b15,misc3:b16,", sizeof(mapping_string));
+                    if (guid.data[15] == SDL_FLYDIGI_VADER5_PRO) {
+                        // Vader 5 has additional shoulder macro buttons and a circle button
+                        SDL_strlcat(mapping_string, "misc4:b17,misc5:b18,misc6:b19", sizeof(mapping_string));
+                    }
+                } else if (guid.data[15] == SDL_FLYDIGI_APEX5 || guid.data[15] == SDL_FLYDIGI_APEX6) {
+                    // Apex 5 and Apex 6 have additional shoulder macro buttons
+                    SDL_strlcat(mapping_string, "misc2:b15,misc3:b16,", sizeof(mapping_string));
                 }
-            } else if (guid.data[15] == SDL_FLYDIGI_APEX5) {
-                // Apex 5 has additional shoulder macro buttons
-                SDL_strlcat(mapping_string, "misc2:b15,misc3:b16,", sizeof(mapping_string));
             }
         } else if (SDL_IsJoystickGameSirController(vendor, product) &&
-                   guid.data[0] == SDL_HARDWARE_BUS_USB) {
-            // The GameSir-G7 Pro 8K has a set of paddles and shoulder macro buttons
-            SDL_strlcat(mapping_string, "misc1:b11,paddle1:b13,paddle2:b12,misc2:b14,misc3:b15,", sizeof(mapping_string));
-        } else if (vendor == USB_VENDOR_8BITDO && product == USB_PRODUCT_8BITDO_ULTIMATE2_WIRELESS) {
+                   SDL_GetJoystickGUIDBus(guid) == SDL_HARDWARE_BUS_USB) {
+            // The GameSir controllers have a set of paddles and shoulder macro buttons
+            SDL_strlcat(mapping_string, "misc1:b11,paddle1:b13,paddle2:b12,paddle3:b15,paddle4:b14,", sizeof(mapping_string));
+            if (product == USB_PRODUCT_GAMESIR_GAMEPAD_TARANTULA_8K) {
+                SDL_strlcat(mapping_string, "misc2:b16,misc3:b17,misc4:b18,misc5:b19,misc6:b20,", sizeof(mapping_string));
+            }
+        } else if (vendor == USB_VENDOR_8BITDO &&
+                   (product == USB_PRODUCT_8BITDO_ULTIMATE2_WIRELESS ||
+                    product == USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS)) {
             SDL_strlcat(mapping_string, "paddle1:b12,paddle2:b11,paddle3:b14,paddle4:b13,", sizeof(mapping_string));
+        } else if (vendor == USB_VENDOR_8BITDO &&
+                   (product == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRED ||
+                    product == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS ||
+                    product == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS_2_4G)) {
+            SDL_strlcat(mapping_string, "paddle1:b12,paddle2:b11,", sizeof(mapping_string));
         } else {
             switch (SDL_GetGamepadTypeFromGUID(guid, NULL)) {
             case SDL_GAMEPAD_TYPE_PS4:
                 // PS4 controllers have an additional touchpad button
-                SDL_strlcat(mapping_string, "touchpad:b11,", sizeof(mapping_string));
+                SDL_strlcat(mapping_string, "touchpad:b11,type:ps4,", sizeof(mapping_string));
                 break;
             case SDL_GAMEPAD_TYPE_PS5:
                 // PS5 controllers have a microphone button and an additional touchpad button
-                SDL_strlcat(mapping_string, "touchpad:b11,misc1:b12,", sizeof(mapping_string));
+                SDL_strlcat(mapping_string, "touchpad:b11,misc1:b12,type:ps5,", sizeof(mapping_string));
                 // DualSense Edge controllers have paddles
                 if (SDL_IsJoystickDualSenseEdge(vendor, product)) {
                     SDL_strlcat(mapping_string, "paddle1:b16,paddle2:b15,paddle3:b14,paddle4:b13,", sizeof(mapping_string));
@@ -1321,53 +1497,23 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
             case SDL_GAMEPAD_TYPE_XBOXONE:
                 if (SDL_IsJoystickXboxOneElite(vendor, product)) {
                     // XBox One Elite Controllers have 4 back paddle buttons
-                    SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b13,paddle3:b12,paddle4:b14,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "paddle1:b11,paddle2:b13,paddle3:b12,paddle4:b14,type:xboxone,", sizeof(mapping_string));
                 } else if (SDL_IsJoystickXboxSeriesX(vendor, product)) {
                     // XBox Series X Controllers have a share button under the guide button
-                    SDL_strlcat(mapping_string, "misc1:b11,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "misc1:b11,type:xboxsx,", sizeof(mapping_string));
                 }
                 break;
             default:
                 if (vendor == 0 && product == 0) {
                     // This is a Bluetooth Nintendo Switch Pro controller
-                    SDL_strlcat(mapping_string, "misc1:b11,", sizeof(mapping_string));
+                    SDL_strlcat(mapping_string, "misc1:b11,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:switchpro,", sizeof(mapping_string));
                 }
                 break;
             }
         }
     }
 
-    return SDL_PrivateAddMappingForGUID(guid, mapping_string, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
-}
-
-/*
- * Helper function to guess at a mapping for RAWINPUT gamepads
- */
-static GamepadMapping_t *SDL_CreateMappingForRAWINPUTGamepad(SDL_GUID guid)
-{
-    bool existing;
-    char mapping_string[1024];
-
-    SDL_strlcpy(mapping_string, "none,*,", sizeof(mapping_string));
-    SDL_strlcat(mapping_string, "a:b0,b:b1,x:b2,y:b3,back:b6,guide:b10,start:b7,leftstick:b8,rightstick:b9,leftshoulder:b4,rightshoulder:b5,dpup:h0.1,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,leftx:a0,lefty:a1,rightx:a2,righty:a3,lefttrigger:a4,righttrigger:a5,", sizeof(mapping_string));
-
-    return SDL_PrivateAddMappingForGUID(guid, mapping_string, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
-}
-
-/*
- * Helper function to guess at a mapping for WGI gamepads
- */
-static GamepadMapping_t *SDL_CreateMappingForWGIGamepad(SDL_GUID guid)
-{
-    bool existing;
-    char mapping_string[1024];
-
-    if (guid.data[15] != SDL_JOYSTICK_TYPE_GAMEPAD) {
-        return NULL;
-    }
-
-    SDL_strlcpy(mapping_string, "none,*,", sizeof(mapping_string));
-    SDL_strlcat(mapping_string, "a:b0,b:b1,x:b2,y:b3,back:b6,start:b7,leftstick:b8,rightstick:b9,leftshoulder:b4,rightshoulder:b5,dpup:b10,dpdown:b12,dpleft:b13,dpright:b11,leftx:a1,lefty:a0~,rightx:a3,righty:a2~,lefttrigger:a4,righttrigger:a5,", sizeof(mapping_string));
+    SDL_AppendTypeAndFaceToMappingString(guid, mapping_string, sizeof(mapping_string));
 
     return SDL_PrivateAddMappingForGUID(guid, mapping_string, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
 }
@@ -1394,7 +1540,7 @@ static GamepadMapping_t *SDL_PrivateMatchGamepadMappingForGUID(SDL_GUID guid, bo
     for (mapping = s_pSupportedGamepads; mapping; mapping = mapping->next) {
         SDL_GUID mapping_guid;
 
-        if (SDL_memcmp(&mapping->guid, &s_zeroGUID, sizeof(mapping->guid)) == 0) {
+        if (SDL_IsZeroGUID(&mapping->guid)) {
             continue;
         }
 
@@ -1429,7 +1575,7 @@ static GamepadMapping_t *SDL_PrivateMatchGamepadMappingForGUID(SDL_GUID guid, bo
 /*
  * Helper function to scan the mappings database for a gamepad with the specified GUID
  */
-static GamepadMapping_t *SDL_PrivateGetGamepadMappingForGUID(SDL_GUID guid, bool adding_mapping)
+static GamepadMapping_t *SDL_PrivateFindGamepadMappingForGUID(SDL_GUID guid)
 {
     GamepadMapping_t *mapping;
 
@@ -1437,11 +1583,6 @@ static GamepadMapping_t *SDL_PrivateGetGamepadMappingForGUID(SDL_GUID guid, bool
     mapping = SDL_PrivateMatchGamepadMappingForGUID(guid, true, true);
     if (mapping) {
         return mapping;
-    }
-
-    if (adding_mapping) {
-        // We didn't find an existing mapping
-        return NULL;
     }
 
     // Try without CRC match
@@ -1462,6 +1603,48 @@ static GamepadMapping_t *SDL_PrivateGetGamepadMappingForGUID(SDL_GUID guid, bool
             return mapping;
         }
     }
+    return NULL;
+}
+
+static GamepadMapping_t *SDL_PrivateGetGamepadMappingForGUID(SDL_GUID guid, bool adding_mapping)
+{
+    GamepadMapping_t *mapping;
+
+    if (adding_mapping) {
+        return SDL_PrivateMatchGamepadMappingForGUID(guid, true, true);
+    }
+
+    mapping = SDL_PrivateFindGamepadMappingForGUID(guid);
+    if (mapping) {
+        return mapping;
+    }
+
+#if defined(SDL_JOYSTICK_IOKIT) || defined(SDL_JOYSTICK_DINPUT)
+    // IOKit and DirectInput used to report Bluetooth gamepads on the USB bus, so fall back to existing mappings for those
+    if (SDL_GetJoystickGUIDBus(guid) == SDL_HARDWARE_BUS_BLUETOOTH && guid.data[14] == 0) {
+        SDL_GUID usb_guid = guid;
+
+        SDL_SetJoystickGUIDBus(&usb_guid, SDL_HARDWARE_BUS_USB);
+        mapping = SDL_PrivateFindGamepadMappingForGUID(usb_guid);
+        if (mapping) {
+            return mapping;
+        }
+    }
+#endif
+
+#ifdef SDL_JOYSTICK_ANDROID
+    // Android used to report all gamepads on the Bluetooth bus, so fall back to existing mappings for those
+    if (SDL_GetJoystickGUIDBus(guid) == SDL_HARDWARE_BUS_USB &&
+        !SDL_IsJoystickHIDAPI(guid) && !SDL_IsJoystickVIRTUAL(guid)) {
+        SDL_GUID bluetooth_guid = guid;
+
+        SDL_SetJoystickGUIDBus(&bluetooth_guid, SDL_HARDWARE_BUS_BLUETOOTH);
+        mapping = SDL_PrivateFindGamepadMappingForGUID(bluetooth_guid);
+        if (mapping) {
+            return mapping;
+        }
+    }
+#endif
 
 #ifdef SDL_JOYSTICK_XINPUT
     if (SDL_IsJoystickXInput(guid)) {
@@ -1471,10 +1654,6 @@ static GamepadMapping_t *SDL_PrivateGetGamepadMappingForGUID(SDL_GUID guid, bool
 #endif
     if (SDL_IsJoystickHIDAPI(guid)) {
         mapping = SDL_CreateMappingForHIDAPIGamepad(guid);
-    } else if (SDL_IsJoystickRAWINPUT(guid)) {
-        mapping = SDL_CreateMappingForRAWINPUTGamepad(guid);
-    } else if (SDL_IsJoystickWGI(guid)) {
-        mapping = SDL_CreateMappingForWGIGamepad(guid);
     } else if (SDL_IsJoystickVIRTUAL(guid)) {
         // We'll pick up a robust mapping in VIRTUAL_JoystickGetGamepadMapping
 #ifdef SDL_PLATFORM_ANDROID
@@ -1498,9 +1677,46 @@ static const char *map_StringForGamepadType[] = {
     "joyconright",
     "joyconpair",
     "gamecube",
-    "steam"
+    "steam",
+    "nes",
+    "snes",
+    "n64",
+    "wii",
+    "genesis",
 };
 SDL_COMPILE_TIME_ASSERT(map_StringForGamepadType, SDL_arraysize(map_StringForGamepadType) == SDL_GAMEPAD_TYPE_COUNT);
+
+/* Additional names which map to an existing type.
+ * In the future, some of these may get their own gamepad type.*/
+static const struct {
+    const char *alias;
+    SDL_GamepadType type;
+} gamepad_type_aliases[] = {
+    // sony
+    {"psx", SDL_GAMEPAD_TYPE_PS3}, /* FIXME -- implies guide and sticks present, but may not be */
+    {"ps2", SDL_GAMEPAD_TYPE_PS3}, /* FIXME -- implies 'guide' present, but may not be */
+
+    // nintendo
+    {"joyconlefthoriz", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT},   /* joycon in solo horizontal grip */
+    {"joyconrighthoriz", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT}, /* joycon in solo horizontal grip */
+    {"wiiclassic", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO},
+    {"wiiu", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO},
+    {"wiiupro", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO},
+
+    // sega
+    {"mastersystem", SDL_GAMEPAD_TYPE_STANDARD},
+    {"saturn", SDL_GAMEPAD_TYPE_SEGA_GENESIS},
+    {"dreamcast", SDL_GAMEPAD_TYPE_STANDARD},
+
+    // microsoft
+    {"xbox", SDL_GAMEPAD_TYPE_XBOX360}, /* original xbox */
+    {"xboxsx", SDL_GAMEPAD_TYPE_XBOXONE}, /* series s/x */
+    {"xboxelite", SDL_GAMEPAD_TYPE_XBOXONE},
+
+    // misc.
+    {"neogeo", SDL_GAMEPAD_TYPE_STANDARD},
+    {"3do", SDL_GAMEPAD_TYPE_STANDARD},
+};
 
 /*
  * convert a string to its enum equivalent
@@ -1513,10 +1729,14 @@ SDL_GamepadType SDL_GetGamepadTypeFromString(const char *str)
         return SDL_GAMEPAD_TYPE_UNKNOWN;
     }
 
-    if (*str == '+' || *str == '-') {
-        ++str;
+    // check aliases
+    for (i = 0; i < SDL_arraysize(gamepad_type_aliases); ++i) {
+        if (SDL_strcasecmp(str, gamepad_type_aliases[i].alias) == 0) {
+            return gamepad_type_aliases[i].type;
+        }
     }
 
+    // check basic list
     for (i = 0; i < SDL_arraysize(map_StringForGamepadType); ++i) {
         if (SDL_strcasecmp(str, map_StringForGamepadType[i]) == 0) {
             return (SDL_GamepadType)i;
@@ -1534,6 +1754,37 @@ const char *SDL_GetGamepadStringForType(SDL_GamepadType type)
         return map_StringForGamepadType[type];
     }
     return NULL;
+}
+
+/* Find the 'type:' field and marshalls to SDL_GamepadType.
+ * Returns false if type not present or unknown.
+ */
+static bool SDL_GetGamepadTypeFromMappingString(const char *mapping, SDL_GamepadType *type)
+{
+    const char *type_string = mapping;
+    const char *comma;
+    char type_name[32];
+    size_t len;
+
+    for (;;) {
+        type_string = SDL_strstr(type_string, SDL_GAMEPAD_TYPE_FIELD);
+        if (!type_string) {
+            return false;
+        }
+        if (type_string == mapping || type_string[-1] == ',') {
+            break;
+        }
+        type_string += SDL_GAMEPAD_TYPE_FIELD_SIZE;
+    }
+
+    type_string += SDL_GAMEPAD_TYPE_FIELD_SIZE;
+    comma = SDL_strchr(type_string, ',');
+    len = comma ? (size_t)(comma - type_string) : SDL_strlen(type_string);
+    len = SDL_min(len, sizeof(type_name) - 1);
+    SDL_memcpy(type_name, type_string, len);
+    type_name[len] = '\0';
+    *type = SDL_GetGamepadTypeFromString(type_name);
+    return (*type != SDL_GAMEPAD_TYPE_UNKNOWN);
 }
 
 static const char *map_StringForGamepadAxis[] = {
@@ -1733,7 +1984,7 @@ static bool SDL_PrivateParseGamepadElement(SDL_Gamepad *gamepad, const char *szG
     if (*szJoystickButton == '+' || *szJoystickButton == '-') {
         half_axis_input = *szJoystickButton++;
     }
-    if (szJoystickButton[SDL_strlen(szJoystickButton) - 1] == '~') {
+    if (*szJoystickButton && szJoystickButton[SDL_strlen(szJoystickButton) - 1] == '~') {
         invert_input = true;
     }
 
@@ -1841,29 +2092,32 @@ static bool SDL_PrivateParseGamepadConfigString(SDL_Gamepad *gamepad, const char
     return true;
 }
 
-static void SDL_UpdateGamepadType(SDL_Gamepad *gamepad)
+static SDL_GamepadType SDL_GetGamepadTypeForMapping(const char *mapping, SDL_JoystickID instance_id)
 {
-    char *type_string, *comma;
+    SDL_GamepadType type = SDL_GAMEPAD_TYPE_UNKNOWN;
+    bool has_type_field;
 
     SDL_AssertJoysticksLocked();
 
-    gamepad->type = SDL_GAMEPAD_TYPE_UNKNOWN;
+    has_type_field = SDL_GetGamepadTypeFromMappingString(mapping, &type);
+    if (type == SDL_GAMEPAD_TYPE_UNKNOWN) {
+        type = SDL_GetRealGamepadTypeForID(instance_id);
+    }
 
-    type_string = SDL_strstr(gamepad->mapping->mapping, SDL_GAMEPAD_TYPE_FIELD);
-    if (type_string) {
-        type_string += SDL_GAMEPAD_TYPE_FIELD_SIZE;
-        comma = SDL_strchr(type_string, ',');
-        if (comma) {
-            *comma = '\0';
-            gamepad->type = SDL_GetGamepadTypeFromString(type_string);
-            *comma = ',';
-        } else {
-            gamepad->type = SDL_GetGamepadTypeFromString(type_string);
+    // legacy 'hint:' overrides (manually-specified 'type:' takes priority)
+    if (!has_type_field) {
+        if (SDL_strstr(mapping, "SDL_GAMECONTROLLER_USE_GAMECUBE_LABELS")) {
+            type = SDL_GAMEPAD_TYPE_GAMECUBE;
         }
     }
-    if (gamepad->type == SDL_GAMEPAD_TYPE_UNKNOWN) {
-        gamepad->type = SDL_GetRealGamepadTypeForID(gamepad->joystick->instance_id);
-    }
+    return type;
+}
+
+static void SDL_UpdateGamepadType(SDL_Gamepad *gamepad)
+{
+    SDL_AssertJoysticksLocked();
+
+    gamepad->type = SDL_GetGamepadTypeForMapping(gamepad->mapping->mapping, gamepad->joystick->instance_id);
 }
 
 static SDL_GamepadFaceStyle SDL_GetGamepadFaceStyleFromString(const char *string)
@@ -1881,25 +2135,6 @@ static SDL_GamepadFaceStyle SDL_GetGamepadFaceStyleFromString(const char *string
     }
 }
 
-static SDL_GamepadFaceStyle SDL_GetGamepadFaceStyleForGamepadType(SDL_GamepadType type)
-{
-    switch (type) {
-    case SDL_GAMEPAD_TYPE_PS3:
-    case SDL_GAMEPAD_TYPE_PS4:
-    case SDL_GAMEPAD_TYPE_PS5:
-        return SDL_GAMEPAD_FACE_STYLE_SONY;
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
-    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
-        return SDL_GAMEPAD_FACE_STYLE_BAYX;
-    case SDL_GAMEPAD_TYPE_GAMECUBE:
-        return SDL_GAMEPAD_FACE_STYLE_AXBY;
-    default:
-        return SDL_GAMEPAD_FACE_STYLE_ABXY;
-    }
-}
-
 static void SDL_UpdateGamepadFaceStyle(SDL_Gamepad *gamepad)
 {
     char *face_string, *comma;
@@ -1910,7 +2145,7 @@ static void SDL_UpdateGamepadFaceStyle(SDL_Gamepad *gamepad)
 
     face_string = SDL_strstr(gamepad->mapping->mapping, SDL_GAMEPAD_FACE_FIELD);
     if (face_string) {
-        face_string += SDL_GAMEPAD_TYPE_FIELD_SIZE;
+        face_string += SDL_GAMEPAD_FACE_FIELD_SIZE;
         comma = SDL_strchr(face_string, ',');
         if (comma) {
             *comma = '\0';
@@ -1930,9 +2165,6 @@ static void SDL_UpdateGamepadFaceStyle(SDL_Gamepad *gamepad)
         SDL_strstr(gamepad->mapping->mapping, "SDL_GAMECONTROLLER_USE_BUTTON_LABELS") != NULL) {
         // This controller uses Nintendo button style
         gamepad->face_style = SDL_GAMEPAD_FACE_STYLE_BAYX;
-    }
-    if (gamepad->face_style == SDL_GAMEPAD_FACE_STYLE_UNKNOWN) {
-        gamepad->face_style = SDL_GetGamepadFaceStyleForGamepadType(gamepad->type);
     }
 }
 
@@ -2368,6 +2600,8 @@ static GamepadMapping_t *SDL_PrivateGenerateAutomaticGamepadMapping(const char *
     SDL_PrivateAppendToMappingString(mapping, sizeof(mapping), "righttrigger", &raw_map->righttrigger);
     SDL_PrivateAppendToMappingString(mapping, sizeof(mapping), "touchpad", &raw_map->touchpad);
 
+    SDL_AppendTypeAndFaceToMappingString(guid, mapping, sizeof(mapping));
+
     return SDL_PrivateAddMappingForGUID(guid, mapping, &existing, SDL_GAMEPAD_MAPPING_PRIORITY_DEFAULT);
 }
 
@@ -2576,7 +2810,9 @@ static int SDL_PrivateAddGamepadMapping(const char *mappingString, SDL_GamepadMa
     SDL_GUID guid;
     Uint16 vendor, product;
     bool is_default_mapping = false;
+#ifdef SDL_JOYSTICK_XINPUT
     bool is_xinput_mapping = false;
+#endif
     bool existing = false;
     GamepadMapping_t *pGamepadMapping;
     int result = -1;
@@ -2595,9 +2831,12 @@ static int SDL_PrivateAddGamepadMapping(const char *mappingString, SDL_GamepadMa
     }
     if (!SDL_strcasecmp(pchGUID, "default")) {
         is_default_mapping = true;
-    } else if (!SDL_strcasecmp(pchGUID, "xinput")) {
+    }
+#ifdef SDL_JOYSTICK_XINPUT
+    else if (!SDL_strcasecmp(pchGUID, "xinput")) {
         is_xinput_mapping = true;
     }
+#endif
     guid = SDL_StringToGUID(pchGUID);
     SDL_free(pchGUID);
 
@@ -2716,9 +2955,12 @@ static int SDL_PrivateAddGamepadMapping(const char *mappingString, SDL_GamepadMa
     } else {
         if (is_default_mapping) {
             s_pDefaultMapping = pGamepadMapping;
-        } else if (is_xinput_mapping) {
+        }
+#ifdef SDL_JOYSTICK_XINPUT
+        else if (is_xinput_mapping) {
             s_pXInputMapping = pGamepadMapping;
         }
+#endif
         result = 1;
     }
 done:
@@ -2759,12 +3001,18 @@ static char *CreateMappingString(GamepadMapping_t *mapping, SDL_GUID guid)
     SDL_GUIDToString(guid, pchGUID, sizeof(pchGUID));
 
     // allocate enough memory for GUID + ',' + name + ',' + mapping + \0
-    needed = SDL_strlen(pchGUID) + 1 + SDL_strlen(mapping->name) + 1 + SDL_strlen(mapping->mapping) + 1;
+    size_t mapping_len = SDL_strlen(mapping->mapping);
+    needed = SDL_strlen(pchGUID) + 1 + SDL_strlen(mapping->name) + 1 + mapping_len + 1;
+
+    bool need_comma = false;
+    if (mapping_len > 0 && mapping->mapping[mapping_len - 1] != ',') {
+        need_comma = true;
+    }
 
     if (!SDL_strstr(mapping->mapping, SDL_GAMEPAD_PLATFORM_FIELD)) {
         // add memory for ',' + platform:PLATFORM
         need_platform = true;
-        if (mapping->mapping[SDL_strlen(mapping->mapping) - 1] != ',') {
+        if (need_comma) {
             needed += 1;
         }
         platform = SDL_GetPlatform();
@@ -2779,7 +3027,7 @@ static char *CreateMappingString(GamepadMapping_t *mapping, SDL_GUID guid)
     (void)SDL_snprintf(pMappingString, needed, "%s,%s,%s", pchGUID, mapping->name, mapping->mapping);
 
     if (need_platform) {
-        if (mapping->mapping[SDL_strlen(mapping->mapping) - 1] != ',') {
+        if (need_comma) {
             SDL_strlcat(pMappingString, ",", needed);
         }
         SDL_strlcat(pMappingString, SDL_GAMEPAD_PLATFORM_FIELD, needed);
@@ -2811,7 +3059,7 @@ char **SDL_GetGamepadMappings(int *count)
     SDL_LockJoysticks();
 
     for (GamepadMapping_t *mapping = s_pSupportedGamepads; mapping; mapping = mapping->next) {
-        if (SDL_memcmp(&mapping->guid, &s_zeroGUID, sizeof(mapping->guid)) == 0) {
+        if (SDL_IsZeroGUID(&mapping->guid)) {
             continue;
         }
         num_mappings++;
@@ -2825,7 +3073,7 @@ char **SDL_GetGamepadMappings(int *count)
     } else {
         int i = 0;
         for (GamepadMapping_t *mapping = s_pSupportedGamepads; mapping; mapping = mapping->next) {
-            if (SDL_memcmp(&mapping->guid, &s_zeroGUID, sizeof(mapping->guid)) == 0) {
+            if (SDL_IsZeroGUID(&mapping->guid)) {
                 continue;
             }
 
@@ -2922,7 +3170,7 @@ bool SDL_SetGamepadMapping(SDL_JoystickID instance_id, const char *mapping)
     SDL_GUID guid = SDL_GetJoystickGUIDForID(instance_id);
     bool result = false;
 
-    CHECK_PARAM(SDL_memcmp(&guid, &s_zeroGUID, sizeof(guid)) == 0) {
+    CHECK_PARAM(SDL_IsZeroGUID(&guid)) {
         return SDL_InvalidParamError("instance_id");
     }
 
@@ -3039,9 +3287,6 @@ bool SDL_InitGamepads(void)
 
     SDL_gamepad_names = SDL_CreateHashTable(0, false, SDL_HashID, SDL_KeyMatchID, SDL_DestroyHashValue, NULL);
 
-    // Watch for joystick events and fire gamepad ones if needed
-    SDL_AddEventWatch(SDL_GamepadEventWatcher, NULL);
-
     // Send added events for gamepads currently attached
     joysticks = SDL_GetJoysticks(NULL);
     if (joysticks) {
@@ -3142,32 +3387,20 @@ Uint16 SDL_GetGamepadProductVersionForID(SDL_JoystickID instance_id)
 
 SDL_GamepadType SDL_GetGamepadTypeForID(SDL_JoystickID instance_id)
 {
-    SDL_GamepadType type = SDL_GAMEPAD_TYPE_UNKNOWN;
+    SDL_GamepadType type;
 
     SDL_LockJoysticks();
     {
         GamepadMapping_t *mapping = SDL_PrivateGetGamepadMapping(instance_id, true);
         if (mapping) {
-            char *type_string, *comma;
-
-            type_string = SDL_strstr(mapping->mapping, SDL_GAMEPAD_TYPE_FIELD);
-            if (type_string) {
-                type_string += SDL_GAMEPAD_TYPE_FIELD_SIZE;
-                comma = SDL_strchr(type_string, ',');
-                if (comma) {
-                    *comma = '\0';
-                    type = SDL_GetGamepadTypeFromString(type_string);
-                    *comma = ',';
-                }
-            }
+            type = SDL_GetGamepadTypeForMapping(mapping->mapping, instance_id);
+        } else {
+            type = SDL_GetRealGamepadTypeForID(instance_id);
         }
     }
     SDL_UnlockJoysticks();
 
-    if (type != SDL_GAMEPAD_TYPE_UNKNOWN) {
-        return type;
-    }
-    return SDL_GetRealGamepadTypeForID(instance_id);
+    return type;
 }
 
 SDL_GamepadType SDL_GetRealGamepadTypeForID(SDL_JoystickID instance_id)
@@ -3464,7 +3697,12 @@ Sint16 SDL_GetGamepadAxis(SDL_Gamepad *gamepad, SDL_GamepadAxis axis)
                 bool valid_output_range;
 
                 if (binding->input_type == SDL_GAMEPAD_BINDTYPE_AXIS) {
-                    value = SDL_GetJoystickAxis(gamepad->joystick, binding->input.axis.axis);
+                    const int input_axis = binding->input.axis.axis;
+                    /* Missing axes return zero, which would normalize to a half-pressed trigger. */
+                    if (input_axis < 0 || input_axis >= gamepad->joystick->naxes) {
+                        continue;
+                    }
+                    value = SDL_GetJoystickAxis(gamepad->joystick, input_axis);
                     if (binding->input.axis.axis_min < binding->input.axis.axis_max) {
                         valid_input_range = (value >= binding->input.axis.axis_min && value <= binding->input.axis.axis_max);
                     } else {
@@ -3582,6 +3820,88 @@ bool SDL_GetGamepadButton(SDL_Gamepad *gamepad, SDL_GamepadButton button)
 /**
  * Get the label of a button on a gamepad.
  */
+SDL_GamepadButtonLabel SDL_GetGamepadButtonLabelForType(SDL_GamepadType type, SDL_GamepadButton button)
+{
+    switch (type) {
+    case SDL_GAMEPAD_TYPE_PS3:
+    case SDL_GAMEPAD_TYPE_PS4:
+    case SDL_GAMEPAD_TYPE_PS5:
+        switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            return SDL_GAMEPAD_BUTTON_LABEL_CROSS;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            return SDL_GAMEPAD_BUTTON_LABEL_CIRCLE;
+        case SDL_GAMEPAD_BUTTON_WEST:
+            return SDL_GAMEPAD_BUTTON_LABEL_SQUARE;
+        case SDL_GAMEPAD_BUTTON_NORTH:
+            return SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE;
+        default:
+            break;
+        }
+        break;
+    case SDL_GAMEPAD_TYPE_NES:
+    case SDL_GAMEPAD_TYPE_SNES:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+        switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            return SDL_GAMEPAD_BUTTON_LABEL_B;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            return SDL_GAMEPAD_BUTTON_LABEL_A;
+        case SDL_GAMEPAD_BUTTON_WEST:
+            return SDL_GAMEPAD_BUTTON_LABEL_Y;
+        case SDL_GAMEPAD_BUTTON_NORTH:
+            return SDL_GAMEPAD_BUTTON_LABEL_X;
+        default:
+            break;
+        }
+        break;
+    case SDL_GAMEPAD_TYPE_GAMECUBE:
+        switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            return SDL_GAMEPAD_BUTTON_LABEL_A;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            return SDL_GAMEPAD_BUTTON_LABEL_X;
+        case SDL_GAMEPAD_BUTTON_WEST:
+            return SDL_GAMEPAD_BUTTON_LABEL_B;
+        case SDL_GAMEPAD_BUTTON_NORTH:
+            return SDL_GAMEPAD_BUTTON_LABEL_Y;
+        default:
+            break;
+        }
+        break;
+    case SDL_GAMEPAD_TYPE_N64:
+    case SDL_GAMEPAD_TYPE_WII:
+        switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            return SDL_GAMEPAD_BUTTON_LABEL_A;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            return SDL_GAMEPAD_BUTTON_LABEL_B;
+        default:
+            break;
+        }
+        break;
+    default:
+        switch (button) {
+        case SDL_GAMEPAD_BUTTON_SOUTH:
+            return SDL_GAMEPAD_BUTTON_LABEL_A;
+        case SDL_GAMEPAD_BUTTON_EAST:
+            return SDL_GAMEPAD_BUTTON_LABEL_B;
+        case SDL_GAMEPAD_BUTTON_WEST:
+            return SDL_GAMEPAD_BUTTON_LABEL_X;
+        case SDL_GAMEPAD_BUTTON_NORTH:
+            return SDL_GAMEPAD_BUTTON_LABEL_Y;
+        default:
+            break;
+        }
+        break;
+    }
+
+    return SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
+}
+
 static SDL_GamepadButtonLabel SDL_GetGamepadButtonLabelForFaceStyle(SDL_GamepadFaceStyle face_style, SDL_GamepadButton button)
 {
     SDL_GamepadButtonLabel label = SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN;
@@ -3668,27 +3988,24 @@ static SDL_GamepadButtonLabel SDL_GetGamepadButtonLabelForFaceStyle(SDL_GamepadF
 /**
  * Get the label of a button on a gamepad.
  */
-SDL_GamepadButtonLabel SDL_GetGamepadButtonLabelForType(SDL_GamepadType type, SDL_GamepadButton button)
-{
-    return SDL_GetGamepadButtonLabelForFaceStyle(SDL_GetGamepadFaceStyleForGamepadType(type), button);
-}
-
-/**
- * Get the label of a button on a gamepad.
- */
 SDL_GamepadButtonLabel SDL_GetGamepadButtonLabel(SDL_Gamepad *gamepad, SDL_GamepadButton button)
 {
+    SDL_GamepadType type;
     SDL_GamepadFaceStyle face_style;
 
     SDL_LockJoysticks();
     {
         CHECK_GAMEPAD_MAGIC(gamepad, SDL_GAMEPAD_BUTTON_LABEL_UNKNOWN);
 
+        type = gamepad->type;
         face_style = gamepad->face_style;
     }
     SDL_UnlockJoysticks();
 
-    return SDL_GetGamepadButtonLabelForFaceStyle(face_style, button);
+    if (face_style != SDL_GAMEPAD_FACE_STYLE_UNKNOWN) {
+        return SDL_GetGamepadButtonLabelForFaceStyle(face_style, button);
+    }
+    return SDL_GetGamepadButtonLabelForType(type, button);
 }
 
 /**
@@ -3773,185 +4090,29 @@ bool SDL_GetGamepadTouchpadFinger(SDL_Gamepad *gamepad, int touchpad, int finger
     return result;
 }
 
-/**
- *  Return whether a gamepad has a particular sensor.
- */
 bool SDL_GamepadHasSensor(SDL_Gamepad *gamepad, SDL_SensorType type)
 {
-    bool result = false;
-
-    SDL_LockJoysticks();
-    {
-        SDL_Joystick *joystick = SDL_GetGamepadJoystick(gamepad);
-        if (joystick) {
-            int i;
-            for (i = 0; i < joystick->nsensors; ++i) {
-                if (joystick->sensors[i].type == type) {
-                    result = true;
-                    break;
-                }
-            }
-        }
-    }
-    SDL_UnlockJoysticks();
-
-    return result;
+    return SDL_JoystickHasSensor(SDL_GetGamepadJoystick(gamepad), type);
 }
 
-/*
- *  Set whether data reporting for a gamepad sensor is enabled
- */
 bool SDL_SetGamepadSensorEnabled(SDL_Gamepad *gamepad, SDL_SensorType type, bool enabled)
 {
-    SDL_LockJoysticks();
-    {
-        SDL_Joystick *joystick = SDL_GetGamepadJoystick(gamepad);
-        if (joystick) {
-            int i;
-            for (i = 0; i < joystick->nsensors; ++i) {
-                SDL_JoystickSensorInfo *sensor = &joystick->sensors[i];
-
-                if (sensor->type == type) {
-                    if (sensor->enabled == (enabled != false)) {
-                        SDL_UnlockJoysticks();
-                        return true;
-                    }
-
-                    if (type == SDL_SENSOR_ACCEL && joystick->accel_sensor) {
-                        if (enabled) {
-                            joystick->accel = SDL_OpenSensor(joystick->accel_sensor);
-                            if (!joystick->accel) {
-                                SDL_UnlockJoysticks();
-                                return false;
-                            }
-                        } else {
-                            if (joystick->accel) {
-                                SDL_CloseSensor(joystick->accel);
-                                joystick->accel = NULL;
-                            }
-                        }
-                    } else if (type == SDL_SENSOR_GYRO && joystick->gyro_sensor) {
-                        if (enabled) {
-                            joystick->gyro = SDL_OpenSensor(joystick->gyro_sensor);
-                            if (!joystick->gyro) {
-                                SDL_UnlockJoysticks();
-                                return false;
-                            }
-                        } else {
-                            if (joystick->gyro) {
-                                SDL_CloseSensor(joystick->gyro);
-                                joystick->gyro = NULL;
-                            }
-                        }
-                    } else {
-                        if (enabled) {
-                            if (joystick->nsensors_enabled == 0) {
-                                if (!joystick->driver->SetSensorsEnabled(joystick, true)) {
-                                    SDL_UnlockJoysticks();
-                                    return false;
-                                }
-                            }
-                            ++joystick->nsensors_enabled;
-                        } else {
-                            if (joystick->nsensors_enabled == 1) {
-                                if (!joystick->driver->SetSensorsEnabled(joystick, false)) {
-                                    SDL_UnlockJoysticks();
-                                    return false;
-                                }
-                            }
-                            --joystick->nsensors_enabled;
-                        }
-                    }
-
-                    sensor->enabled = enabled;
-                    SDL_UnlockJoysticks();
-                    return true;
-                }
-            }
-        }
-    }
-    SDL_UnlockJoysticks();
-
-    return SDL_Unsupported();
+    return SDL_SetJoystickSensorEnabled(SDL_GetGamepadJoystick(gamepad), type, enabled);
 }
 
-/*
- *  Query whether sensor data reporting is enabled for a gamepad
- */
 bool SDL_GamepadSensorEnabled(SDL_Gamepad *gamepad, SDL_SensorType type)
 {
-    bool result = false;
-
-    SDL_LockJoysticks();
-    {
-        SDL_Joystick *joystick = SDL_GetGamepadJoystick(gamepad);
-        if (joystick) {
-            int i;
-            for (i = 0; i < joystick->nsensors; ++i) {
-                if (joystick->sensors[i].type == type) {
-                    result = joystick->sensors[i].enabled;
-                    break;
-                }
-            }
-        }
-    }
-    SDL_UnlockJoysticks();
-
-    return result;
+    return SDL_JoystickSensorEnabled(SDL_GetGamepadJoystick(gamepad), type);
 }
 
-/*
- *  Get the data rate of a gamepad sensor.
- */
 float SDL_GetGamepadSensorDataRate(SDL_Gamepad *gamepad, SDL_SensorType type)
 {
-    float result = 0.0f;
-
-    SDL_LockJoysticks();
-    {
-        SDL_Joystick *joystick = SDL_GetGamepadJoystick(gamepad);
-        if (joystick) {
-            int i;
-            for (i = 0; i < joystick->nsensors; ++i) {
-                SDL_JoystickSensorInfo *sensor = &joystick->sensors[i];
-
-                if (sensor->type == type) {
-                    result = sensor->rate;
-                    break;
-                }
-            }
-        }
-    }
-    SDL_UnlockJoysticks();
-
-    return result;
+    return SDL_GetJoystickSensorDataRate(SDL_GetGamepadJoystick(gamepad), type);
 }
 
-/*
- *  Get the current state of a gamepad sensor.
- */
 bool SDL_GetGamepadSensorData(SDL_Gamepad *gamepad, SDL_SensorType type, float *data, int num_values)
 {
-    SDL_LockJoysticks();
-    {
-        SDL_Joystick *joystick = SDL_GetGamepadJoystick(gamepad);
-        if (joystick) {
-            int i;
-            for (i = 0; i < joystick->nsensors; ++i) {
-                SDL_JoystickSensorInfo *sensor = &joystick->sensors[i];
-
-                if (sensor->type == type) {
-                    num_values = SDL_min(num_values, SDL_arraysize(sensor->data));
-                    SDL_memcpy(data, sensor->data, num_values * sizeof(*data));
-                    SDL_UnlockJoysticks();
-                    return true;
-                }
-            }
-        }
-    }
-    SDL_UnlockJoysticks();
-
-    return SDL_Unsupported();
+    return SDL_GetJoystickSensorData(SDL_GetGamepadJoystick(gamepad), type, data, num_values);
 }
 
 bool SDL_GamepadHasCapSense(SDL_Gamepad *gamepad, SDL_GamepadCapSenseType type)
@@ -4402,8 +4563,6 @@ void SDL_QuitGamepads(void)
 
     SDL_gamepads_initialized = false;
 
-    SDL_RemoveEventWatch(SDL_GamepadEventWatcher, NULL);
-
     while (SDL_gamepads) {
         SDL_gamepads->ref_count = 1;
         SDL_CloseGamepad(SDL_gamepads);
@@ -4449,30 +4608,23 @@ static void SDL_SendGamepadAxis(Uint64 timestamp, SDL_Gamepad *gamepad, SDL_Game
 
     // translate the event, if desired
     if (SDL_EventEnabled(SDL_EVENT_GAMEPAD_AXIS_MOTION)) {
-        SDL_Event event;
-        event.type = SDL_EVENT_GAMEPAD_AXIS_MOTION;
-        event.common.timestamp = timestamp;
-        event.gaxis.which = gamepad->joystick->instance_id;
-        event.gaxis.axis = axis;
-        event.gaxis.value = value;
-        SDL_PushEvent(&event);
+        SDL_Event *event;
+        SDL_JoystickEventEntry *entry = SDL_AllocJoystickEvent(SDL_EVENT_GAMEPAD_AXIS_MOTION, timestamp, &event);
+        if (entry) {
+            event->gaxis.which = gamepad->joystick->instance_id;
+            event->gaxis.axis = axis;
+            event->gaxis.value = value;
+            SDL_QueueJoystickEvent(entry);
+        }
     }
 }
 
 static void SDL_SendGamepadButton(Uint64 timestamp, SDL_Gamepad *gamepad, SDL_GamepadButton button, bool down)
 {
-    SDL_Event event;
-
     SDL_AssertJoysticksLocked();
 
     if (button == SDL_GAMEPAD_BUTTON_INVALID) {
         return;
-    }
-
-    if (down) {
-        event.type = SDL_EVENT_GAMEPAD_BUTTON_DOWN;
-    } else {
-        event.type = SDL_EVENT_GAMEPAD_BUTTON_UP;
     }
 
     if (button == SDL_GAMEPAD_BUTTON_GUIDE) {
@@ -4494,12 +4646,16 @@ static void SDL_SendGamepadButton(Uint64 timestamp, SDL_Gamepad *gamepad, SDL_Ga
     }
 
     // translate the event, if desired
-    if (SDL_EventEnabled(event.type)) {
-        event.common.timestamp = timestamp;
-        event.gbutton.which = gamepad->joystick->instance_id;
-        event.gbutton.button = button;
-        event.gbutton.down = down;
-        SDL_PushEvent(&event);
+    SDL_EventType event_type = down ? SDL_EVENT_GAMEPAD_BUTTON_DOWN : SDL_EVENT_GAMEPAD_BUTTON_UP;
+    if (SDL_EventEnabled(event_type)) {
+        SDL_Event *event;
+        SDL_JoystickEventEntry *entry = SDL_AllocJoystickEvent(event_type, timestamp, &event);
+        if (entry) {
+            event->gbutton.which = gamepad->joystick->instance_id;
+            event->gbutton.button = button;
+            event->gbutton.down = down;
+            SDL_QueueJoystickEvent(entry);
+        }
     }
 }
 

@@ -30,7 +30,7 @@
 #pragma GCC diagnostic ignored "-Wundef"
 #endif
 
-#include <gameinput.h>
+#include "gameinput.h"
 
 #ifdef HAVE_GCC_DIAGNOSTIC_PRAGMA
 #pragma GCC diagnostic pop
@@ -38,6 +38,10 @@
 
 #ifndef GAMEINPUT_API_VERSION
 #define GAMEINPUT_API_VERSION 0
+#endif
+
+#if GAMEINPUT_API_VERSION != 0 && GAMEINPUT_API_VERSION < 4
+#error Only GameInput v0 and v4 or newer are supported
 #endif
 
 #if GAMEINPUT_API_VERSION > 0
@@ -48,7 +52,7 @@ using namespace GameInput::STR_JOIN(v, GAMEINPUT_API_VERSION);
 #endif
 
 // Default value for SDL_HINT_JOYSTICK_GAMEINPUT
-#if defined(SDL_PLATFORM_GDK) || (GAMEINPUT_API_VERSION >= 3)
+#if defined(SDL_PLATFORM_GDK) || (GAMEINPUT_API_VERSION >= 4)
 #define SDL_GAMEINPUT_DEFAULT true
 #else
 #define SDL_GAMEINPUT_DEFAULT false

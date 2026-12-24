@@ -327,10 +327,10 @@ static int SDLCALL stdlib_snprintf(void *arg)
 
     result = SDL_snprintf(text, sizeof(text), "%p", (void *)0x1234abcd);
     expected = "0x1234abcd";
-    expected2 = "1234ABCD";
-    expected3 = "000000001234ABCD";
-    expected4 = "1234abcd";
-    expected5 = "000000001234abcd";
+    expected2 = "1234abcd";
+    expected3 = "000000001234abcd";
+    expected4 = "1234ABCD";
+    expected5 = "000000001234ABCD";
     SDLTest_AssertPass("Call to SDL_snprintf(text, sizeof(text), \"%%p\", 0x1234abcd)");
     SDLTest_AssertCheck(SDL_strcmp(text, expected) == 0 ||
                         SDL_strcmp(text, expected2) == 0 ||
@@ -347,10 +347,10 @@ static int SDLCALL stdlib_snprintf(void *arg)
 
     result = SDL_snprintf(text, sizeof(text), "A %p B", (void *)0x1234abcd);
     expected = "A 0x1234abcd B";
-    expected2 = "A 1234ABCD B";
-    expected3 = "A 000000001234ABCD B";
-    expected4 = "A 1234abcd B";
-    expected5 = "A 000000001234abcd B";
+    expected2 = "A 1234abcd B";
+    expected3 = "A 000000001234abcd B";
+    expected4 = "A 1234ABCD B";
+    expected5 = "A 000000001234ABCD B";
     SDLTest_AssertPass("Call to SDL_snprintf(text, sizeof(text), \"A %%p B\", 0x1234abcd)");
     SDLTest_AssertCheck(SDL_strcmp(text, expected) == 0 ||
                         SDL_strcmp(text, expected2) == 0 ||
@@ -369,16 +369,22 @@ static int SDLCALL stdlib_snprintf(void *arg)
     if (is_at_least_64bit_system) {
         result = SDL_snprintf(text, sizeof(text), "%p", (void *)SDL_SINT64_C(0x1ba07bddf60));
         expected = "0x1ba07bddf60";
-        expected2 = "000001BA07BDDF60";
+        expected2 = "1ba07bddf60";
         expected3 = "000001ba07bddf60";
+        expected4 = "1BA07BDDF60";
+        expected5 = "000001BA07BDDF60";
         SDLTest_AssertPass("Call to SDL_snprintf(text, sizeof(text), \"%%p\", 0x1ba07bddf60)");
         SDLTest_AssertCheck(SDL_strcmp(text, expected) == 0 ||
                             SDL_strcmp(text, expected2) == 0 ||
-                            SDL_strcmp(text, expected3) == 0,
+                            SDL_strcmp(text, expected3) == 0 ||
+                            SDL_strcmp(text, expected4) == 0 ||
+                            SDL_strcmp(text, expected5) == 0,
             "Check text, expected: '%s', got: '%s'", expected, text);
         SDLTest_AssertCheck(result == SDL_strlen(expected) ||
                             result == SDL_strlen(expected2) ||
-                            result == SDL_strlen(expected3),
+                            result == SDL_strlen(expected3) ||
+                            result == SDL_strlen(expected4) ||
+                            result == SDL_strlen(expected5),
             "Check result value, expected: %d, got: %d", (int)SDL_strlen(expected), result);
     }
     return TEST_COMPLETED;
@@ -934,16 +940,6 @@ static int SDLCALL stdlib_sscanf(void *arg)
 #pragma GCC diagnostic pop
 #endif
 
-#if defined(SDL_PLATFORM_CYGWIN)
-#define SIZE_FORMAT "zu"
-#elif defined(_WIN64)
-#define SIZE_FORMAT "I64u"
-#elif defined(SDL_PLATFORM_WIN32)
-#define SIZE_FORMAT "I32u"
-#else
-#define SIZE_FORMAT "zu"
-#endif
-
 /**
  * Call to SDL_aligned_alloc
  */
@@ -953,7 +949,7 @@ static int SDLCALL stdlib_aligned_alloc(void *arg)
     void *ptr;
 
     for (i = 0; i < 2*sizeof(void *); ++i) {
-        SDLTest_AssertPass("Call to SDL_aligned_alloc(%"SIZE_FORMAT")", i);
+        SDLTest_AssertPass("Call to SDL_aligned_alloc(%" SDL_PRISZu ")", i);
         ptr = SDL_aligned_alloc(i, 1);
         if (i < sizeof(void *)) {
             alignment = sizeof(void *);
@@ -961,7 +957,7 @@ static int SDLCALL stdlib_aligned_alloc(void *arg)
             alignment = i;
         }
         SDLTest_AssertCheck(ptr != NULL, "Check output, expected non-NULL, got: %p", ptr);
-        SDLTest_AssertCheck((((size_t)ptr) % alignment) == 0, "Check output, expected aligned pointer, actual offset: %"SIZE_FORMAT, (((size_t)ptr) % alignment));
+        SDLTest_AssertCheck((((size_t)ptr) % alignment) == 0, "Check output, expected aligned pointer, actual offset: %" SDL_PRISZu, (((size_t)ptr) % alignment));
         if (ptr != NULL) {
             SDLTest_AssertPass("Filling memory to alignment value");
             SDL_memset(ptr, 0xAA, alignment);
@@ -1033,14 +1029,14 @@ stdlib_overflow(void *arg)
 
             if (t->status) {
                 SDLTest_AssertCheck(status,
-                                    "(%" SIZE_FORMAT " * %" SIZE_FORMAT ") should succeed",
+                                    "(%" SDL_PRISZu " * %" SDL_PRISZu ") should succeed",
                                     t->a, t->b);
                 SDLTest_AssertCheck(result == t->result,
-                                    "(%" SIZE_FORMAT " * %" SIZE_FORMAT "): expected %" SIZE_FORMAT ", got %" SIZE_FORMAT,
+                                    "(%" SDL_PRISZu " * %" SDL_PRISZu "): expected %" SDL_PRISZu ", got %" SDL_PRISZu,
                                     t->a, t->b, t->result, result);
             } else {
                 SDLTest_AssertCheck(!status,
-                                    "(%" SIZE_FORMAT " * %" SIZE_FORMAT ") should fail",
+                                    "(%" SDL_PRISZu " * %" SDL_PRISZu ") should fail",
                                     t->a, t->b);
             }
 
@@ -1058,14 +1054,14 @@ stdlib_overflow(void *arg)
 
             if (t->status) {
                 SDLTest_AssertCheck(status,
-                                    "(%" SIZE_FORMAT " * %" SIZE_FORMAT ") should succeed",
+                                    "(%" SDL_PRISZu " * %" SDL_PRISZu ") should succeed",
                                     t->b, t->a);
                 SDLTest_AssertCheck(result == t->result,
-                                    "(%" SIZE_FORMAT " * %" SIZE_FORMAT "): expected %" SIZE_FORMAT ", got %" SIZE_FORMAT,
+                                    "(%" SDL_PRISZu " * %" SDL_PRISZu "): expected %" SDL_PRISZu ", got %" SDL_PRISZu,
                                     t->b, t->a, t->result, result);
             } else {
                 SDLTest_AssertCheck(!status,
-                                    "(%" SIZE_FORMAT " * %" SIZE_FORMAT ") should fail",
+                                    "(%" SDL_PRISZu " * %" SDL_PRISZu ") should fail",
                                     t->b, t->a);
             }
         }
@@ -1083,14 +1079,14 @@ stdlib_overflow(void *arg)
 
             if (t->status) {
                 SDLTest_AssertCheck(status,
-                                    "(%" SIZE_FORMAT " + %" SIZE_FORMAT ") should succeed",
+                                    "(%" SDL_PRISZu " + %" SDL_PRISZu ") should succeed",
                                     t->a, t->b);
                 SDLTest_AssertCheck(result == t->result,
-                                    "(%" SIZE_FORMAT " + %" SIZE_FORMAT "): expected %" SIZE_FORMAT ", got %" SIZE_FORMAT,
+                                    "(%" SDL_PRISZu " + %" SDL_PRISZu "): expected %" SDL_PRISZu ", got %" SDL_PRISZu,
                                     t->a, t->b, t->result, result);
             } else {
                 SDLTest_AssertCheck(!status,
-                                    "(%" SIZE_FORMAT " + %" SIZE_FORMAT ") should fail",
+                                    "(%" SDL_PRISZu " + %" SDL_PRISZu ") should fail",
                                     t->a, t->b);
             }
 
@@ -1108,14 +1104,14 @@ stdlib_overflow(void *arg)
 
             if (t->status) {
                 SDLTest_AssertCheck(status,
-                                    "(%" SIZE_FORMAT " + %" SIZE_FORMAT ") should succeed",
+                                    "(%" SDL_PRISZu " + %" SDL_PRISZu ") should succeed",
                                     t->b, t->a);
                 SDLTest_AssertCheck(result == t->result,
-                                    "(%" SIZE_FORMAT " + %" SIZE_FORMAT "): expected %" SIZE_FORMAT ", got %" SIZE_FORMAT,
+                                    "(%" SDL_PRISZu " + %" SDL_PRISZu "): expected %" SDL_PRISZu ", got %" SDL_PRISZu,
                                     t->b, t->a, t->result, result);
             } else {
                 SDLTest_AssertCheck(!status,
-                                    "(%" SIZE_FORMAT " + %" SIZE_FORMAT ") should fail",
+                                    "(%" SDL_PRISZu " + %" SDL_PRISZu ") should fail",
                                     t->b, t->a);
             }
         }

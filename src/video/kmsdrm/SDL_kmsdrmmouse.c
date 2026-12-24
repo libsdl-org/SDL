@@ -32,9 +32,6 @@
 
 #include "../SDL_pixels_c.h"
 
-// !!! FIXME: atomic cursors are broken right now.
-#define USE_ATOMIC_CURSOR 0
-
 static SDL_Cursor *KMSDRM_CreateDefaultCursor(void);
 static SDL_Cursor *KMSDRM_CreateCursor(SDL_Surface *surface, int hot_x, int hot_y);
 static bool KMSDRM_ShowCursor(SDL_Cursor *cursor);
@@ -70,23 +67,6 @@ void KMSDRM_DestroyCursorBO(SDL_VideoDevice *_this, SDL_VideoDisplay *display)
 
     // Destroy the curso GBM BO.
     if (dispdata->cursor_bo) {
-        SDL_VideoData *viddata = (SDL_VideoData *) _this->internal;
-        if (USE_ATOMIC_CURSOR && viddata->is_atomic) {
-            if (dispdata->cursor_plane) {
-                // Unset the the cursor BO from the cursor plane.
-                KMSDRM_PlaneInfo info;
-                SDL_zero(info);
-                info.plane = dispdata->cursor_plane;
-                drm_atomic_set_plane_props(dispdata, &info);
-                // Wait until the cursor is unset from the cursor plane before destroying it's BO.
-                if (drm_atomic_commit(_this, dispdata, true, false)) {
-                    SDL_SetError("Failed atomic commit in KMSDRM_DenitMouse.");
-                }
-                // Free the cursor plane, on which the cursor was being shown.
-                free_plane(&dispdata->cursor_plane);
-            }
-        }
-
         KMSDRM_gbm_bo_destroy(dispdata->cursor_bo);
         dispdata->cursor_bo = NULL;
         dispdata->cursor_bo_drm_fd = -1;
@@ -101,10 +81,6 @@ bool KMSDRM_CreateCursorBO(SDL_VideoDisplay *display)
     SDL_VideoDevice *dev = SDL_GetVideoDevice();
     SDL_VideoData *viddata = dev->internal;
     SDL_DisplayData *dispdata = display->internal;
-
-    if (USE_ATOMIC_CURSOR && viddata->is_atomic) {
-        setup_plane(dev, dispdata, &dispdata->cursor_plane, DRM_PLANE_TYPE_CURSOR);
-    }
 
     if (!KMSDRM_gbm_device_is_format_supported(viddata->gbm_dev,
                                                GBM_FORMAT_ARGB8888,
@@ -144,24 +120,10 @@ static bool KMSDRM_RemoveCursorFromBO(SDL_VideoDisplay *display)
     SDL_VideoDevice *video_device = SDL_GetVideoDevice();
     SDL_VideoData *viddata = video_device->internal;
 
-    if (USE_ATOMIC_CURSOR && viddata->is_atomic) {
-        if (dispdata->cursor_plane) {
-            KMSDRM_PlaneInfo info;
-            SDL_zero(info);
-            info.plane = dispdata->cursor_plane;
-            // The rest of the members are zeroed, so this takes away the cursor from the cursor plane.
-            drm_atomic_set_plane_props(dispdata, &info);
-            if (drm_atomic_commit(video_device, dispdata, true, false)) {
-                result = SDL_SetError("Failed atomic commit in KMSDRM_ShowCursor.");
-            }
-        }
-    } else {
-        const int rc = KMSDRM_drmModeSetCursor(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, 0, 0, 0);
-        if (rc < 0) {
-            result = SDL_SetError("drmModeSetCursor() failed: %s", strerror(-rc));
-        }
+    const int rc = KMSDRM_drmModeSetCursor(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, 0, 0, 0);
+    if (rc < 0) {
+        result = SDL_SetError("drmModeSetCursor() failed: %s", strerror(-rc));
     }
-
     return result;
 }
 
@@ -210,44 +172,23 @@ static bool KMSDRM_DumpCursorToBO(SDL_VideoDisplay *display, SDL_Mouse *mouse, S
         goto cleanup;
     }
 
-    if (USE_ATOMIC_CURSOR && viddata->is_atomic) {
-        // Get the fb_id for the GBM BO so we can show it on the cursor plane.
-        KMSDRM_FBInfo *fb = KMSDRM_FBFromBO(video_device, dispdata->cursor_bo);
-        KMSDRM_PlaneInfo info;
-
-        if (!fb) {
-            result = SDL_SetError("Failed to get cursor FB from BO");
-            goto cleanup;
-        }
-
-        // Show the GBM BO buffer on the cursor plane.
-        SDL_zero(info);
-        info.plane = dispdata->cursor_plane;
-        info.crtc_id = dispdata->crtc.crtc->crtc_id;
-        info.fb_id = fb->fb_id;
-        info.src_w = dispdata->cursor_w;
-        info.src_h = dispdata->cursor_h;
-        info.crtc_x = ((int32_t) SDL_roundf(mouse->x)) - curdata->hot_x;
-        info.crtc_y = ((int32_t) SDL_roundf(mouse->y)) - curdata->hot_y;
-        info.crtc_w = curdata->w;
-        info.crtc_h = curdata->h;
-        drm_atomic_set_plane_props(dispdata, &info);
-        if (drm_atomic_commit(video_device, dispdata, true, false)) {
-            result = SDL_SetError("Failed atomic commit in KMSDRM_ShowCursor.");
-            goto cleanup;
-        }
+    // Put the GBM BO buffer on screen using the DRM interface.
+    bo_handle = KMSDRM_gbm_bo_get_handle(dispdata->cursor_bo).u32;
+    if (curdata->hot_x == 0 && curdata->hot_y == 0) {
+        rc = KMSDRM_drmModeSetCursor(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, bo_handle, dispdata->cursor_w, dispdata->cursor_h);
     } else {
-        // Put the GBM BO buffer on screen using the DRM interface.
-        bo_handle = KMSDRM_gbm_bo_get_handle(dispdata->cursor_bo).u32;
-        if (curdata->hot_x == 0 && curdata->hot_y == 0) {
-            rc = KMSDRM_drmModeSetCursor(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, bo_handle, dispdata->cursor_w, dispdata->cursor_h);
-        } else {
-            rc = KMSDRM_drmModeSetCursor2(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, bo_handle, dispdata->cursor_w, dispdata->cursor_h, curdata->hot_x, curdata->hot_y);
-        }
-        if (rc < 0) {
-            result = SDL_SetError("Failed to set DRM cursor: %s", strerror(-rc));
-            goto cleanup;
-        }
+        rc = KMSDRM_drmModeSetCursor2(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, bo_handle, dispdata->cursor_w, dispdata->cursor_h, curdata->hot_x, curdata->hot_y);
+    }
+    if (rc < 0) {
+        result = SDL_SetError("Failed to set DRM cursor: %s", strerror(-rc));
+        goto cleanup;
+    }
+
+    // Move the cursor to the current mouse position when it's shown
+    rc = KMSDRM_drmModeMoveCursor(viddata->drm_fd, dispdata->crtc.crtc->crtc_id, (int)mouse->x, (int)mouse->y);
+    if (rc < 0) {
+        result = SDL_SetError("drmModeMoveCursor() failed: %s", strerror(-rc));
+        goto cleanup;
     }
 
 cleanup:
@@ -381,18 +322,6 @@ static bool KMSDRM_ShowCursor(SDL_Cursor *cursor)
     return result;
 }
 
-static void drm_atomic_movecursor(SDL_DisplayData *dispdata, const SDL_CursorData *curdata, uint16_t x, uint16_t y)
-{
-    if (dispdata->cursor_plane) {  // We can't move a non-existing cursor, but that's ok.
-        // Do we have a set of changes already in the making? If not, allocate a new one.
-        if (!dispdata->atomic_req) {
-            dispdata->atomic_req = KMSDRM_drmModeAtomicAlloc();
-        }
-        add_plane_property(dispdata->atomic_req, dispdata->cursor_plane, "CRTC_X", x - curdata->hot_x);
-        add_plane_property(dispdata->atomic_req, dispdata->cursor_plane, "CRTC_Y", y - curdata->hot_y);
-    }
-}
-
 static bool KMSDRM_WarpMouseGlobal(float x, float y)
 {
     SDL_Mouse *mouse = SDL_GetMouse();
@@ -406,16 +335,9 @@ static bool KMSDRM_WarpMouseGlobal(float x, float y)
 
         // And now update the cursor graphic position on screen.
         if (dispdata->cursor_bo) {
-            SDL_VideoDevice *dev = SDL_GetVideoDevice();
-            SDL_VideoData *viddata = dev->internal;
-            if (USE_ATOMIC_CURSOR && viddata->is_atomic) {
-                const SDL_CursorData *curdata = (const SDL_CursorData *) mouse->cur_cursor->internal;
-                drm_atomic_movecursor(dispdata, curdata, (uint16_t) (int) x, (uint16_t) (int) y);
-            } else {
-                const int rc = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc.crtc->crtc_id, (int)x, (int)y);
-                if (rc < 0) {
-                    return SDL_SetError("drmModeMoveCursor() failed: %s", strerror(-rc));
-                }
+            const int rc = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc.crtc->crtc_id, (int)x, (int)y);
+            if (rc < 0) {
+                return SDL_SetError("drmModeMoveCursor() failed: %s", strerror(-rc));
             }
         } else {
             return SDL_SetError("Cursor not initialized properly.");
@@ -468,27 +390,14 @@ static bool KMSDRM_MoveCursor(SDL_Cursor *cursor)
     if (mouse && mouse->cur_cursor && mouse->focus) {
         SDL_Window *window = mouse->focus;
         SDL_DisplayData *dispdata = SDL_GetDisplayDriverDataForWindow(window);
-        SDL_VideoDevice *dev = SDL_GetVideoDevice();
-        SDL_VideoData *viddata = dev->internal;
 
         if (!dispdata->cursor_bo) {
             return SDL_SetError("Cursor not initialized properly.");
         }
 
-        if (USE_ATOMIC_CURSOR && viddata->is_atomic) {
-            /* !!! FIXME: Some programs expect cursor movement even while they don't do SwapWindow() calls,
-               and since we ride on the atomic_commit() in SwapWindow() for cursor movement,
-               cursor won't move in these situations. We could do an atomic_commit() here
-               for each cursor movement request, but it cripples the movement to 30FPS,
-               so a future solution is needed. SDLPoP "QUIT?" menu is an example of this
-               situation. */
-            const SDL_CursorData *curdata = (const SDL_CursorData *) mouse->cur_cursor->internal;
-            drm_atomic_movecursor(dispdata, curdata, (uint16_t) (int) mouse->x, (uint16_t) (int) mouse->y);
-        } else {
-            const int rc = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc.crtc->crtc_id, (int)mouse->x, (int)mouse->y);
-            if (rc < 0) {
-                return SDL_SetError("drmModeMoveCursor() failed: %s", strerror(-rc));
-            }
+        const int rc = KMSDRM_drmModeMoveCursor(dispdata->cursor_bo_drm_fd, dispdata->crtc.crtc->crtc_id, (int)mouse->x, (int)mouse->y);
+        if (rc < 0) {
+            return SDL_SetError("drmModeMoveCursor() failed: %s", strerror(-rc));
         }
     }
     return true;

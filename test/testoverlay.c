@@ -156,9 +156,11 @@ static int window_w;
 static int window_h;
 static int paused = 0;
 static int done = 0;
-static int fpsdelay;
 static bool streaming = true;
 static Uint8 *RawMooseData = NULL;
+#ifndef SDL_PLATFORM_EMSCRIPTEN
+static int fpsdelay;
+#endif
 
 /* Call this instead of exit(), so we can clean up SDL: atexit() is evil. */
 static void
@@ -444,11 +446,13 @@ int main(int argc, char **argv)
 
     /* set the start frame */
     i = 0;
+#ifndef SDL_PLATFORM_EMSCRIPTEN
     if (nodelay) {
         fpsdelay = 0;
     } else {
         fpsdelay = 1000 / fps;
     }
+#endif
 
     displayrect.x = 0;
     displayrect.y = 0;

@@ -420,14 +420,9 @@ struct GamepadImage
 static SDL_Texture *CreateTexture(SDL_Renderer *renderer, unsigned char *data, unsigned int len)
 {
     SDL_Texture *texture = NULL;
-    SDL_Surface *surface;
     SDL_IOStream *src = SDL_IOFromConstMem(data, len);
     if (src) {
-        surface = SDL_LoadPNG_IO(src, true);
-        if (surface) {
-            texture = SDL_CreateTextureFromSurface(renderer, surface);
-            SDL_DestroySurface(surface);
-        }
+        texture = SDL_LoadTexture_IO(renderer, src, true);
     }
     return texture;
 }
@@ -3622,7 +3617,6 @@ char *SetMappingName(char *mapping, const char *name)
     return RecreateMapping(&parts, mapping);
 }
 
-
 const char *GetGamepadTypeString(SDL_GamepadType type)
 {
     switch (type) {
@@ -3636,6 +3630,16 @@ const char *GetGamepadTypeString(SDL_GamepadType type)
         return "PS4";
     case SDL_GAMEPAD_TYPE_PS5:
         return "PS5";
+    case SDL_GAMEPAD_TYPE_NES:
+        return "NES";
+    case SDL_GAMEPAD_TYPE_SNES:
+        return "SNES";
+    case SDL_GAMEPAD_TYPE_N64:
+        return "N64";
+    case SDL_GAMEPAD_TYPE_GAMECUBE:
+        return "GameCube";
+    case SDL_GAMEPAD_TYPE_WII:
+        return "Wii";
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
         return "Nintendo Switch";
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
@@ -3644,12 +3648,14 @@ const char *GetGamepadTypeString(SDL_GamepadType type)
         return "Joy-Con (R)";
     case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
         return "Joy-Con Pair";
-    case SDL_GAMEPAD_TYPE_GAMECUBE:
-        return "GameCube";
     case SDL_GAMEPAD_TYPE_STEAM:
         return "Steam";
+    case SDL_GAMEPAD_TYPE_SEGA_GENESIS:
+        return "Sega Genesis";
+    case SDL_GAMEPAD_TYPE_STANDARD:
+        return "Standard";
     default:
-        return "";
+        return "(unknown)";
     }
 }
 

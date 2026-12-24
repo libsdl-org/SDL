@@ -24,6 +24,9 @@
 #ifdef SDL_AUDIO_DRIVER_PIPEWIRE
 
 #include "SDL_pipewire.h"
+#ifdef SDL_PLATFORM_LINUX
+#include "../../core/linux/SDL_sysfs.h"
+#endif
 
 #include <pipewire/extensions/metadata.h>
 #include <spa/param/audio/format-utils.h>
@@ -240,6 +243,7 @@ struct io_node
     Uint32 id;
     bool recording;
     SDL_AudioSpec spec;
+    int alsa_card; // ALSA card number, or -1 if unknown
 
     const char *name; // Friendly name
     const char *path; // OS identifier (i.e. ALSA endpoint)
@@ -275,6 +279,17 @@ static bool pipewire_core_version_at_least(int major, int minor, int patch)
            (pipewire_version_major > major || pipewire_version_minor > minor || pipewire_version_patch >= patch);
 }
 
+static SDL_AudioDevice *AddPipewireAudioDevice(struct io_node *node)
+{
+    char *container_id = NULL;
+#ifdef SDL_PLATFORM_LINUX
+    container_id = SDL_GetContainerIDFromALSACard(node->alsa_card);
+#endif
+    SDL_AudioDevice *device = SDL_AddAudioDevice(node->recording, node->name, container_id, NULL, &node->spec, PW_ID_TO_HANDLE(node->id));
+    SDL_free(container_id);
+    return device;
+}
+
 // The active node list
 static bool io_list_check_add(struct io_node *node)
 {
@@ -291,7 +306,11 @@ static bool io_list_check_add(struct io_node *node)
     spa_list_append(&hotplug_io_list, &node->link);
 
     if (hotplug_events_enabled) {
-        SDL_AddAudioDevice(node->recording, node->name, &node->spec, PW_ID_TO_HANDLE(node->id));
+        SDL_AudioDevice *device = AddPipewireAudioDevice(node);
+        const char *default_path = node->recording ? pipewire_default_source_id : pipewire_default_sink_id;
+        if (default_path && SDL_strcmp(node->path, default_path) == 0) {
+            SDL_DefaultAudioDeviceChanged(device);
+        }
     }
 
     return true;
@@ -307,7 +326,11 @@ static void io_list_remove(Uint32 id)
             spa_list_remove(&n->link);
 
             if (hotplug_events_enabled) {
-                SDL_AudioDeviceDisconnected(SDL_FindPhysicalAudioDeviceByHandle(PW_ID_TO_HANDLE(id)));
+                SDL_AudioDevice *device = SDL_FindPhysicalAudioDeviceByHandle(PW_ID_TO_HANDLE(id));
+                if (device) {
+                    SDL_AudioDeviceDisconnected(device);
+                    device->handle = NULL;  // this handle is based on PipeWire IDs, and PipeWire might reuse the ID! So nuke this handle so we don't end up with a duplicate.
+                }
             }
 
             SDL_free(n);
@@ -557,6 +580,14 @@ static void node_event_info(void *object, const struct pw_node_info *info)
             io->spec.channels = (Uint8)SDL_atoi(prop_val);
         }
 
+        prop_val = spa_dict_lookup(info->props, "api.alsa.card");
+        if (!prop_val) {
+            prop_val = spa_dict_lookup(info->props, "alsa.card");
+        }
+        if (prop_val) {
+            io->alsa_card = SDL_atoi(prop_val);
+        }
+
         // Need to parse the parameters to get the sample rate
         for (i = 0; i < info->n_params; ++i) {
             pw_node_enum_params((struct pw_node *)node->proxy, 0, info->params[i].id, 0, 0, NULL);
@@ -736,6 +767,7 @@ static void registry_event_global_callback(void *object, uint32_t id, uint32_t p
                 // Begin setting the node properties
                 io->id = id;
                 io->recording = recording;
+                io->alsa_card = -1;
                 if (io->spec.format == SDL_AUDIO_UNKNOWN) {
                     io->spec.format = SDL_AUDIO_S16;  // we'll go conservative here if for some reason the format isn't known.
                 }
@@ -876,7 +908,7 @@ static void PIPEWIRE_DetectDevices(SDL_AudioDevice **default_playback, SDL_Audio
     }
 
     spa_list_for_each (io, &hotplug_io_list, link) {
-        SDL_AudioDevice *device = SDL_AddAudioDevice(io->recording, io->name, &io->spec, PW_ID_TO_HANDLE(io->id));
+        SDL_AudioDevice *device = AddPipewireAudioDevice(io);
         if (pipewire_default_sink_id && SDL_strcmp(io->path, pipewire_default_sink_id) == 0) {
             if (!io->recording) {
                 *default_playback = device;
@@ -1159,10 +1191,9 @@ static bool PIPEWIRE_OpenDevice(SDL_AudioDevice *device)
     const struct spa_pod *params = NULL;
     struct SDL_PrivateAudioData *priv;
     struct pw_properties *props;
-    const char *app_name, *icon_name, *app_id, *stream_name, *stream_role, *error;
+    const char *app_name, *icon_name, *app_id, *stream_name, *stream_role;
     Uint32 node_id = !device->handle ? PW_ID_ANY : PW_HANDLE_TO_ID(device->handle);
     const bool recording = device->recording;
-    bool wait_for_ready_timeouted = false;
     int res;
 
     // Clamp the period size to sane values
@@ -1300,26 +1331,36 @@ static bool PIPEWIRE_OpenDevice(SDL_AudioDevice *device)
         return SDL_SetError("Pipewire: Failed to connect stream");
     }
 
-    res = PIPEWIRE_pw_thread_loop_start(priv->loop);
-    if (res != 0) {
+    // the rest happens in PIPEWIRE_PostOpenDevice(), so priv->loop can operate without us holding the device lock.
+
+    return true;
+}
+
+// runs after OpenDevice _without the device lock held_.
+static bool PIPEWIRE_PostOpenDevice(SDL_AudioDevice *device)
+{
+    struct SDL_PrivateAudioData *priv = device->hidden;
+
+    if (PIPEWIRE_pw_thread_loop_start(priv->loop) != 0) {
         return SDL_SetError("Pipewire: Failed to start stream loop");
     }
 
     // Wait until timeout (no device), or all pre-open init flags are set, or the stream has failed
+    bool wait_for_ready_timedout = false;
     PIPEWIRE_pw_thread_loop_lock(priv->loop);
-    while (!wait_for_ready_timeouted &&
-           priv->stream_init_status != PW_READY_FLAG_ALL_PREOPEN_BITS &&
-           PIPEWIRE_pw_stream_get_state(priv->stream, NULL) != PW_STREAM_STATE_ERROR) {
-        wait_for_ready_timeouted = PIPEWIRE_pw_thread_loop_timed_wait(priv->loop, 2) == ETIMEDOUT;
+    while ( (priv->stream_init_status != PW_READY_FLAG_ALL_PREOPEN_BITS) && (PIPEWIRE_pw_stream_get_state(priv->stream, NULL) != PW_STREAM_STATE_ERROR) ) {
+        if (PIPEWIRE_pw_thread_loop_timed_wait(priv->loop, 2) == ETIMEDOUT) {
+            wait_for_ready_timedout = true;
+            break;
+        }
     }
     priv->stream_init_status |= PW_READY_FLAG_OPEN_COMPLETE;
     PIPEWIRE_pw_thread_loop_unlock(priv->loop);
 
-    if(wait_for_ready_timeouted) {
+    const char *error = NULL;
+    if (wait_for_ready_timedout) {
         return SDL_SetError("Pipewire: timeout waiting for audio device to be ready");
-    }
-
-    if (PIPEWIRE_pw_stream_get_state(priv->stream, &error) == PW_STREAM_STATE_ERROR) {
+    } else if (PIPEWIRE_pw_stream_get_state(priv->stream, &error) == PW_STREAM_STATE_ERROR) {
         return SDL_SetError("Pipewire: Stream error: %s", error);
     }
 
@@ -1392,6 +1433,7 @@ static bool PipewireInitialize(SDL_AudioDriverImpl *impl)
 
     impl->DetectDevices = PIPEWIRE_DetectDevices;
     impl->OpenDevice = PIPEWIRE_OpenDevice;
+    impl->PostOpenDevice = PIPEWIRE_PostOpenDevice;
     impl->DeinitializeStart = PIPEWIRE_DeinitializeStart;
     impl->Deinitialize = PIPEWIRE_Deinitialize;
     impl->PlayDevice = PIPEWIRE_PlayDevice;

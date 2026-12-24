@@ -23,18 +23,23 @@
 #include "../SDL_main_callbacks.h"
 #include "../../video/SDL_sysvideo.h"
 
+// !!! FIXME: does this ifndef need to be here?
 #ifndef SDL_PLATFORM_IOS
 
 static Uint64 callback_rate_increment = 0;
 static bool iterate_after_waitevent = false;
+static int waitevent_timeout = -1;
 static bool callback_rate_changed = false;
 
 static void SDLCALL MainCallbackRateHintChanged(void *userdata, const char *name, const char *oldValue, const char *newValue)
 {
     callback_rate_changed = true;
-    iterate_after_waitevent = newValue && (SDL_strcmp(newValue, "waitevent") == 0);
+    const bool has_waitevent_timeout = newValue && (SDL_strncmp(newValue, "waitevent:", 10) == 0);
+    iterate_after_waitevent = newValue && (has_waitevent_timeout || (SDL_strcmp(newValue, "waitevent") == 0));
+
     if (iterate_after_waitevent) {
         callback_rate_increment = 0;
+        waitevent_timeout = has_waitevent_timeout ? SDL_atoi(newValue + 10) : -1;
     } else {
         const double callback_rate = newValue ? SDL_atof(newValue) : 0.0;
         if (callback_rate > 0.0) {
@@ -43,6 +48,12 @@ static void SDLCALL MainCallbackRateHintChanged(void *userdata, const char *name
             callback_rate_increment = 0;
         }
     }
+}
+
+void SDL_MainCallbacksSawEventTerminating(SDL_AtomicInt *apprc)
+{
+    // if the app hasn't explicit set a termination result, call it a success and be done with it.
+    SDL_CompareAndSwapAtomicInt(apprc, SDL_APP_CONTINUE, SDL_APP_SUCCESS);
 }
 
 static SDL_AppResult GenericIterateMainCallbacks(void)
@@ -59,7 +70,7 @@ static SDL_AppResult GenericIterateMainCallbacks(void)
     }
 
     if (should_wait) {
-        SDL_WaitEvent(NULL);
+        SDL_WaitEventTimeout(NULL, waitevent_timeout);
     }
 
     return SDL_IterateMainCallbacks(!should_wait);

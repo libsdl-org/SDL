@@ -40,6 +40,10 @@
 #include <android/log.h>
 #endif
 
+#ifdef SDL_PLATFORM_OPENHARMONY
+#include <hilog/log.h>
+#endif
+
 #include "stdlib/SDL_vacopy.h"
 
 // The size of the stack buffer to use for rendering log messages.
@@ -54,16 +58,16 @@ typedef struct SDL_LogLevel
     struct SDL_LogLevel *next;
 } SDL_LogLevel;
 
-
-// The default log output function
-static void SDLCALL SDL_LogOutput(void *userdata, int category, SDL_LogPriority priority, const char *message);
-
 static void CleanupLogPriorities(void);
 static void CleanupLogPrefixes(void);
 
 static SDL_InitState SDL_log_init;
 static SDL_Mutex *SDL_log_lock;
 static SDL_Mutex *SDL_log_function_lock;
+
+// The default log output function
+static void SDLCALL SDL_LogOutput(void *userdata, int category, SDL_LogPriority priority, const char *message) SDL_REQUIRES(SDL_log_function_lock);
+
 static SDL_LogLevel *SDL_loglevels SDL_GUARDED_BY(SDL_log_lock);
 static SDL_LogPriority SDL_log_priorities[SDL_LOG_CATEGORY_CUSTOM] SDL_GUARDED_BY(SDL_log_lock);
 static SDL_LogPriority SDL_log_default_priority SDL_GUARDED_BY(SDL_log_lock);
@@ -122,7 +126,19 @@ static int SDL_android_priority[] = {
     ANDROID_LOG_FATAL
 };
 SDL_COMPILE_TIME_ASSERT(android_priority, SDL_arraysize(SDL_android_priority) == SDL_LOG_PRIORITY_COUNT);
-#endif // SDL_PLATFORM_ANDROID
+#elif defined(SDL_PLATFORM_OPENHARMONY)
+static int SDL_openharmony_priority[] = {
+    LOG_DEBUG,
+    LOG_DEBUG,
+    LOG_DEBUG,
+    LOG_DEBUG,
+    LOG_INFO,
+    LOG_WARN,
+    LOG_ERROR,
+    LOG_FATAL
+};
+SDL_COMPILE_TIME_ASSERT(openharmony_priority, SDL_arraysize(SDL_openharmony_priority) == SDL_LOG_PRIORITY_COUNT);
+#endif
 
 static void SDLCALL SDL_LoggingChanged(void *userdata, const char *name, const char *oldValue, const char *hint)
 {
@@ -239,7 +255,7 @@ void SDL_SetLogPriority(int category, SDL_LogPriority priority)
     SDL_UnlockMutex(SDL_log_lock);
 }
 
-SDL_LogPriority SDL_GetLogPriority(int category)
+SDL_LogPriority SDL_GetLogPriority(int category) SDL_NO_THREAD_SAFETY_ANALYSIS
 {
     SDL_LogLevel *entry;
     SDL_LogPriority priority = SDL_LOG_PRIORITY_INVALID;
@@ -451,7 +467,7 @@ static void CleanupLogPrefixes(void)
     SDL_UnlockMutex(SDL_log_function_lock);
 }
 
-static const char *GetLogPriorityPrefix(SDL_LogPriority priority)
+static const char *GetLogPriorityPrefix(SDL_LogPriority priority) SDL_REQUIRES(SDL_log_function_lock)
 {
     if (priority <= SDL_LOG_PRIORITY_INVALID || priority >= SDL_LOG_PRIORITY_COUNT) {
         return "";
@@ -583,7 +599,7 @@ void SDL_LogMessage(int category, SDL_LogPriority priority, SDL_PRINTF_FORMAT_ST
     va_end(ap);
 }
 
-#ifdef SDL_PLATFORM_ANDROID
+#if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_OPENHARMONY)
 static const char *GetCategoryPrefix(int category)
 {
     if (category < SDL_LOG_CATEGORY_RESERVED2) {
@@ -594,7 +610,7 @@ static const char *GetCategoryPrefix(int category)
     }
     return "CUSTOM";
 }
-#endif // SDL_PLATFORM_ANDROID
+#endif // SDL_PLATFORM_ANDROID || SDL_PLATFORM_OPENHARMONY
 
 void SDL_LogMessageV(int category, SDL_LogPriority priority, SDL_PRINTF_FORMAT_STRING const char *fmt, va_list ap)
 {
@@ -603,11 +619,6 @@ void SDL_LogMessageV(int category, SDL_LogPriority priority, SDL_PRINTF_FORMAT_S
     size_t len_plus_term;
     int len;
     va_list aq;
-
-    // Nothing to do if we don't have an output function
-    if (!SDL_log_function) {
-        return;
-    }
 
     // See if we want to do anything with this message
     if (priority < SDL_GetLogPriority(category)) {
@@ -653,7 +664,9 @@ void SDL_LogMessageV(int category, SDL_LogPriority priority, SDL_PRINTF_FORMAT_S
 
     SDL_LockMutex(SDL_log_function_lock);
     {
-        SDL_log_function(SDL_log_userdata, category, priority, message);
+        if (SDL_log_function) {
+            SDL_log_function(SDL_log_userdata, category, priority, message);
+        }
     }
     SDL_UnlockMutex(SDL_log_function_lock);
 
@@ -758,12 +771,15 @@ static void SDLCALL SDL_LogOutput(void *userdata, int category, SDL_LogPriority 
         SDL_free(tstr);
         SDL_small_free(output, isstack);
     }
-#elif defined(SDL_PLATFORM_ANDROID)
+#elif defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_OPENHARMONY)
     {
         char tag[32];
-
         SDL_snprintf(tag, SDL_arraysize(tag), "SDL/%s", GetCategoryPrefix(category));
+        #if defined(SDL_PLATFORM_ANDROID)
         __android_log_write(SDL_android_priority[priority], tag, message);
+        #elif defined(SDL_PLATFORM_OPENHARMONY)
+        OH_LOG_Print(LOG_APP, SDL_openharmony_priority[priority], LOG_DOMAIN, tag, "%{public}s", message);
+        #endif
     }
 #elif defined(SDL_PLATFORM_APPLE) && (defined(SDL_VIDEO_DRIVER_COCOA) || defined(SDL_VIDEO_DRIVER_UIKIT))
     /* Technically we don't need Cocoa/UIKit, but that's where this function is defined for now.

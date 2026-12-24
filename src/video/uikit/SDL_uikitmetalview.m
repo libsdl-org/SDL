@@ -64,9 +64,21 @@
 
 - (void)updateDrawableSize
 {
+#ifndef SDL_PLATFORM_VISIONOS
+    SDL_Window *window = [self getSDLWindow];
+    UIScreen *screen = self.window.screen;
+    if (window && (window->flags & SDL_WINDOW_HIGH_PIXEL_DENSITY) &&
+        screen && self.layer.contentsScale != screen.nativeScale) {
+        // The window may have moved to a screen with a different scale, e.g. on an iPhone Duo
+        self.layer.contentsScale = screen.nativeScale;
+    }
+#endif
+
+    // Round to whole pixels, matching UIKit_GetWindowSizeInPixels(). Points don't always map
+    // evenly to pixels, e.g. 951 points at 2.80717 is a 2670 pixel panel.
     CGSize size = self.bounds.size;
-    size.width *= self.layer.contentsScale;
-    size.height *= self.layer.contentsScale;
+    size.width = SDL_round(size.width * self.layer.contentsScale);
+    size.height = SDL_round(size.height * self.layer.contentsScale);
 
     // Skip invalid sizes (can happen on visionOS before scene geometry is applied)
     if (size.width <= 0 || size.height <= 0) {

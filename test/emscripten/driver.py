@@ -123,7 +123,8 @@ class SDLSeleniumTestDriver:
     def loop(self):
         print(f"Connecting to \"{self.url}\"", file=sys.stderr)
         self.driver.get(url=self.url)
-        self.driver.implicitly_wait(0.2)
+        self.driver.implicitly_wait(0.5)
+        print(f"title: {self.driver.title}")
 
         while True:
             self.update_return_code()

@@ -42,12 +42,13 @@ if (searchParams.get("loghtml") === "1") {
   divQuit.id = "process-quit";
   document.body.append(divQuit);
 
-  Module.quit = (msg) => {
+  Module.onExit = (msg) => {
     divQuit.innerText = msg;
-    console.log(`QUIT: ${msg}`)
+    console.log(`EXIT: ${msg}`)
   }
 
-  Module.onabort = (msg) => {
+  Module.onAbort = (msg) => {
+    divQuit.innerText = "666";
     printToStdOut(`ABORT: ${msg}`, "stderr");
     console.log(`ABORT: ${msg}`);
   }
