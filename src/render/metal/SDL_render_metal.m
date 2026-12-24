@@ -2609,6 +2609,13 @@ static bool METAL_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, SDL
             } else {
                 SDL_assert(!"Logic error, HDR10 is not actually supported");
             }
+        } else {
+            // The view may be reused from an HDR renderer, so restore the SDR layer defaults
+            if (@available(macos 10.11, iOS 16.0, *)) {
+                layer.wantsExtendedDynamicRangeContent = NO;
+            }
+            layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+            layer.colorspace = NULL;
         }
 #endif // !SDL_PLATFORM_TVOS
 
