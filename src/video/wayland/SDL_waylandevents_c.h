@@ -120,6 +120,12 @@ typedef struct Wayland_PenTool // a stylus, etc, on a tablet.
     struct wl_list link;
 } Wayland_PenTool;
 
+typedef struct Wayland_Tablet
+{
+    struct zwp_tablet_v2 *wl_tablet;
+    struct wl_list link;
+} Wayland_Tablet;
+
 struct Wayland_Seat
 {
     SDL_VideoData *display;
@@ -277,6 +283,7 @@ struct Wayland_Seat
     struct
     {
         struct zwp_tablet_seat_v2 *wl_tablet_seat;
+        struct wl_list tablet_list;
         struct wl_list tool_list;
     } tablet;
 };
