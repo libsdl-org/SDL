@@ -238,7 +238,7 @@ struct SDL_WindowData
     int pending_state_deadline_count;
     Uint64 last_focus_event_time_ns;
     Uint64 last_resize_event_time_ns;
-    int icc_fd;
+    void *icc_data;
     Uint32 icc_size;
     bool floating;
     bool suspended;

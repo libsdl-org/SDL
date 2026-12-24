@@ -29,6 +29,9 @@
 #include "color-management-v1-client-protocol.h"
 #include "../../events/SDL_windowevents_c.h"
 
+#include <sys/mman.h>
+#include <unistd.h>
+
 typedef struct Wayland_ColorInfoState
 {
     struct wp_image_description_v1 *wp_image_description;
@@ -49,8 +52,7 @@ typedef struct Wayland_ColorInfoState
 
     SDL_HDROutputProperties HDR;
 
-    // The ICC fd is only valid if the size is non-zero.
-    int icc_fd;
+    void *icc_data;
     Uint32 icc_size;
 
     bool deferred_event_processing;
@@ -101,8 +103,11 @@ static void image_description_info_handle_done(void *data,
         case WAYLAND_COLOR_OBJECT_TYPE_WINDOW:
         {
             SDL_SetWindowHDRProperties(state->window_data->sdlwindow, &state->HDR, true);
-            if (state->icc_size) {
-                state->window_data->icc_fd = state->icc_fd;
+            if (state->icc_data) {
+                if (state->window_data->icc_data) {
+                    munmap(state->window_data->icc_data, state->window_data->icc_size);
+                }
+                state->window_data->icc_data = state->icc_data;
                 state->window_data->icc_size = state->icc_size;
                 SDL_SendWindowEvent(state->window_data->sdlwindow, SDL_EVENT_WINDOW_ICCPROF_CHANGED, 0, 0);
             }
@@ -129,8 +134,18 @@ static void image_description_info_handle_icc_file(void *data,
 {
     Wayland_ColorInfoState *state = (Wayland_ColorInfoState *)data;
 
-    state->icc_fd = icc;
-    state->icc_size = icc_size;
+    // Not used on outputs.
+    if (state->object_type == WAYLAND_COLOR_OBJECT_TYPE_WINDOW) {
+        state->icc_data = mmap(NULL, icc_size, PROT_READ, MAP_PRIVATE, icc, 0);
+        state->icc_size = icc_size;
+
+        if (state->icc_data == MAP_FAILED) {
+            state->icc_data = NULL;
+            state->icc_size = 0;
+        }
+    }
+
+    close(icc);
 }
 
 static void image_description_info_handle_primaries(void *data,

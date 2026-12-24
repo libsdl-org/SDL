@@ -3699,21 +3699,9 @@ failure_cleanup:
 void *Wayland_GetWindowICCProfile(SDL_VideoDevice *_this, SDL_Window *window, size_t *size)
 {
     SDL_WindowData *wind = window->internal;
-    void *ret = NULL;
 
-    if (wind->icc_size > 0) {
-        void *icc_map = mmap(NULL, wind->icc_size, PROT_READ, MAP_PRIVATE, wind->icc_fd, 0);
-        if (icc_map != MAP_FAILED) {
-            ret = SDL_malloc(wind->icc_size);
-            if (ret) {
-                *size = wind->icc_size;
-                SDL_memcpy(ret, icc_map, *size);
-            }
-            munmap(icc_map, wind->icc_size);
-        }
-    }
-
-    return ret;
+    *size = wind->icc_size;
+    return wind->icc_data;
 }
 
 bool Wayland_SyncWindow(SDL_VideoDevice *_this, SDL_Window *window)
@@ -3889,6 +3877,10 @@ void Wayland_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
         if (wind->wp_color_management_surface_feedback) {
             Wayland_FreeColorInfoState(wind->color_info_state);
             wp_color_management_surface_feedback_v1_destroy(wind->wp_color_management_surface_feedback);
+        }
+
+        if (wind->icc_data) {
+            munmap(wind->icc_data, wind->icc_size);
         }
 
         SDL_free(wind->outputs);
