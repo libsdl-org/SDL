@@ -32,6 +32,7 @@
 - (instancetype)initWithFrame:(CGRect)frame;
 
 - (void)setSDLWindow:(SDL_Window *)window;
+- (void)bringToFront;
 - (SDL_Window *)getSDLWindow;
 
 #if !defined(SDL_PLATFORM_TVOS)

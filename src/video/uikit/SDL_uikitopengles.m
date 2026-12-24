@@ -73,7 +73,17 @@ bool UIKit_GL_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLCont
         }
 
         if (eaglcontext) {
-            [eaglcontext.sdlView setSDLWindow:window];
+            SDL_uikitopenglview *view = eaglcontext.sdlView;
+
+            [view setSDLWindow:window];
+
+            // Each context has its own drawable, so report the one for the current context
+            if (window) {
+                SDL_PropertiesID props = SDL_GetWindowProperties(window);
+                SDL_SetNumberProperty(props, SDL_PROP_WINDOW_UIKIT_OPENGL_FRAMEBUFFER_NUMBER, view.drawableFramebuffer);
+                SDL_SetNumberProperty(props, SDL_PROP_WINDOW_UIKIT_OPENGL_RENDERBUFFER_NUMBER, view.drawableRenderbuffer);
+                SDL_SetNumberProperty(props, SDL_PROP_WINDOW_UIKIT_OPENGL_RESOLVE_FRAMEBUFFER_NUMBER, view.msaaResolveFramebuffer);
+            }
         }
     }
 
@@ -99,6 +109,9 @@ bool UIKit_GL_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
         // Check once a frame to see if we should turn off the battery monitor.
         SDL_UIKit_UpdateBatteryMonitoring();
 #endif
+
+        // Each context has its own view, make sure the one being presented is visible
+        [context.sdlView bringToFront];
 
         [context.sdlView swapBuffers];
 
@@ -177,11 +190,6 @@ SDL_GLContext UIKit_GL_CreateContext(SDL_VideoDevice *_this, SDL_Window *window)
         if (!view) {
             return NULL;
         }
-
-        SDL_PropertiesID props = SDL_GetWindowProperties(window);
-        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_UIKIT_OPENGL_FRAMEBUFFER_NUMBER, view.drawableFramebuffer);
-        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_UIKIT_OPENGL_RENDERBUFFER_NUMBER, view.drawableRenderbuffer);
-        SDL_SetNumberProperty(props, SDL_PROP_WINDOW_UIKIT_OPENGL_RESOLVE_FRAMEBUFFER_NUMBER, view.msaaResolveFramebuffer);
 
         // The context owns the view / drawable.
         context.sdlView = view;

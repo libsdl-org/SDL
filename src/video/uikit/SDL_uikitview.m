@@ -151,33 +151,45 @@ extern int SDL_AppleTVRemoteOpenedAsJoystick;
     sdlwindow = window;
 
     // Add ourself to the new window.
-    if (window) {
-        data = (__bridge SDL_UIKitWindowData *)window->internal;
+    [self bringToFront];
+}
 
-        // Make sure the SDL window has a strong reference to this view.
-        [data.views addObject:self];
-
-        // Replace the view controller's old view with this one.
-        [data.viewcontroller.view removeFromSuperview];
-        data.viewcontroller.view = self;
-
-        // The root view controller handles rotation and the status bar.
-        // Assigning it adds the controller's view to the window, but assigning
-        // the same controller again does nothing, so add the view ourselves.
-        // Don't clear the root view controller to force it, that interrupts its
-        // appearance transition if the window was just shown.
-        if (data.uiwindow.rootViewController != data.viewcontroller) {
-            data.uiwindow.rootViewController = data.viewcontroller;
-        } else {
-            self.frame = data.uiwindow.bounds;
-            [data.uiwindow addSubview:self];
-        }
-
-        /* The view's bounds may not be correct until the next event cycle. That
-         * might happen after the current dimensions are queried, so we force a
-         * layout now to immediately update the bounds. */
-        [data.uiwindow layoutIfNeeded];
+- (void)bringToFront
+{
+    if (!sdlwindow) {
+        return;
     }
+
+    SDL_UIKitWindowData *data = (__bridge SDL_UIKitWindowData *)sdlwindow->internal;
+    if (data.viewcontroller.view == self) {
+        return;
+    }
+
+    // Make sure the SDL window has a strong reference to this view, and that
+    // it's the newest one, so it's restored if a later view is removed.
+    [data.views removeObject:self];
+    [data.views addObject:self];
+
+    // Replace the view controller's old view with this one.
+    [data.viewcontroller.view removeFromSuperview];
+    data.viewcontroller.view = self;
+
+    // The root view controller handles rotation and the status bar.
+    // Assigning it adds the controller's view to the window, but assigning
+    // the same controller again does nothing, so add the view ourselves.
+    // Don't clear the root view controller to force it, that interrupts its
+    // appearance transition if the window was just shown.
+    if (data.uiwindow.rootViewController != data.viewcontroller) {
+        data.uiwindow.rootViewController = data.viewcontroller;
+    } else {
+        self.frame = data.uiwindow.bounds;
+        [data.uiwindow addSubview:self];
+    }
+
+    /* The view's bounds may not be correct until the next event cycle. That
+     * might happen after the current dimensions are queried, so we force a
+     * layout now to immediately update the bounds. */
+    [data.uiwindow layoutIfNeeded];
 }
 
 - (SDL_Window *)getSDLWindow
