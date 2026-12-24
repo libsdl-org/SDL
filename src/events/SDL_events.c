@@ -493,7 +493,7 @@ int SDL_GetEventDescription(const SDL_Event *event, char *buf, int buflen)
     SDL_COMPILE_TIME_ASSERT(pen_axisnames_array_matches, SDL_arraysize(pen_axisnames) == SDL_PEN_AXIS_COUNT);
 
     char name[64];
-    char details[128];
+    char details[256];
 
 // this is to make (void)SDL_snprintf() calls cleaner.
 #define uint unsigned int
@@ -617,12 +617,14 @@ int SDL_GetEventDescription(const SDL_Event *event, char *buf, int buflen)
 #undef PRINT_KEYDEV_EVENT
 
 #define PRINT_KEY_EVENT(event)                                                                                                              \
-    (void)SDL_snprintf(details, sizeof(details), " (timestamp=%" SDL_PRIu64 " windowid=%u which=%u state=%s repeat=%s scancode=%u keycode=%u mod=0x%x)", \
-                       event->key.timestamp, (uint)event->key.windowID, (uint)event->key.which,                                       \
-                       event->key.down ? "pressed" : "released",                                                            \
+    (void)SDL_snprintf(details, sizeof(details), " (timestamp=%" SDL_PRIu64 " windowid=%u which=%u state=%s repeat=%s scancode=%u (%s) keycode=%u (%s) mod=0x%x)", \
+                       event->key.timestamp, (uint)event->key.windowID, (uint)event->key.which,                                             \
+                       event->key.down ? "pressed" : "released",                                                                            \
                        event->key.repeat ? "true" : "false",                                                                                \
                        (uint)event->key.scancode,                                                                                           \
+                       SDL_GetScancodeName(event->key.scancode),                                                                            \
                        (uint)event->key.key,                                                                                                \
+                       SDL_GetKeyName(event->key.key),                                                                                      \
                        (uint)event->key.mod)
         SDL_EVENT_CASE(SDL_EVENT_KEY_DOWN)
         PRINT_KEY_EVENT(event);
