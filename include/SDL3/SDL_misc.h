@@ -113,7 +113,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_OpenURL(const char *url);
  *
  * \since This function is available since SDL 3.6.0.
  */
-extern SDL_DECLSPEC char * SDLCALL SDL_EncodeURL(const char *str, const char *no_encode_chars);
+SDL_NODISCARD extern SDL_DECLSPEC char * SDLCALL SDL_EncodeURL(const char *str, const char *no_encode_chars);
 
 /* Ends C function definitions when using C++ */
 #ifdef __cplusplus

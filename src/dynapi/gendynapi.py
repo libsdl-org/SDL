@@ -179,6 +179,7 @@ def parse_header(header_path: Path) -> list[SdlProcedure]:
             func = func.replace(" SDL_SCANF_VARARG_FUNC(2)", "")
             func = func.replace(" SDL_SCANF_VARARG_FUNCV(2)", "")
             func = func.replace(" SDL_ANALYZER_NORETURN", "")
+            func = func.replace("SDL_NODISCARD ", "")
             func = func.replace(" SDL_MALLOC", "")
             func = func.replace(" SDL_ALLOC_SIZE2(1, 2)", "")
             func = func.replace(" SDL_ALLOC_SIZE(2)", "")
