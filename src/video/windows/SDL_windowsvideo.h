@@ -604,6 +604,7 @@ struct SDL_VideoData
     bool raw_keyboard_enabled;
     bool raw_keyboard_flag_nohotkeys;
     bool raw_keyboard_flag_inputsink;
+    int keyboard_grab_count;
     bool pending_E1_key_sequence;
     SDL_PenID raw_input_fake_pen_id;
 

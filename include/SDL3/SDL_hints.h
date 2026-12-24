@@ -4842,6 +4842,8 @@ extern "C" {
 /**
  * A variable controlling whether raw keyboard events are used on Windows.
  *
+ * When raw keyboard events are enabled, Windows prevents keyboard hooks from running, so keyboard grab can't block Alt-Tab.
+ *
  * The variable can be set to the following values:
  *
  * - "0": The Windows message loop is used for keyboard events. (default)

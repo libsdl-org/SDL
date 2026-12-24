@@ -34,6 +34,7 @@
 
 #include "SDL_windowsvideo.h"
 #include "SDL_windowskeyboard.h"
+#include "SDL_windowsrawinput.h"
 #include "SDL_windowswindow.h"
 
 // Dropfile support
@@ -632,8 +633,8 @@ static void CleanupWindowData(SDL_VideoDevice *_this, SDL_Window *window)
             WIN_AcceptDragAndDrop(window, false);
         }
         SDL_free(data->ICMFileName);
-        if (data->keyboard_hook) {
-            UnhookWindowsHookEx(data->keyboard_hook);
+        if (data->keyboard_grabbed) {
+            WIN_SetWindowKeyboardGrab(_this, window, false);
         }
         if (data->hicon_small) {
             DestroyIcon(data->hicon_small);
@@ -1577,50 +1578,6 @@ void *WIN_GetWindowICCProfile(SDL_VideoDevice *_this, SDL_Window *window, size_t
     return iccProfileData;
 }
 
-static void WIN_GrabKeyboard(SDL_Window *window)
-{
-    SDL_WindowData *data = window->internal;
-    HMODULE module;
-
-    if (data->keyboard_hook) {
-        return;
-    }
-
-    /* SetWindowsHookEx() needs to know which module contains the hook we
-       want to install. This is complicated by the fact that SDL can be
-       linked statically or dynamically. Fortunately XP and later provide
-       this nice API that will go through the loaded modules and find the
-       one containing our code.
-    */
-    if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
-                           (LPTSTR)WIN_KeyboardHookProc,
-                           &module)) {
-        return;
-    }
-
-    // Capture a snapshot of the current keyboard state before the hook
-    if (!GetKeyboardState(data->videodata->pre_hook_key_state)) {
-        return;
-    }
-
-    /* To grab the keyboard, we have to install a low-level keyboard hook to
-       intercept keys that would normally be captured by the OS. Intercepting
-       all key events on the system is rather invasive, but it's what Microsoft
-       actually documents that you do to capture these.
-    */
-    data->keyboard_hook = SetWindowsHookEx(WH_KEYBOARD_LL, WIN_KeyboardHookProc, module, 0);
-}
-
-void WIN_UngrabKeyboard(SDL_Window *window)
-{
-    SDL_WindowData *data = window->internal;
-
-    if (data->keyboard_hook) {
-        UnhookWindowsHookEx(data->keyboard_hook);
-        data->keyboard_hook = NULL;
-    }
-}
-
 bool WIN_SetWindowMouseRect(SDL_VideoDevice *_this, SDL_Window *window)
 {
     WIN_UpdateClipCursor(window);
@@ -1633,14 +1590,87 @@ bool WIN_SetWindowMouseGrab(SDL_VideoDevice *_this, SDL_Window *window, bool gra
     return true;
 }
 
+// Windows doesn't call our low-level keyboard hook while raw keyboard input is
+// registered, so in that case the grab uses RIDEV_NOHOTKEYS instead of the hook.
+static bool WIN_UseRawKeyboardGrab(SDL_VideoData *videodata)
+{
+    if (!videodata->raw_keyboard_enabled) {
+        return false;
+    }
+    if (videodata->gameinput_context) {
+        // GameInput doesn't use raw input, so we can use normal keyboard hooks
+        return false;
+    }
+    return true;
+}
+
+static void WIN_UpdateKeyboardHook(SDL_Window *window)
+{
+    SDL_WindowData *data = window->internal;
+
+    if (data->keyboard_grabbed && !WIN_UseRawKeyboardGrab(data->videodata)) {
+        if (!data->keyboard_hook) {
+            /* SetWindowsHookEx() needs to know which module contains the hook we
+               want to install. This is complicated by the fact that SDL can be
+               linked statically or dynamically. Fortunately XP and later provide
+               this nice API that will go through the loaded modules and find the
+               one containing our code.
+            */
+            HMODULE module;
+            if (!GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT | GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
+                                   (LPTSTR)WIN_KeyboardHookProc,
+                                   &module)) {
+                return;
+            }
+
+            // Capture a snapshot of the current keyboard state before the hook
+            if (!GetKeyboardState(data->videodata->pre_hook_key_state)) {
+                return;
+            }
+
+            /* To grab the keyboard, we have to install a low-level keyboard hook to
+               intercept keys that would normally be captured by the OS. Intercepting
+               all key events on the system is rather invasive, but it's what Microsoft
+               actually documents that you do to capture these.
+            */
+            data->keyboard_hook = SetWindowsHookEx(WH_KEYBOARD_LL, WIN_KeyboardHookProc, module, 0);
+        }
+    } else {
+        if (data->keyboard_hook) {
+            UnhookWindowsHookEx(data->keyboard_hook);
+            data->keyboard_hook = NULL;
+        }
+    }
+}
+
+void WIN_UpdateKeyboardHooks(SDL_VideoDevice *_this)
+{
+    for (SDL_Window *window = _this->windows; window; window = window->next) {
+        if (window->internal) {
+            WIN_UpdateKeyboardHook(window);
+        }
+    }
+}
+
 bool WIN_SetWindowKeyboardGrab(SDL_VideoDevice *_this, SDL_Window *window, bool grabbed)
 {
-    if (grabbed) {
-        WIN_GrabKeyboard(window);
-    } else {
-        WIN_UngrabKeyboard(window);
+    SDL_VideoData *videodata = _this->internal;
+    SDL_WindowData *data = window->internal;
+
+    if (grabbed == data->keyboard_grabbed) {
+        return true;
     }
 
+    data->keyboard_grabbed = grabbed;
+    if (grabbed) {
+        ++videodata->keyboard_grab_count;
+    } else {
+        --videodata->keyboard_grab_count;
+    }
+    if (WIN_UseRawKeyboardGrab(videodata)) {
+        WIN_UpdateRawInputEnabled(_this);
+    }
+    WIN_UpdateKeyboardHook(window);
     return true;
 }
 #endif // !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
