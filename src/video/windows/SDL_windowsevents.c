@@ -401,7 +401,7 @@ static void WIN_UpdateFocus(SDL_Window *window, bool expect_focus, LPPOINT pos)
         WIN_UpdateWindowICCProfile(data->window, true);
 
         // There's no notification when the SDR content brightness changes, so check it here
-        WIN_UpdateDisplaySDRWhiteLevels(SDL_GetVideoDevice());
+        WIN_UpdateDisplayHDRProperties(SDL_GetVideoDevice());
     } else {
         data->in_window_deactivation = true;
 
@@ -2094,6 +2094,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
 #endif
             return 0;
         }
+        if (wParam == (UINT_PTR)WIN_UpdateDisplayHDRProperties) {
+            KillTimer(hwnd, (UINT_PTR)WIN_UpdateDisplayHDRProperties);
+            WIN_UpdateDisplayHDRProperties(SDL_GetVideoDevice());
+            return 0;
+        }
     } break;
 
     case WM_EXITSIZEMOVE:
@@ -2417,6 +2422,9 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     {
         // Reacquire displays if any were added or removed
         WIN_RefreshDisplays(SDL_GetVideoDevice());
+
+        // The output may still be switching HDR on or off, so check the HDR properties again later
+        SetTimer(hwnd, (UINT_PTR)WIN_UpdateDisplayHDRProperties, 1000, NULL);
     } break;
 
     case WM_NCCALCSIZE:
