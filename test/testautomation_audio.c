@@ -48,6 +48,19 @@ static void SDLCALL audioTearDown(void *arg)
     SDLTest_AssertPass("Cleanup of test files completed");
 }
 
+static bool ShouldSkipAudioDriver(const char *audioDriver, const char *hint)
+{
+    if (hint) {
+        if (SDL_strcmp(audioDriver, hint) != 0) {
+            return true;
+        }
+    } else if (SDL_strcmp(audioDriver, "jack") == 0) {
+        // This fails if the audio server isn't running, so don't test it by default
+        return true;
+    }
+    return false;
+}
+
 #if 0  /* !!! FIXME: maybe update this? */
 /* Global counter for callback invocation */
 static int g_audio_testCallbackCounter;
@@ -113,7 +126,7 @@ static int SDLCALL audio_initQuitAudio(void *arg)
         SDLTest_Assert(audioDriver != NULL, "Audio driver name is not NULL");
         SDLTest_AssertCheck(audioDriver[0] != '\0', "Audio driver name is not empty; got: %s", audioDriver); /* NOLINT(clang-analyzer-core.NullDereference): Checked for NULL above */
 
-        if (hint && SDL_strcmp(audioDriver, hint) != 0) {
+        if (ShouldSkipAudioDriver(audioDriver, hint)) {
             continue;
         }
 
@@ -177,7 +190,7 @@ static int SDLCALL audio_initOpenCloseQuitAudio(void *arg)
         SDLTest_Assert(audioDriver != NULL, "Audio driver name is not NULL");
         SDLTest_AssertCheck(audioDriver[0] != '\0', "Audio driver name is not empty; got: %s", audioDriver); /* NOLINT(clang-analyzer-core.NullDereference): Checked for NULL above */
 
-        if (hint && SDL_strcmp(audioDriver, hint) != 0) {
+        if (ShouldSkipAudioDriver(audioDriver, hint)) {
             continue;
         }
 
@@ -268,7 +281,7 @@ static int SDLCALL audio_pauseUnpauseAudio(void *arg)
         SDLTest_Assert(audioDriver != NULL, "Audio driver name is not NULL");
         SDLTest_AssertCheck(audioDriver[0] != '\0', "Audio driver name is not empty; got: %s", audioDriver); /* NOLINT(clang-analyzer-core.NullDereference): Checked for NULL above */
 
-        if (hint && SDL_strcmp(audioDriver, hint) != 0) {
+        if (ShouldSkipAudioDriver(audioDriver, hint)) {
             continue;
         }
 
