@@ -178,6 +178,7 @@ static SDL_VideoDevice *Emscripten_CreateDevice(void)
     device->UpdateWindowFramebuffer = Emscripten_UpdateWindowFramebuffer;
     device->DestroyWindowFramebuffer = Emscripten_DestroyWindowFramebuffer;
 
+#ifdef SDL_VIDEO_OPENGL_ES2
     device->GL_LoadLibrary = Emscripten_GLES_LoadLibrary;
     device->GL_GetProcAddress = Emscripten_GLES_GetProcAddress;
     device->GL_UnloadLibrary = Emscripten_GLES_UnloadLibrary;
@@ -187,6 +188,7 @@ static SDL_VideoDevice *Emscripten_CreateDevice(void)
     device->GL_GetSwapInterval = Emscripten_GLES_GetSwapInterval;
     device->GL_SwapWindow = Emscripten_GLES_SwapWindow;
     device->GL_DestroyContext = Emscripten_GLES_DestroyContext;
+#endif
 
 #ifdef SDL_VIDEO_WEBGPU
     device->WGPU_CreateSurface = Emscripten_WGPU_CreateSurface;
@@ -455,10 +457,12 @@ static void Emscripten_PumpEvents(SDL_VideoDevice *_this)
         // we assume you've set a mainloop by the time you've called pumpevents, so we delay initial SetInterval changes until then.
         // otherwise you'll get a warning on the javascript console.
         pumpevents_has_run = true;
+#ifdef SDL_VIDEO_OPENGL_ES2
         if (pending_swap_interval >= 0) {
             Emscripten_GLES_SetSwapInterval(_this, pending_swap_interval);
             pending_swap_interval = -1;
         }
+#endif
     }
 }
 

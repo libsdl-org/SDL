@@ -20,7 +20,7 @@
 */
 #include "SDL_internal.h"
 
-#ifdef SDL_VIDEO_DRIVER_EMSCRIPTEN
+#if defined(SDL_VIDEO_DRIVER_EMSCRIPTEN) && defined(SDL_VIDEO_OPENGL_ES2)
 
 #include <emscripten/emscripten.h>
 #include <emscripten/html5_webgl.h>
@@ -170,4 +170,4 @@ bool Emscripten_GLES_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL
     return true;
 }
 
-#endif // SDL_VIDEO_DRIVER_EMSCRIPTEN
+#endif // SDL_VIDEO_DRIVER_EMSCRIPTEN && SDL_VIDEO_OPENGL_ES2
