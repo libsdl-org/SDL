@@ -2896,6 +2896,54 @@ static int SDLCALL surface_test16BitTo32Bit(void *arg)
     return TEST_COMPLETED;
 }
 
+static int SDLCALL surface_testYUVColorspaceConversion(void *arg)
+{
+    SDL_Colorspace colorspaces[] = {
+        SDL_COLORSPACE_BT601_LIMITED, SDL_COLORSPACE_BT709_LIMITED, SDL_COLORSPACE_JPEG
+    };
+    SDL_PixelFormat formats[] = {
+        SDL_PIXELFORMAT_YUY2, SDL_PIXELFORMAT_IYUV, SDL_PIXELFORMAT_NV12
+    };
+    SDL_Surface *rgb, *yuy2, *yuv, *expected, *actual;
+    SDL_Colorspace colorspace;
+    SDL_PixelFormat format;
+    int i, j, ret;
+
+    // Use a solid color so chroma subsampling doesn't affect the result
+    rgb = SDL_CreateSurface(8, 8, SDL_PIXELFORMAT_RGB24);
+    SDLTest_AssertCheck(rgb != NULL, "SDL_CreateSurface()");
+    ret = SDL_FillSurfaceRect(rgb, NULL, SDL_MapSurfaceRGB(rgb, 200, 50, 100));
+    SDLTest_AssertCheck(ret == true, "SDL_FillSurfaceRect()");
+
+    for (i = 0; i < SDL_arraysize(colorspaces); ++i) {
+        colorspace = colorspaces[i];
+
+        yuy2 = SDL_ConvertSurfaceAndColorspace(rgb, SDL_PIXELFORMAT_YUY2, NULL, colorspace, 0);
+        SDLTest_AssertCheck(yuy2 != NULL, "SDL_ConvertSurfaceAndColorspace()");
+        expected = SDL_ConvertSurface(yuy2, SDL_PIXELFORMAT_RGB24);
+        SDLTest_AssertCheck(expected != NULL, "SDL_ConvertSurface()");
+
+        for (j = 0; j < SDL_arraysize(formats); ++j) {
+            format = formats[j];
+
+            SDLTest_Log("Checking conversion from SDL_PIXELFORMAT_YUY2 to %s with colorspace 0x%.8x", SDL_GetPixelFormatName(format), colorspace);
+            yuv = SDL_ConvertSurface(yuy2, format);
+            SDLTest_AssertCheck(yuv != NULL, "SDL_ConvertSurface(), expected: non-NULL, got: %s", yuv ? "non-NULL" : SDL_GetError());
+            SDLTest_AssertCheck(SDL_GetSurfaceColorspace(yuv) == colorspace, "Validate colorspace, expected: 0x%.8x, got: 0x%.8x", colorspace, SDL_GetSurfaceColorspace(yuv));
+            actual = SDL_ConvertSurface(yuv, SDL_PIXELFORMAT_RGB24);
+            ret = SDLTest_CompareSurfaces(actual, expected, 0);
+            SDLTest_AssertCheck(ret == 0, "Validate result from SDLTest_CompareSurfaces, expected: 0, got: %i", ret);
+            SDL_DestroySurface(actual);
+            SDL_DestroySurface(yuv);
+        }
+        SDL_DestroySurface(expected);
+        SDL_DestroySurface(yuy2);
+    }
+    SDL_DestroySurface(rgb);
+
+    return TEST_COMPLETED;
+}
+
 
 /* ================= Test References ================== */
 
@@ -3040,6 +3088,10 @@ static const SDLTest_TestCaseReference surfaceTest16BitTo32Bit = {
     surface_test16BitTo32Bit, "surface_test16BitTo32Bit", "Test conversion from 16-bit to 32-bit pixels.", TEST_ENABLED
 };
 
+static const SDLTest_TestCaseReference surfaceTestYUVColorspaceConversion = {
+    surface_testYUVColorspaceConversion, "surface_testYUVColorspaceConversion", "Test that converting between YUV formats preserves the colorspace.", TEST_ENABLED
+};
+
 /* Sequence of Surface test cases */
 static const SDLTest_TestCaseReference *surfaceTests[] = {
     &surfaceTestInvalidFormat,
@@ -3077,6 +3129,7 @@ static const SDLTest_TestCaseReference *surfaceTests[] = {
     &surfaceTestPremultiplyAlpha,
     &surfaceTestScale,
     &surfaceTest16BitTo32Bit,
+    &surfaceTestYUVColorspaceConversion,
     NULL
 };
 

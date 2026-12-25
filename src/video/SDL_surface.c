@@ -2516,7 +2516,14 @@ SDL_Surface *SDL_ConvertSurfaceRect(SDL_Surface *surface, const SDL_Rect *rect, 
         return NULL;
     }
 
-    return SDL_ConvertSurfaceRectAndColorspace(surface, rect, format, NULL, SDL_GetDefaultColorspaceForFormat(format), surface->props);
+    SDL_Colorspace colorspace;
+    if (SDL_ISPIXELFORMAT_FOURCC(surface->format) && SDL_ISPIXELFORMAT_FOURCC(format)) {
+        // Converting between YUV formats keeps the source colorspace
+        colorspace = surface->colorspace;
+    } else {
+        colorspace = SDL_GetDefaultColorspaceForFormat(format);
+    }
+    return SDL_ConvertSurfaceRectAndColorspace(surface, rect, format, NULL, colorspace, surface->props);
 }
 
 SDL_Surface *SDL_ConvertSurface(SDL_Surface *surface, SDL_PixelFormat format)
