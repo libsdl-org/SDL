@@ -343,6 +343,37 @@ static void WIN_CheckAsyncMouseRelease(Uint64 timestamp, SDL_WindowData *data)
     data->mouse_button_flags = (WPARAM)-1;
 }
 
+// The keyboard state is reset when we lose focus, so pick up the lock state and any modifiers that are still held when focus returns.
+static void WIN_ReconcileKeyboardState(Uint64 timestamp)
+{
+    static const struct
+    {
+        int vk;
+        Uint16 rawcode;
+        SDL_Scancode scancode;
+    } modifiers[] = {
+        { VK_LSHIFT, 0x002a, SDL_SCANCODE_LSHIFT },
+        { VK_RSHIFT, 0x0036, SDL_SCANCODE_RSHIFT },
+        { VK_LCONTROL, 0x001d, SDL_SCANCODE_LCTRL },
+        { VK_RCONTROL, 0xe01d, SDL_SCANCODE_RCTRL },
+        { VK_LMENU, 0x0038, SDL_SCANCODE_LALT },
+        { VK_RMENU, 0xe038, SDL_SCANCODE_RALT },
+        { VK_LWIN, 0xe05b, SDL_SCANCODE_LGUI },
+        { VK_RWIN, 0xe05c, SDL_SCANCODE_RGUI },
+    };
+
+    SDL_ToggleModState(SDL_KMOD_CAPS, (GetKeyState(VK_CAPITAL) & 0x0001) ? true : false);
+    SDL_ToggleModState(SDL_KMOD_NUM, (GetKeyState(VK_NUMLOCK) & 0x0001) ? true : false);
+    SDL_ToggleModState(SDL_KMOD_SCROLL, (GetKeyState(VK_SCROLL) & 0x0001) ? true : false);
+
+    const bool *keystate = SDL_GetKeyboardState(NULL);
+    for (int i = 0; i < SDL_arraysize(modifiers); ++i) {
+        if (!keystate[modifiers[i].scancode] && (GetAsyncKeyState(modifiers[i].vk) & 0x8000)) {
+            SDL_SendKeyboardKey(timestamp, SDL_GLOBAL_KEYBOARD_ID, modifiers[i].rawcode, modifiers[i].scancode, true);
+        }
+    }
+}
+
 static void WIN_UpdateFocus(SDL_Window *window, bool expect_focus, LPPOINT pos)
 {
     SDL_WindowData *data = window->internal;
@@ -386,17 +417,12 @@ static void WIN_UpdateFocus(SDL_Window *window, bool expect_focus, LPPOINT pos)
             SDL_SendMouseMotion(WIN_GetEventTimestamp(), window, SDL_GLOBAL_MOUSE_ID, false, (float)cursorPos.x, (float)cursorPos.y);
         }
 
-        WIN_CheckAsyncMouseRelease(WIN_GetEventTimestamp(), data);
+        Uint64 timestamp = WIN_GetEventTimestamp();
+        WIN_CheckAsyncMouseRelease(timestamp, data);
+        WIN_ReconcileKeyboardState(timestamp);
         WIN_UpdateClipCursor(window);
 
-        /*
-         * FIXME: Update keyboard state
-         */
         WIN_CheckClipboardUpdate(data->videodata);
-
-        SDL_ToggleModState(SDL_KMOD_CAPS, (GetKeyState(VK_CAPITAL) & 0x0001) ? true : false);
-        SDL_ToggleModState(SDL_KMOD_NUM, (GetKeyState(VK_NUMLOCK) & 0x0001) ? true : false);
-        SDL_ToggleModState(SDL_KMOD_SCROLL, (GetKeyState(VK_SCROLL) & 0x0001) ? true : false);
 
         WIN_UpdateWindowICCProfile(data->window, true);
 
