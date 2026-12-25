@@ -1327,7 +1327,7 @@ static void pointer_handle_frame(void *data, struct wl_pointer *pointer)
     }
 
     if (seat->pointer.pending_frame.have_absolute) {
-        pointer_dispatch_absolute_motion(seat, seat->pointer.pending_frame.have_warp);
+        pointer_dispatch_absolute_motion(seat, seat->pointer.pending_frame.have_warp || seat->pointer.locked_pointer);
     }
 
     if (seat->pointer.pending_frame.have_relative) {
