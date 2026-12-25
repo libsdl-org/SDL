@@ -544,11 +544,13 @@ static bool PIPEWIRECAMERA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
                     PW_KEY_TARGET_OBJECT, device->name,
                     NULL);
     if (props == NULL) {
+        PIPEWIRE_pw_thread_loop_unlock(hotplug.loop);
         return false;
     }
 
     device->hidden->stream = PIPEWIRE_pw_stream_new(hotplug.core, "SDL PipeWire Camera", props);
     if (device->hidden->stream == NULL) {
+        PIPEWIRE_pw_thread_loop_unlock(hotplug.loop);
         return false;
     }
 
@@ -581,6 +583,7 @@ static bool PIPEWIRECAMERA_OpenDevice(SDL_Camera *device, SDL_CameraSpec *spec)
                                     PW_STREAM_FLAG_AUTOCONNECT |
                                     PW_STREAM_FLAG_MAP_BUFFERS,
                                     params, n_params)) < 0) {
+        PIPEWIRE_pw_thread_loop_unlock(hotplug.loop);
         return false;
     }
 
