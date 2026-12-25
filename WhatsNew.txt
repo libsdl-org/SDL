@@ -152,6 +152,9 @@ Xbox:
 Apple:
 * Added SDL_HINT_AUDIO_DUCK_OTHERS to control whether this application audio stream should duck other audio on Apple platforms (default 0)
 
+macOS:
+* Added SDL_PROP_WINDOW_COCOA_VIEW_POINTER to get the view used for SDL content
+
 tvOS:
 * Added SDL_HINT_APPLE_TV_REMOTE_SWIPE_GESTURES to control whether the Apple TV remote's touchpad swipe gesture recognizers are installed (default 1)
 
