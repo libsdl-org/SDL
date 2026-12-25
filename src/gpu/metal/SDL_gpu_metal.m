@@ -1124,6 +1124,21 @@ static SDL_GPUComputePipeline *METAL_CreateComputePipeline(
             SET_ERROR_AND_RETURN("Creating compute pipeline failed: %s", [[error description] UTF8String], NULL);
         }
 
+        /* The pipeline's thread limit can be lower than the requested threadcount,
+         * and Metal silently ignores dispatches that exceed it.
+         */
+        Uint64 maxThreads = (Uint64)handle.maxTotalThreadsPerThreadgroup;
+        Uint64 threadcountXY = (Uint64)createinfo->threadcount_x * (Uint64)createinfo->threadcount_y;
+
+        if (createinfo->threadcount_z > 0 && threadcountXY > maxThreads / createinfo->threadcount_z) {
+            SDL_SetError("Compute threadcount (%ux%ux%u) exceeds the pipeline's maximum of %" SDL_PRIu64,
+                         createinfo->threadcount_x, createinfo->threadcount_y, createinfo->threadcount_z, maxThreads);
+            if (renderer->debugMode) {
+                SDL_LogError(SDL_LOG_CATEGORY_GPU, "%s", SDL_GetError());
+            }
+            return NULL;
+        }
+
         pipeline = SDL_calloc(1, sizeof(MetalComputePipeline));
         pipeline->handle = handle;
         pipeline->header.numSamplers = createinfo->num_samplers;
