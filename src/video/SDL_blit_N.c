@@ -2596,14 +2596,15 @@ static void SDL_TARGETING("sse4.1") Blit8888to8888PixelSwizzleSSE41(SDL_BlitInfo
         }
 
         for (; i < width; ++i) {
-            Uint32 src32 = *(Uint32 *)src;
+            Uint32 src32;
             Uint32 dst32;
+            SDL_memcpy(&src32, src, sizeof(src32));
             if (fill_alpha) {
                 SWIZZLE_8888_DST_ALPHA(src32, dst32, srcfmt, dstfmt, dstAmask);
             } else {
                 SWIZZLE_8888_SRC_ALPHA(src32, dst32, srcfmt, dstfmt);
             }
-            *(Uint32 *)dst = dst32;
+            SDL_memcpy(dst, &dst32, sizeof(dst32));
             src += 4;
             dst += 4;
         }
@@ -2671,14 +2672,15 @@ static void SDL_TARGETING("avx2") Blit8888to8888PixelSwizzleAVX2(SDL_BlitInfo *i
         }
 
         for (; i < width; ++i) {
-            Uint32 src32 = *(Uint32 *)src;
+            Uint32 src32;
             Uint32 dst32;
+            SDL_memcpy(&src32, src, sizeof(src32));
             if (fill_alpha) {
                 SWIZZLE_8888_DST_ALPHA(src32, dst32, srcfmt, dstfmt, dstAmask);
             } else {
                 SWIZZLE_8888_SRC_ALPHA(src32, dst32, srcfmt, dstfmt);
             }
-            *(Uint32 *)dst = dst32;
+            SDL_memcpy(dst, &dst32, sizeof(dst32));
             src += 4;
             dst += 4;
         }
