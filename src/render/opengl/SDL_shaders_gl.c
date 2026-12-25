@@ -490,7 +490,7 @@ static void DestroyShaderProgram(GL_ShaderContext *ctx, GL_ShaderData *data)
     ctx->glDeleteObjectARB(data->program);
 }
 
-GL_ShaderContext *GL_CreateShaderContext(void)
+GL_ShaderContext *GL_CreateShaderContext(SDL_bool use_texture_rectangle)
 {
     GL_ShaderContext *ctx;
     SDL_bool shaders_supported;
@@ -501,11 +501,8 @@ GL_ShaderContext *GL_CreateShaderContext(void)
         return NULL;
     }
 
-    if (!SDL_GL_ExtensionSupported("GL_ARB_texture_non_power_of_two") &&
-        (SDL_GL_ExtensionSupported("GL_ARB_texture_rectangle") ||
-         SDL_GL_ExtensionSupported("GL_EXT_texture_rectangle"))) {
-        ctx->GL_ARB_texture_rectangle_supported = SDL_TRUE;
-    }
+    /* The shaders have to match the texture target the renderer picked */
+    ctx->GL_ARB_texture_rectangle_supported = use_texture_rectangle;
 
     /* Check for shader support */
     shaders_supported = SDL_FALSE;
