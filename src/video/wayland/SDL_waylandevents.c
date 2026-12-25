@@ -3306,7 +3306,7 @@ static void DestroyTablet(Wayland_Seat *seat, bool shutting_down)
 
     Wayland_Tablet *tablet, *tablet_temp;
     wl_list_for_each_safe (tablet, tablet_temp, &seat->tablet.tablet_list, link) {
-        zwp_tablet_v2_destroy(tablet_temp->wl_tablet);
+        zwp_tablet_v2_destroy(tablet->wl_tablet);
         WAYLAND_wl_list_remove(&tablet->link);
         SDL_free(tablet);
     }
