@@ -410,6 +410,16 @@ static SDL_WindowEraseBackgroundMode GetEraseBackgroundModeHint(void)
     return (SDL_WindowEraseBackgroundMode)mode;
 }
 
+static void WIN_UpdateCornerRoundingForHWND(SDL_VideoDevice *_this, HWND hwnd, DWM_WINDOW_CORNER_PREFERENCE cornerPref)
+{
+#if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
+    SDL_VideoData *videodata = _this->internal;
+    if (videodata->DwmSetWindowAttribute && WIN_IsWindows11OrGreater()) {
+        videodata->DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof(cornerPref));
+    }
+#endif
+}
+
 static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, HWND hwnd, HWND parent)
 {
     SDL_VideoData *videodata = _this->internal;
@@ -755,6 +765,7 @@ bool WIN_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
     } else {
         DWORD style = STYLE_BASIC;
         DWORD styleEx = 0;
+        int corner_preference;
         int x, y;
         int w, h;
 
@@ -766,6 +777,18 @@ bool WIN_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
 
         style |= GetWindowStyle(window);
         styleEx |= (DWORD)SDL_GetNumberProperty(create_props, SDL_PROP_WINDOW_CREATE_WIN32_STYLE_EX_NUMBER, GetWindowStyleEx(window));
+
+        corner_preference = (int)SDL_GetNumberProperty(create_props, SDL_PROP_WINDOW_CREATE_WIN32_CORNER_PREFERENCE_NUMBER, DWMWCP_DEFAULT);
+        switch (corner_preference) {
+        case DWMWCP_DEFAULT:
+        case DWMWCP_DONOTROUND:
+        case DWMWCP_ROUND:
+        case DWMWCP_ROUNDSMALL:
+            break;
+        default:
+            corner_preference = DWMWCP_DEFAULT;
+            break;
+        }
 
         // Figure out what the window area will be
         WIN_ConstrainPopup(window, false);
@@ -779,6 +802,8 @@ bool WIN_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
 
         WIN_UpdateDarkModeForHWND(hwnd);
 
+        WIN_UpdateCornerRoundingForHWND(_this, hwnd, (DWM_WINDOW_CORNER_PREFERENCE)corner_preference);
+
         WIN_PumpEventsForHWND(_this, hwnd);
 
         if (!SetupWindowData(_this, window, hwnd, parent)) {
@@ -788,6 +813,9 @@ bool WIN_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properties
             }
             return false;
         }
+
+        // Ensure that the external HWND is not affected
+        window->internal->corner_preference = corner_preference;
 
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
         // Ensure that the IME isn't active on the new window until explicitly requested.
@@ -1368,16 +1396,6 @@ void WIN_RestoreWindow(SDL_VideoDevice *_this, SDL_Window *window)
     }
 }
 
-static void WIN_UpdateCornerRoundingForHWND(SDL_VideoDevice *_this, HWND hwnd, DWM_WINDOW_CORNER_PREFERENCE cornerPref)
-{
-#if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
-    SDL_VideoData *videodata = _this->internal;
-    if (videodata->DwmSetWindowAttribute && WIN_IsWindows11OrGreater()) {
-        videodata->DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof(cornerPref));
-    }
-#endif
-}
-
 static void WIN_UpdateBorderColorForHWND(SDL_VideoDevice *_this, HWND hwnd, COLORREF colorRef)
 {
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
@@ -1456,7 +1474,7 @@ SDL_FullscreenResult WIN_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window 
     } else {
         BOOL menu;
 
-        WIN_UpdateCornerRoundingForHWND(_this, hwnd, DWMWCP_DEFAULT);
+        WIN_UpdateCornerRoundingForHWND(_this, hwnd, (DWM_WINDOW_CORNER_PREFERENCE)data->corner_preference);
         WIN_UpdateBorderColorForHWND(_this, hwnd, DWMWA_COLOR_DEFAULT);
 
         /* Restore window-maximization state, as applicable.
