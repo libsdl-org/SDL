@@ -22,6 +22,8 @@ In the past, iOS devices were always an ARM variant processor, and the simulator
 
 The xcframework target builds into a Products directory alongside the SDL.xcodeproj file, as SDL3.xcframework. This can be brought in to any iOS project and will function properly for both simulator and device, no matter their CPUs. Note that Intel Macs cannot cross-compile for Apple Silicon Macs. If you need AS compatibility, perform this build on an Apple Silicon Mac.
 
+By default the xcframework includes macOS, iOS and tvOS, leaving out any platform whose support isn't installed in Xcode. To choose the platforms yourself, set SDL_XCFRAMEWORK_PLATFORMS to a list of macOS, iOS, tvOS and visionOS, e.g. `cd Xcode/SDL; xcodebuild -scheme SDL3.xcframework SDL_XCFRAMEWORK_PLATFORMS="macOS iOS"`
+
 This target requires Xcode 11 or later. The target will simply fail to build if attempted on older Xcodes.
 
 In addition, on Apple platforms, main() cannot be in a dynamically loaded library.
