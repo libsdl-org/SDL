@@ -35,8 +35,6 @@
 #define USE_OPENGL32 1     /* use native windows opengl32 */
 #endif
 
-#ifndef SDL_PLATFORM_IOS  /* No OpenGL on iOS. */
-
 /*
  * Mesa 3-D graphics library
  *
@@ -3099,7 +3097,5 @@ typedef void (APIENTRYP PFNGLMULTITEXCOORD4SVARBPROC) (GLenum target, const GLsh
 #endif
 
 #endif /* __gl_h_ */
-
-#endif /* !SDL_PLATFORM_IOS */
 
 #endif /* SDL_opengl_h_ */
