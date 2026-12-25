@@ -34,6 +34,7 @@
 #include <spa/pod/iter.h>
 #include <spa/param/video/raw.h>
 #include <spa/param/video/format.h>
+#include <spa/param/buffers.h>
 #include <spa/utils/result.h>
 #include <spa/utils/json.h>
 
@@ -100,6 +101,7 @@ static void (*PIPEWIRE_pw_stream_add_listener)(struct pw_stream *stream, struct 
 static void (*PIPEWIRE_pw_stream_destroy)(struct pw_stream *);
 static int (*PIPEWIRE_pw_stream_connect)(struct pw_stream *, enum pw_direction, uint32_t, enum pw_stream_flags,
                                          const struct spa_pod **, uint32_t);
+static int (*PIPEWIRE_pw_stream_update_params)(struct pw_stream *, const struct spa_pod **, uint32_t);
 static enum pw_stream_state (*PIPEWIRE_pw_stream_get_state)(struct pw_stream *stream, const char **error);
 static struct pw_buffer *(*PIPEWIRE_pw_stream_dequeue_buffer)(struct pw_stream *);
 static int (*PIPEWIRE_pw_stream_queue_buffer)(struct pw_stream *, struct pw_buffer *);
@@ -205,6 +207,7 @@ static bool load_pipewire_syms(void)
     SDL_PIPEWIRE_SYM(pw_stream_add_listener);
     SDL_PIPEWIRE_SYM(pw_stream_destroy);
     SDL_PIPEWIRE_SYM(pw_stream_connect);
+    SDL_PIPEWIRE_SYM(pw_stream_update_params);
     SDL_PIPEWIRE_SYM(pw_stream_get_state);
     SDL_PIPEWIRE_SYM(pw_stream_dequeue_buffer);
     SDL_PIPEWIRE_SYM(pw_stream_queue_buffer);
@@ -429,6 +432,7 @@ struct SDL_PrivateCameraData
 {
     struct pw_stream *stream;
     struct spa_hook stream_listener;
+    SDL_AtomicInt permission_result;  // 1 success, -1 failed, 0 no change
 
     struct pw_array buffers;
 };
@@ -441,12 +445,21 @@ static void on_process(void *data)
 static void on_stream_state_changed(void *data, enum pw_stream_state old,
                 enum pw_stream_state state, const char *error)
 {
+    // Note that we can't call SDL_CameraPermissionOutcome() here.
+    // We're holding the loop lock and would lock the device->lock,
+    // while the camera thread holds device->lock while locking the loop lock,
+    // so we'll note the result and update from WaitDevice() instead.
     SDL_Camera *device = data;
     switch (state) {
     case PW_STREAM_STATE_UNCONNECTED:
         break;
     case PW_STREAM_STATE_STREAMING:
-        SDL_CameraPermissionOutcome(device, true);
+        SDL_SetAtomicInt(&device->hidden->permission_result, 1);
+        PIPEWIRE_pw_thread_loop_signal(hotplug.loop, false);
+        break;
+    case PW_STREAM_STATE_ERROR:
+        SDL_SetAtomicInt(&device->hidden->permission_result, -1);
+        PIPEWIRE_pw_thread_loop_signal(hotplug.loop, false);
         break;
     default:
         break;
@@ -455,6 +468,28 @@ static void on_stream_state_changed(void *data, enum pw_stream_state old,
 
 static void on_stream_param_changed(void *data, uint32_t id, const struct spa_pod *param)
 {
+    SDL_Camera *device = data;
+    const struct spa_pod *params[1];
+    uint8_t buffer[PW_POD_BUFFER_LENGTH];
+    struct spa_pod_builder b = SPA_POD_BUILDER_INIT(buffer, sizeof(buffer));
+
+    if (param == NULL || id != SPA_PARAM_Format) {
+        return;
+    }
+
+    // Once the format is negotiated, we have to answer with the buffer layout we accept,
+    // otherwise some producers (e.g. PipeWire's V4L2 source) fail buffer negotiation and
+    // the stream never starts. We read the buffer memory directly, so only accept memory
+    // that can be mapped into our address space.
+    params[0] = spa_pod_builder_add_object(&b,
+                    SPA_TYPE_OBJECT_ParamBuffers, SPA_PARAM_Buffers,
+                    SPA_PARAM_BUFFERS_buffers, SPA_POD_CHOICE_RANGE_Int(8, 2, 64),
+                    SPA_PARAM_BUFFERS_blocks, SPA_POD_Int(1),
+                    SPA_PARAM_BUFFERS_size, SPA_POD_CHOICE_RANGE_Int(0, 0, INT32_MAX),
+                    SPA_PARAM_BUFFERS_stride, SPA_POD_CHOICE_RANGE_Int(0, 0, INT32_MAX),
+                    SPA_PARAM_BUFFERS_dataType, SPA_POD_CHOICE_FLAGS_Int((1 << SPA_DATA_MemPtr) | (1 << SPA_DATA_MemFd)));
+
+    PIPEWIRE_pw_stream_update_params(device->hidden->stream, params, 1);
 }
 
 static void on_add_buffer(void *data, struct pw_buffer *buffer)
@@ -576,6 +611,16 @@ static bool PIPEWIRECAMERA_WaitDevice(SDL_Camera *device)
     PIPEWIRE_pw_thread_loop_lock(hotplug.loop);
     PIPEWIRE_pw_thread_loop_timed_wait(hotplug.loop, 1);  // if this hangs for a full second and still doesn't have a frame, we will return SDL_CAMERA_FRAME_SKIP and that's that, but we won't hang forever if no events ever arrive.
     PIPEWIRE_pw_thread_loop_unlock(hotplug.loop);
+
+    int permission_result = SDL_SetAtomicInt(&device->hidden->permission_result, 0);
+    if (permission_result != 0) {
+        if (permission_result > 0) {
+            SDL_CameraPermissionOutcome(device, true);
+        } else {
+            // There was an error, pretend permission was denied so the application knows it won't be getting frames
+            SDL_CameraPermissionOutcome(device, false);
+        }
+    }
     return true;
 }
 
