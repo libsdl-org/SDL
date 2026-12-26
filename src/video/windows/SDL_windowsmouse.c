@@ -760,7 +760,7 @@ static void WIN_ApplySystemScale(void *internal, Uint64 timestamp, SDL_Window *w
     Uint64 *ys = data->ys;
     Uint64 absx = SDL_abs(ix);
     Uint64 absy = SDL_abs(iy);
-    Uint64 speed = SDL_min(absx, absy) + (SDL_max(absx, absy) << 1); // super cursed approximation used by Windows
+    Sint64 speed = SDL_min(absx, absy) + (SDL_max(absx, absy) << 1); // super cursed approximation used by Windows
     if (speed == 0) {
         return;
     }
@@ -768,7 +768,7 @@ static void WIN_ApplySystemScale(void *internal, Uint64 timestamp, SDL_Window *w
     int i, j, k;
     for (i = 1; i < 5; i++) {
         j = i;
-        if (speed < xs[j]) {
+        if (speed < (Sint64)xs[j]) {
             break;
         }
     }
