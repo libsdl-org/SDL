@@ -122,7 +122,12 @@ typedef enum SDL_FlipMode
  * remaining bytes to reach the pitch are used as padding to reach a desired
  * alignment, and have undefined contents.
  *
- * Pixel data must be aligned in memory for its pixel format: for formats with 2 bytes per pixel, the pixels pointer and pitch must be multiples of 2, and for formats with 4 or more bytes per pixel, they must be multiples of 4. SDL_PIXELFORMAT_RGB24 and SDL_PIXELFORMAT_BGR24 have no alignment requirement, but are slower to access. Surfaces created by SDL always meet these alignment requirements.
+ * Pixel data must be aligned in memory for its pixel format: for formats with
+ * 2 bytes per pixel, the pixels pointer and pitch must be multiples of 2, and
+ * for formats with 4 or more bytes per pixel, they must be multiples of 4.
+ * SDL_PIXELFORMAT_RGB24 and SDL_PIXELFORMAT_BGR24 have no alignment
+ * requirement, but are slower to access. Surfaces created by SDL always meet
+ * these alignment requirements.
  *
  * When a surface holds YUV format data, the planes are assumed to be
  * contiguous without padding between them, e.g. a 32x32 surface in NV12
