@@ -79,6 +79,7 @@
 - (BOOL)canBecomeKeyWindow;
 - (BOOL)canBecomeMainWindow;
 - (void)sendEvent:(NSEvent *)event;
+- (void)keyDown:(NSEvent *)event;
 - (void)doCommandBySelector:(SEL)aSelector;
 
 // Handle drag-and-drop of files onto the SDL window.
@@ -152,6 +153,13 @@
     if ([delegate isMoving]) {
         [delegate windowDidFinishMoving];
     }
+}
+
+// Key events are handled in SDL3Application sendEvent:
+// We have a dummy keyDown event handler here so keys are handled instead of
+// being passed to noResponderFor:, which spends 40 ms loading a beep sound.
+- (void)keyDown:(NSEvent *)event
+{
 }
 
 /* We'll respond to selectors by doing nothing so we don't beep.
