@@ -1675,14 +1675,10 @@ static bool SetDrawState(SDL_Renderer *renderer, const SDL_RenderCommand *cmd, c
         }
 
         // Set Scissor Rect Validation: w/h must be <= render pass
+        id<MTLTexture> mtlpasstexture = data.mtlpassdesc.colorAttachments[0].texture;
         SDL_zero(output);
-
-        if (renderer->target) {
-            output.w = renderer->target->w;
-            output.h = renderer->target->h;
-        } else {
-            METAL_GetOutputSize(renderer, &output.w, &output.h);
-        }
+        output.w = (int)mtlpasstexture.width;
+        output.h = (int)mtlpasstexture.height;
 
         if (!SDL_GetRectIntersection(&output, &clip, &clip)) {
             SDL_zero(clip);
