@@ -27,6 +27,7 @@
 #include "SDL_x11mouse.h"
 #include "SDL_x11xinput2.h"
 #include "SDL_x11xtest.h"
+#include "SDL_x11xfixes.h"
 #include "../SDL_video_c.h"
 #include "../../events/SDL_mouse_c.h"
 
@@ -432,20 +433,20 @@ static void X11_WarpMouseInternal(Window xwindow, float x, float y)
 
 static bool X11_WarpMouse(SDL_Window *window, float x, float y)
 {
-    SDL_WindowData *data = window->internal;
-
-    if (X11_WarpMouseXTest(SDL_GetVideoDevice(), window, x, y)) {
-        return true;
-    }
-
 #ifdef SDL_VIDEO_DRIVER_X11_XFIXES
-    // If we have no barrier, we need to warp
-    if (data->pointer_barrier_active == false) {
-        X11_WarpMouseInternal(data->xwindow, x, y);
+    // Warps bypass the pointer barriers, so keep the pointer inside the confinement area
+    SDL_WindowData *data = window->internal;
+    SDL_Rect area;
+
+    if (data->barrier[0] && X11_GetConfinementArea(window, &data->barrier_rect, &area)) {
+        x = SDL_clamp(x, (float)area.x, (float)(area.x + area.w - 1));
+        y = SDL_clamp(y, (float)area.y, (float)(area.y + area.h - 1));
     }
-#else
-    X11_WarpMouseInternal(data->xwindow, x, y);
 #endif
+
+    if (!X11_WarpMouseXTest(SDL_GetVideoDevice(), window, x, y)) {
+        X11_WarpMouseInternal(window->internal->xwindow, x, y);
+    }
     return true;
 }
 

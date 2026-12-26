@@ -104,6 +104,12 @@ bool X11_SetWindowMouseRect(SDL_VideoDevice *_this, SDL_Window *window)
     return true;
 }
 
+bool X11_GetConfinementArea(SDL_Window *window, const SDL_Rect *rect, SDL_Rect *area)
+{
+    const SDL_Rect client = { 0, 0, window->w, window->h };
+    return SDL_GetRectIntersection(rect, &client, area);
+}
+
 bool X11_ConfineCursorWithFlags(SDL_VideoDevice *_this, SDL_Window *window, const SDL_Rect *rect, int flags)
 {
     /* Yaakuro: For some reason Xfixes when confining inside a rect where the
@@ -128,23 +134,26 @@ bool X11_ConfineCursorWithFlags(SDL_VideoDevice *_this, SDL_Window *window, cons
     /* If user did not specify an area to confine, destroy the barrier that was/is assigned to
      * this window it was assigned */
     if (rect) {
+        SDL_Rect area, bounds;
+        int window_x, window_y;
         int x1, y1, x2, y2;
-        SDL_Rect bounds;
-        SDL_GetWindowPosition(window, &bounds.x, &bounds.y);
-        SDL_GetWindowSize(window, &bounds.w, &bounds.h);
 
-        /** Negative values are not allowed. Clip values relative to the specified window. */
-        x1 = bounds.x + SDL_max(rect->x, 0);
-        y1 = bounds.y + SDL_max(rect->y, 0);
-        x2 = SDL_min(bounds.x + rect->x + rect->w, bounds.x + bounds.w);
-        y2 = SDL_min(bounds.y + rect->y + rect->h, bounds.y + bounds.h);
+        wdata->barrier_rect = *rect;
 
-        if ((wdata->barrier_rect.x != rect->x) ||
-            (wdata->barrier_rect.y != rect->y) ||
-            (wdata->barrier_rect.w != rect->w) ||
-            (wdata->barrier_rect.h != rect->h)) {
-            wdata->barrier_rect = *rect;
+        // User activated the confinement for this window. We use this later to reactivate
+        // the confinement if it got deactivated by FocusOut or UnmapNotify
+        wdata->pointer_barrier_active = true;
+
+        // If the area doesn't overlap the window there's nothing to confine to
+        if (!X11_GetConfinementArea(window, rect, &area)) {
+            return true;
         }
+
+        SDL_GetWindowPosition(window, &window_x, &window_y);
+        x1 = window_x + area.x;
+        y1 = window_y + area.y;
+        x2 = x1 + area.w;
+        y2 = y1 + area.h;
 
         // Use the display bounds to ensure the barriers don't have corner gaps
         SDL_GetDisplayBounds(SDL_GetDisplayForWindow(window), &bounds);
@@ -174,14 +183,24 @@ bool X11_ConfineCursorWithFlags(SDL_VideoDevice *_this, SDL_Window *window, cons
                                                            BarrierNegativeY,
                                                            0, NULL);
 
+        // The barriers only keep the pointer from leaving the area, they don't pull it in,
+        // so warp it to the closest point inside, like other platforms.
+        {
+            Window root, child;
+            int root_x, root_y;
+            SDL_Point pos;
+            unsigned int mask;
+
+            if (X11_XQueryPointer(data->display, wdata->xwindow, &root, &child, &root_x, &root_y, &pos.x, &pos.y, &mask) &&
+                !SDL_PointInRect(&pos, &area)) {
+                SDL_PerformWarpMouseInWindow(window, (float)pos.x, (float)pos.y, false);
+            }
+        }
+
         X11_XFlush(data->display);
 
         // Lets remember current active confined window.
         data->active_cursor_confined_window = window;
-
-        /* User activated the confinement for this window. We use this later to reactivate
-         * the confinement if it got deactivated by FocusOut or UnmapNotify */
-        wdata->pointer_barrier_active = true;
     } else {
         X11_DestroyPointerBarrier(_this, window);
 

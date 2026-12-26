@@ -31,6 +31,7 @@
 extern void X11_InitXfixes(SDL_VideoDevice *_this);
 extern bool X11_XfixesIsInitialized(void);
 extern bool X11_SetWindowMouseRect(SDL_VideoDevice *_this, SDL_Window *window);
+extern bool X11_GetConfinementArea(SDL_Window *window, const SDL_Rect *rect, SDL_Rect *area);
 extern bool X11_ConfineCursorWithFlags(SDL_VideoDevice *_this, SDL_Window *window, const SDL_Rect *rect, int flags);
 extern void X11_DestroyPointerBarrier(SDL_VideoDevice *_this, SDL_Window *window);
 extern int X11_GetXFixesSelectionNotifyEvent(void);
