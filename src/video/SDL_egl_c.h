@@ -89,6 +89,7 @@ typedef struct SDL_EGL_VideoData
     PFNEGLDESTROYSURFACEPROC eglDestroySurface;
     PFNEGLMAKECURRENTPROC eglMakeCurrent;
     PFNEGLSWAPBUFFERSPROC eglSwapBuffers;
+    PFNEGLQUERYSURFACEPROC eglQuerySurface;
     PFNEGLSWAPINTERVALPROC eglSwapInterval;
     PFNEGLQUERYSTRINGPROC eglQueryString;
     PFNEGLGETCONFIGATTRIBPROC eglGetConfigAttrib;
@@ -142,6 +143,7 @@ extern bool SDL_EGL_InitializeOffscreen(SDL_VideoDevice *_this, int device);
 extern SDL_GLContext SDL_EGL_CreateContext(SDL_VideoDevice *_this, EGLSurface egl_surface);
 extern bool SDL_EGL_MakeCurrent(SDL_VideoDevice *_this, EGLSurface egl_surface, SDL_GLContext context);
 extern bool SDL_EGL_SwapBuffers(SDL_VideoDevice *_this, EGLSurface egl_surface);
+extern bool SDL_EGL_GetSurfaceSize(SDL_VideoDevice *_this, EGLSurface egl_surface, int *w, int *h);
 
 // SDL Error-reporting
 extern bool SDL_EGL_SetErrorEx(const char *message, const char *eglFunctionName, EGLint eglErrorCode);

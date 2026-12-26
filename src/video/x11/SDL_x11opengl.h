@@ -90,6 +90,7 @@ extern bool X11_GL_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window,
 extern bool X11_GL_SetSwapInterval(SDL_VideoDevice *_this, int interval);
 extern bool X11_GL_GetSwapInterval(SDL_VideoDevice *_this, int *interval);
 extern bool X11_GL_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window);
+extern bool X11_GL_GetDrawableSize(SDL_VideoDevice *_this, SDL_Window *window, int *w, int *h);
 extern bool X11_GL_DestroyContext(SDL_VideoDevice *_this, SDL_GLContext context);
 
 #endif // SDL_VIDEO_OPENGL_GLX

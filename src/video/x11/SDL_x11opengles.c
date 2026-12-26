@@ -55,6 +55,7 @@ bool X11_GLES_LoadLibrary(SDL_VideoDevice *_this, const char *path)
         _this->GL_SetSwapInterval = X11_GL_SetSwapInterval;
         _this->GL_GetSwapInterval = X11_GL_GetSwapInterval;
         _this->GL_SwapWindow = X11_GL_SwapWindow;
+        _this->GL_GetDrawableSize = X11_GL_GetDrawableSize;
         _this->GL_DestroyContext = X11_GL_DestroyContext;
         return X11_GL_LoadLibrary(_this, path);
 #else
@@ -153,6 +154,17 @@ bool X11_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
 #endif /* SDL_VIDEO_DRIVER_X11_XSYNC */
 
     return ret;
+}
+
+// The window size SDL knows about lags behind the server when a resize is in
+// flight, so ask EGL for the actual size of the surface.
+bool X11_GLES_GetDrawableSize(SDL_VideoDevice *_this, SDL_Window *window, int *w, int *h)
+{
+    if (!X11_IsWindowResizing(window)) {
+        // Avoid a round trip if the drawable size isn't changing
+        return false;
+    }
+    return SDL_EGL_GetSurfaceSize(_this, window->internal->egl_surface, w, h);
 }
 
 SDL_EGL_MakeCurrent_impl(X11)

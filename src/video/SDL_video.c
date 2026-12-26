@@ -5864,6 +5864,21 @@ bool SDL_GL_GetSwapInterval(int *interval)
     }
 }
 
+bool SDL_GL_GetDrawableSizeInPixels(SDL_Window *window, int *w, int *h)
+{
+    CHECK_WINDOW_MAGIC(window, false);
+
+    if (!(window->flags & SDL_WINDOW_OPENGL)) {
+        return SDL_SetError(NOT_AN_OPENGL_WINDOW);
+    }
+
+    if (_this->GL_GetDrawableSize &&
+        _this->GL_GetDrawableSize(_this, window, w, h)) {
+        return true;
+    }
+    return SDL_GetWindowSizeInPixels(window, w, h);
+}
+
 bool SDL_GL_SwapWindow(SDL_Window *window)
 {
     CHECK_WINDOW_MAGIC(window, false);

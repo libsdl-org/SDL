@@ -175,6 +175,7 @@ static bool X11_GL_LoadLibrary_EGLFallback(SDL_VideoDevice *_this, const char *p
     _this->GL_SetSwapInterval = X11_GLES_SetSwapInterval;
     _this->GL_GetSwapInterval = X11_GLES_GetSwapInterval;
     _this->GL_SwapWindow = X11_GLES_SwapWindow;
+    _this->GL_GetDrawableSize = X11_GLES_GetDrawableSize;
     _this->GL_DestroyContext = X11_GLES_DestroyContext;
     _this->GL_GetEGLSurface = X11_GLES_GetEGLSurface;
     return X11_GLES_LoadLibrary(_this, path);
@@ -1130,6 +1131,33 @@ bool X11_GL_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window)
     X11_HandlePresent(data->window);
 #endif /* SDL_VIDEO_DRIVER_X11_XSYNC */
 
+    return true;
+}
+
+// The window size SDL knows about lags behind the server when a resize is in
+// flight, so ask GLX for the actual size of the drawable.
+bool X11_GL_GetDrawableSize(SDL_VideoDevice *_this, SDL_Window *window, int *w, int *h)
+{
+    if (!_this->gl_data || !_this->gl_data->glXQueryDrawable) {
+        return false;
+    }
+
+    if (!X11_IsWindowResizing(window)) {
+        // Avoid a round trip if the drawable size isn't changing
+        return false;
+    }
+
+    SDL_WindowData *data = window->internal;
+    Display *display = data->videodata->display;
+    unsigned int width = 0, height = 0;
+    _this->gl_data->glXQueryDrawable(display, data->xwindow, GLX_WIDTH, &width);
+    _this->gl_data->glXQueryDrawable(display, data->xwindow, GLX_HEIGHT, &height);
+    if (width == 0 || height == 0) {
+        return false;
+    }
+
+    *w = (int)width;
+    *h = (int)height;
     return true;
 }
 

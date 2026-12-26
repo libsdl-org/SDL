@@ -2527,4 +2527,20 @@ bool X11_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool foc
     return true;
 }
 
+bool X11_IsWindowResizing(SDL_Window *window)
+{
+    SDL_WindowData *data = window->internal;
+
+    if (!data->last_resize_time) {
+        return false;
+    }
+
+    const int RESIZING_LIKELY_MS = 250;
+    if ((SDL_GetTicks() - data->last_resize_time) <= RESIZING_LIKELY_MS) {
+        return true;
+    }
+    data->last_resize_time = 0;
+    return false;
+}
+
 #endif // SDL_VIDEO_DRIVER_X11

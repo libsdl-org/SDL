@@ -70,6 +70,7 @@ struct SDL_WindowData
     SDL_Point pending_move_point;
     XConfigureEvent last_xconfigure;
     XConfigureEvent pending_xconfigure;
+    Uint64 last_resize_time;
     struct SDL_VideoData *videodata;
     unsigned long user_time;
     Atom xdnd_req;
@@ -173,5 +174,6 @@ extern bool X11_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, b
 extern bool SDL_X11_SetWindowTitle(Display *display, Window xwindow, char *title);
 extern void X11_UpdateWindowPosition(SDL_Window *window, bool use_current_position);
 extern void X11_SetWindowMinMax(SDL_Window *window, bool use_current);
+extern bool X11_IsWindowResizing(SDL_Window *window);
 
 #endif // SDL_x11window_h_

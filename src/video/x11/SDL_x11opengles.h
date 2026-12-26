@@ -40,6 +40,7 @@ extern bool X11_GLES_LoadLibrary(SDL_VideoDevice *_this, const char *path);
 extern XVisualInfo *X11_GLES_GetVisual(SDL_VideoDevice *_this, Display *display, int screen, bool transparent);
 extern SDL_GLContext X11_GLES_CreateContext(SDL_VideoDevice *_this, SDL_Window *window);
 extern bool X11_GLES_SwapWindow(SDL_VideoDevice *_this, SDL_Window *window);
+extern bool X11_GLES_GetDrawableSize(SDL_VideoDevice *_this, SDL_Window *window, int *w, int *h);
 extern bool X11_GLES_MakeCurrent(SDL_VideoDevice *_this, SDL_Window *window, SDL_GLContext context);
 extern SDL_EGLSurface X11_GLES_GetEGLSurface(SDL_VideoDevice *_this, SDL_Window *window);
 extern void X11_GLES_SetDefaultProfileConfig(SDL_VideoDevice *_this);

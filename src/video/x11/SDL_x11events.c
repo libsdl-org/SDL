@@ -1761,6 +1761,11 @@ static void X11_DispatchEvent(SDL_VideoDevice *_this, XEvent *xevent)
             }
         }
 
+        if (xevent->xconfigure.width != data->last_xconfigure.width ||
+            xevent->xconfigure.height != data->last_xconfigure.height) {
+            data->last_resize_time = SDL_GetTicks();
+        }
+
         /* Some window managers send ConfigureNotify before PropertyNotify when changing state (Xfce and
          * fvwm are known to do this), which is backwards from other window managers, as well as what is
          * expected by SDL and its clients. Defer emitting the size/move events until the corresponding

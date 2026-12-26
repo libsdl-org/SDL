@@ -238,6 +238,7 @@ static SDL_VideoDevice *X11_CreateDevice(void)
     device->GL_SetSwapInterval = X11_GL_SetSwapInterval;
     device->GL_GetSwapInterval = X11_GL_GetSwapInterval;
     device->GL_SwapWindow = X11_GL_SwapWindow;
+    device->GL_GetDrawableSize = X11_GL_GetDrawableSize;
     device->GL_DestroyContext = X11_GL_DestroyContext;
     device->GL_GetEGLSurface = NULL;
 #endif
@@ -253,6 +254,7 @@ static SDL_VideoDevice *X11_CreateDevice(void)
         device->GL_SetSwapInterval = X11_GLES_SetSwapInterval;
         device->GL_GetSwapInterval = X11_GLES_GetSwapInterval;
         device->GL_SwapWindow = X11_GLES_SwapWindow;
+        device->GL_GetDrawableSize = X11_GLES_GetDrawableSize;
         device->GL_DestroyContext = X11_GLES_DestroyContext;
         device->GL_GetEGLSurface = X11_GLES_GetEGLSurface;
         device->GL_SetDefaultProfileConfig = X11_GLES_SetDefaultProfileConfig;

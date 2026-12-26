@@ -505,6 +505,7 @@ static bool SDL_EGL_LoadLibraryInternal(SDL_VideoDevice *_this, const char *egl_
     LOAD_FUNC(PFNEGLDESTROYSURFACEPROC, eglDestroySurface);
     LOAD_FUNC(PFNEGLMAKECURRENTPROC, eglMakeCurrent);
     LOAD_FUNC(PFNEGLSWAPBUFFERSPROC, eglSwapBuffers);
+    LOAD_FUNC(PFNEGLQUERYSURFACEPROC, eglQuerySurface);
     LOAD_FUNC(PFNEGLSWAPINTERVALPROC, eglSwapInterval);
     LOAD_FUNC(PFNEGLQUERYSTRINGPROC, eglQueryString);
     LOAD_FUNC(PFNEGLGETCONFIGATTRIBPROC, eglGetConfigAttrib);
@@ -1293,6 +1294,20 @@ bool SDL_EGL_SwapBuffers(SDL_VideoDevice *_this, EGLSurface egl_surface)
     if (!_this->egl_data->eglSwapBuffers(_this->egl_data->egl_display, egl_surface)) {
         return SDL_EGL_SetError("unable to show color buffer in an OS-native window", "eglSwapBuffers");
     }
+    return true;
+}
+
+bool SDL_EGL_GetSurfaceSize(SDL_VideoDevice *_this, EGLSurface egl_surface, int *w, int *h)
+{
+    EGLint width = 0, height = 0;
+
+    if (!_this->egl_data || egl_surface == EGL_NO_SURFACE ||
+        !_this->egl_data->eglQuerySurface(_this->egl_data->egl_display, egl_surface, EGL_WIDTH, &width) ||
+        !_this->egl_data->eglQuerySurface(_this->egl_data->egl_display, egl_surface, EGL_HEIGHT, &height)) {
+        return false;
+    }
+    *w = width;
+    *h = height;
     return true;
 }
 
