@@ -912,7 +912,7 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
 
     [view setNextResponder:self];
 
-    [view setAcceptsTouchEvents:YES];
+    view.allowedTouchTypes |= NSTouchTypeMaskIndirect;
 }
 
 - (void)observeValueForKeyPath:(NSString *)keyPath

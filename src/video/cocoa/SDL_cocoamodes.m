@@ -138,7 +138,14 @@ static bool HasValidDisplayModeFlags(CGDisplayModeRef vidmode)
 static Uint32 GetDisplayModePixelFormat(CGDisplayModeRef vidmode)
 {
     // This API is deprecated in 10.11 with no good replacement (as of 10.15).
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
     CFStringRef fmt = CGDisplayModeCopyPixelEncoding(vidmode);
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
     Uint32 pixelformat = SDL_PIXELFORMAT_UNKNOWN;
 
     if (CFStringCompare(fmt, CFSTR(IO32BitDirectPixels),
@@ -294,7 +301,14 @@ static char *Cocoa_GetDisplayName(CGDirectDisplayID displayID)
     }
 
     // This API is deprecated in 10.9 with no good replacement (as of 10.15).
+#ifdef __clang__
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+#endif
     io_service_t servicePort = CGDisplayIOServicePort(displayID);
+#ifdef __clang__
+#pragma clang diagnostic pop
+#endif
     CFDictionaryRef deviceInfo = IODisplayCreateInfoDictionary(servicePort, kIODisplayOnlyPreferredName);
     NSDictionary *localizedNames = [(__bridge NSDictionary *)deviceInfo objectForKey:[NSString stringWithUTF8String:kDisplayProductName]];
     char *displayName = NULL;
