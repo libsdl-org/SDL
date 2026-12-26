@@ -498,7 +498,9 @@ int main(int argc, char *argv[])
     {
         /* Creating the context creates the view, which we need to show keyboard */
         for (i = 0; i < state->num_windows; i++) {
-            SDL_GL_CreateContext(state->windows[i]);
+            if (!SDL_GL_CreateContext(state->windows[i])) {
+                SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "SDL_GL_CreateContext(): %s", SDL_GetError());
+            }
         }
     }
 #endif
