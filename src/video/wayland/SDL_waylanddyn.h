@@ -117,6 +117,10 @@ extern void Wayland_UnloadSymbols(void);
 #define wl_proxy_marshal_array_flags           (*WAYLAND_wl_proxy_marshal_array_flags)
 #define wl_display_reconnect                   (*WAYLAND_wl_display_reconnect)
 
+// wayland-util.h inline functions.
+
+#define wl_fixed_from_double                   (*WAYLAND_wl_fixed_from_double)
+
 /*
  * These must be included before libdecor.h, otherwise the libdecor header
  * pulls in the system Wayland protocol headers instead of ours.
