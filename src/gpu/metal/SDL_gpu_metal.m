@@ -1256,10 +1256,27 @@ static SDL_GPUGraphicsPipeline *METAL_CreateGraphicsPipeline(
             }
 
             for (Uint32 i = 0; i < createinfo->vertex_input_state.num_vertex_buffers; i += 1) {
-                binding = METAL_FIRST_VERTEX_BUFFER_SLOT + createinfo->vertex_input_state.vertex_buffer_descriptions[i].slot;
-                vertexDescriptor.layouts[binding].stepFunction = SDLToMetal_StepFunction[createinfo->vertex_input_state.vertex_buffer_descriptions[i].input_rate];
-                vertexDescriptor.layouts[binding].stepRate = 1;
-                vertexDescriptor.layouts[binding].stride = createinfo->vertex_input_state.vertex_buffer_descriptions[i].pitch;
+                const SDL_GPUVertexBufferDescription *desc = &createinfo->vertex_input_state.vertex_buffer_descriptions[i];
+                binding = METAL_FIRST_VERTEX_BUFFER_SLOT + desc->slot;
+                if (desc->pitch == 0) {
+                    // Metal doesn't allow a zero stride, but a constant step function
+                    // gives the same result: every vertex/instance reads the same data.
+                    // The stride is never applied, but must still cover the attributes.
+                    Uint32 stride = 4;
+                    for (Uint32 j = 0; j < createinfo->vertex_input_state.num_vertex_attributes; j += 1) {
+                        const SDL_GPUVertexAttribute *attr = &createinfo->vertex_input_state.vertex_attributes[j];
+                        if (attr->buffer_slot == desc->slot) {
+                            stride = SDL_max(stride, attr->offset + VertexElementFormatSize(attr->format));
+                        }
+                    }
+                    vertexDescriptor.layouts[binding].stepFunction = MTLVertexStepFunctionConstant;
+                    vertexDescriptor.layouts[binding].stepRate = 0;
+                    vertexDescriptor.layouts[binding].stride = (stride + 3) & ~3;
+                } else {
+                    vertexDescriptor.layouts[binding].stepFunction = SDLToMetal_StepFunction[desc->input_rate];
+                    vertexDescriptor.layouts[binding].stepRate = 1;
+                    vertexDescriptor.layouts[binding].stride = desc->pitch;
+                }
             }
 
             pipelineDescriptor.vertexDescriptor = vertexDescriptor;
