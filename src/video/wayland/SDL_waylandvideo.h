@@ -25,7 +25,11 @@
 #define SDL_waylandvideo_h_
 
 #include <EGL/egl.h>
+
+// Replace round() with SDL_round() in wl_fixed_from_double().
+#define round SDL_round
 #include "wayland-util.h"
+#undef round
 
 #include "../SDL_sysvideo.h"
 #include "../../core/linux/SDL_dbus.h"

@@ -45,8 +45,6 @@
 #include <errno.h>
 #include <xkbcommon/xkbcommon.h>
 
-#include <wayland-util.h>
-
 #include "alpha-modifier-v1-client-protocol.h"
 #include "cursor-shape-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
