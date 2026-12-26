@@ -1327,7 +1327,10 @@ static void pointer_handle_frame(void *data, struct wl_pointer *pointer)
     }
 
     if (seat->pointer.pending_frame.have_absolute) {
-        pointer_dispatch_absolute_motion(seat, seat->pointer.pending_frame.have_warp);
+        /* The spec states that the compositor should not generate absolute motion events while the pointer is locked,
+         * but Sway can do so when a pen is lifted. Treat this as a warp so relative motion isn't generated.
+         */
+        pointer_dispatch_absolute_motion(seat, seat->pointer.pending_frame.have_warp || seat->pointer.locked_pointer);
     }
 
     if (seat->pointer.pending_frame.have_relative) {
