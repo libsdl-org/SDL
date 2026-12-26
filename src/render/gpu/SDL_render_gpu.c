@@ -143,9 +143,10 @@ typedef struct GPU_TextureData
     bool external_texture;
     SDL_GPUTexture *texture;
     SDL_GPUTextureFormat format;
-    void *pixels;
-    int pitch;
+    SDL_GPUTransferBuffer *transfer_buffer;
+    bool locked;
     SDL_Rect locked_rect;
+    int locked_pitch;
     const float *YCbCr_matrix;
     // YV12 texture support
     bool yuv;
@@ -326,6 +327,8 @@ static void GPU_DestroyPalette(SDL_Renderer *renderer, SDL_TexturePalette *palet
     }
 }
 
+static bool GPU_CreateUploadBuffer(GPU_RenderData *renderdata, SDL_Texture *texture, const SDL_Rect *rect, SDL_GPUTransferBuffer **tbuf);
+
 static bool GPU_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_PropertiesID create_props)
 {
     GPU_RenderData *renderdata = (GPU_RenderData *)renderer->internal;
@@ -376,25 +379,6 @@ static bool GPU_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_
                             SDL_GetPixelFormatName(texture->format));
     }
     data->format = format;
-
-    if (texture->access == SDL_TEXTUREACCESS_STREAMING) {
-        size_t size, pitch;
-        if (SDL_ISPIXELFORMAT_FOURCC(texture->format)) {
-            if (!SDL_CalculateYUVSize(texture->format, texture->w, texture->h, &size, &pitch)) {
-                return false;
-            }
-            data->pitch = (int)pitch;
-        } else {
-            data->pitch = texture->w * SDL_BYTESPERPIXEL(texture->format);
-            size = (size_t)texture->h * data->pitch;
-        }
-        data->pixels = SDL_calloc(1, size);
-        if (!data->pixels) {
-            return false;
-        }
-
-        // TODO allocate a persistent transfer buffer
-    }
 
     if (texture->access == SDL_TEXTUREACCESS_TARGET) {
         usage |= SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
@@ -522,127 +506,224 @@ static bool GPU_CreateTexture(SDL_Renderer *renderer, SDL_Texture *texture, SDL_
             return SDL_SetError("Unsupported YUV colorspace");
         }
     }
+
+    if (texture->access == SDL_TEXTUREACCESS_STREAMING) {
+        const SDL_Rect rect = { 0, 0, texture->w, texture->h };
+        if (!GPU_CreateUploadBuffer(renderdata, texture, &rect, &data->transfer_buffer)) {
+            return false;
+        }
+    }
     return true;
 }
 
-static bool GPU_UpdateTextureInternal(GPU_RenderData *renderdata, SDL_GPUCopyPass *cpass, SDL_GPUTexture *texture, int bpp, int x, int y, int w, int h, const void *pixels, int pitch)
+typedef struct GPU_UploadPlane
 {
-    size_t row_size, data_size;
-    if (!SDL_size_mul_check_overflow(w, bpp, &row_size) ||
-        !SDL_size_mul_check_overflow(h, row_size, &data_size)) {
+    SDL_GPUTexture *texture;
+    int texel_size;
+    int x, y, w, h;
+    Uint64 offset;
+    int pitch;
+} GPU_UploadPlane;
+
+static int GPU_GetUploadPitch(SDL_Texture *texture, int w)
+{
+    // D3D12 requires 256 byte aligned rows for texture uploads
+    const int GPU_UPLOAD_PITCH_ALIGNMENT = 256;
+    const int row_size = w * SDL_BYTESPERPIXEL(texture->format);
+    return (row_size + (GPU_UPLOAD_PITCH_ALIGNMENT - 1)) & ~(GPU_UPLOAD_PITCH_ALIGNMENT - 1);
+}
+
+static int GPU_GetUploadPlanes(SDL_Texture *texture, const SDL_Rect *rect, int pitch, GPU_UploadPlane planes[3], Uint64 *size)
+{
+    GPU_TextureData *data = (GPU_TextureData *)texture->internal;
+    const int bpp = SDL_BYTESPERPIXEL(texture->format);
+    int num_planes = 0;
+    Uint64 offset = 0;
+
+    GPU_UploadPlane *plane = &planes[num_planes++];
+    plane->texture = data->texture;
+    plane->texel_size = bpp;
+    plane->x = rect->x;
+    plane->y = rect->y;
+    plane->w = rect->w;
+    plane->h = rect->h;
+    plane->offset = offset;
+    plane->pitch = pitch;
+    offset += (Uint64)plane->h * plane->pitch;
+
+    if (data->nv12) {
+        plane = &planes[num_planes++];
+        plane->texture = data->textureNV;
+        plane->texel_size = bpp * 2;
+        plane->x = rect->x / 2;
+        plane->y = rect->y / 2;
+        plane->w = (rect->w + 1) / 2;
+        plane->h = (rect->h + 1) / 2;
+        plane->offset = offset;
+        if (texture->format == SDL_PIXELFORMAT_P010) {
+            plane->pitch = (pitch + 3) & ~3;
+        } else {
+            plane->pitch = (pitch + 1) & ~1;
+        }
+        offset += (Uint64)plane->h * plane->pitch;
+
+    } else if (data->yuv) {
+        const bool full_chroma = (texture->format == SDL_PIXELFORMAT_I444 || texture->format == SDL_PIXELFORMAT_I4FL);
+
+        for (int i = 0; i < 2; ++i) {
+            plane = &planes[num_planes++];
+            // YV12 has the V plane first
+            if (texture->format == SDL_PIXELFORMAT_YV12) {
+                plane->texture = (i == 0) ? data->textureV : data->textureU;
+            } else {
+                plane->texture = (i == 0) ? data->textureU : data->textureV;
+            }
+            plane->texel_size = bpp;
+            if (full_chroma) {
+                plane->x = rect->x;
+                plane->y = rect->y;
+                plane->w = rect->w;
+                plane->h = rect->h;
+                plane->pitch = pitch;
+            } else {
+                plane->x = rect->x / 2;
+                plane->y = rect->y / 2;
+                plane->w = (rect->w + 1) / 2;
+                plane->h = (rect->h + 1) / 2;
+                plane->pitch = ((pitch / bpp + 1) / 2) * bpp;
+            }
+            plane->offset = offset;
+            offset += (Uint64)plane->h * plane->pitch;
+        }
+    }
+
+    *size = offset;
+    return num_planes;
+}
+
+static bool GPU_CreateUploadBuffer(GPU_RenderData *renderdata, SDL_Texture *texture, const SDL_Rect *rect, SDL_GPUTransferBuffer **tbuf)
+{
+    GPU_UploadPlane planes[3];
+    Uint64 size;
+
+    GPU_GetUploadPlanes(texture, rect, GPU_GetUploadPitch(texture, rect->w), planes, &size);
+    if (size > SDL_MAX_UINT32) {
         return SDL_SetError("update size overflow");
     }
 
     SDL_GPUTransferBufferCreateInfo tbci;
     SDL_zero(tbci);
-    tbci.size = (Uint32)data_size;
+    tbci.size = (Uint32)size;
     tbci.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
 
-    SDL_GPUTransferBuffer *tbuf = SDL_CreateGPUTransferBuffer(renderdata->device, &tbci);
-    if (tbuf == NULL) {
+    *tbuf = SDL_CreateGPUTransferBuffer(renderdata->device, &tbci);
+    if (!*tbuf) {
+        return false;
+    }
+    return true;
+}
+
+static bool GPU_UploadPlanes(GPU_RenderData *renderdata, SDL_GPUTransferBuffer *tbuf, const GPU_UploadPlane *planes, int num_planes)
+{
+    SDL_GPUCopyPass *cpass = SDL_BeginGPUCopyPass(renderdata->state.command_buffer);
+    if (!cpass) {
         return false;
     }
 
-    Uint8 *output = SDL_MapGPUTransferBuffer(renderdata->device, tbuf, false);
+    for (int i = 0; i < num_planes; ++i) {
+        const GPU_UploadPlane *plane = &planes[i];
+
+        SDL_GPUTextureTransferInfo tex_src;
+        SDL_zero(tex_src);
+        tex_src.transfer_buffer = tbuf;
+        tex_src.offset = (Uint32)plane->offset;
+        tex_src.pixels_per_row = plane->pitch / plane->texel_size;
+        tex_src.rows_per_layer = plane->h;
+
+        SDL_GPUTextureRegion tex_dst;
+        SDL_zero(tex_dst);
+        tex_dst.texture = plane->texture;
+        tex_dst.x = plane->x;
+        tex_dst.y = plane->y;
+        tex_dst.w = plane->w;
+        tex_dst.h = plane->h;
+        tex_dst.d = 1;
+
+        SDL_UploadToGPUTexture(cpass, &tex_src, &tex_dst, false);
+    }
+
+    SDL_EndGPUCopyPass(cpass);
+    return true;
+}
+
+static bool GPU_UpdateTexturePlanes(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect *rect, const Uint8 *const pixels[3], const int pitches[3])
+{
+    GPU_RenderData *renderdata = (GPU_RenderData *)renderer->internal;
+    GPU_TextureData *data = (GPU_TextureData *)texture->internal;
+    GPU_UploadPlane planes[3];
+    SDL_GPUTransferBuffer *tbuf;
+    Uint64 size;
+    bool cycle;
+
+    const int pitch = GPU_GetUploadPitch(texture, rect->w);
+    const int num_planes = GPU_GetUploadPlanes(texture, rect, pitch, planes, &size);
+
+    if (data->transfer_buffer && !data->locked) {
+        cycle = true;
+        tbuf = data->transfer_buffer;
+    } else {
+        cycle = false;
+        if (!GPU_CreateUploadBuffer(renderdata, texture, rect, &tbuf)) {
+            return false;
+        }
+    }
+
+    Uint8 *output = SDL_MapGPUTransferBuffer(renderdata->device, tbuf, cycle);
     if (!output) {
+        if (tbuf != data->transfer_buffer) {
+            SDL_ReleaseGPUTransferBuffer(renderdata->device, tbuf);
+        }
         return false;
     }
-    if ((size_t)pitch == row_size) {
-        SDL_memcpy(output, pixels, data_size);
-    } else {
-        const Uint8 *input = pixels;
-        for (int i = 0; i < h; ++i) {
-            SDL_memcpy(output, input, row_size);
-            output += row_size;
-            input += pitch;
+
+    for (int i = 0; i < num_planes; ++i) {
+        const GPU_UploadPlane *plane = &planes[i];
+        const size_t row_size = (size_t)plane->w * plane->texel_size;
+        const Uint8 *src = pixels[i];
+        Uint8 *dst = output + plane->offset;
+
+        if ((size_t)pitches[i] == row_size && (size_t)plane->pitch == row_size) {
+            SDL_memcpy(dst, src, row_size * plane->h);
+        } else {
+            for (int row = 0; row < plane->h; ++row) {
+                SDL_memcpy(dst, src, row_size);
+                dst += plane->pitch;
+                src += pitches[i];
+            }
         }
     }
     SDL_UnmapGPUTransferBuffer(renderdata->device, tbuf);
 
-    SDL_GPUTextureTransferInfo tex_src;
-    SDL_zero(tex_src);
-    tex_src.transfer_buffer = tbuf;
-    tex_src.rows_per_layer = h;
-    tex_src.pixels_per_row = w;
-
-    SDL_GPUTextureRegion tex_dst;
-    SDL_zero(tex_dst);
-    tex_dst.texture = texture;
-    tex_dst.x = x;
-    tex_dst.y = y;
-    tex_dst.w = w;
-    tex_dst.h = h;
-    tex_dst.d = 1;
-
-    SDL_UploadToGPUTexture(cpass, &tex_src, &tex_dst, false);
-    SDL_ReleaseGPUTransferBuffer(renderdata->device, tbuf);
-
-    return true;
+    bool result = GPU_UploadPlanes(renderdata, tbuf, planes, num_planes);
+    if (tbuf != data->transfer_buffer) {
+        SDL_ReleaseGPUTransferBuffer(renderdata->device, tbuf);
+    }
+    return result;
 }
-
-static bool GPU_UpdateTextureNV(SDL_Renderer *renderer, SDL_Texture *texture,
-                                const SDL_Rect *rect,
-                                const Uint8 *Yplane, int Ypitch,
-                                const Uint8 *UVplane, int UVpitch);
-
-static bool GPU_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
-                                 const SDL_Rect *rect,
-                                 const Uint8 *Yplane, int Ypitch,
-                                 const Uint8 *Uplane, int Upitch,
-                                 const Uint8 *Vplane, int Vpitch);
 
 static bool GPU_UpdateTexture(SDL_Renderer *renderer, SDL_Texture *texture, const SDL_Rect *rect, const void *pixels, int pitch)
 {
-    GPU_RenderData *renderdata = (GPU_RenderData *)renderer->internal;
-    GPU_TextureData *data = (GPU_TextureData *)texture->internal;
+    GPU_UploadPlane planes[3];
+    const Uint8 *plane_pixels[3];
+    int plane_pitches[3];
+    Uint64 size;
 
-    bool retval = true;
-    SDL_GPUCommandBuffer *cbuf = renderdata->state.command_buffer;
-    SDL_GPUCopyPass *cpass = SDL_BeginGPUCopyPass(cbuf);
-    int bpp = SDL_BYTESPERPIXEL(texture->format);
-
-    retval = GPU_UpdateTextureInternal(renderdata, cpass, data->texture, bpp, rect->x, rect->y, rect->w, rect->h, pixels, pitch);
-
-    if (data->nv12) {
-        const Uint8 *Yplane = (const Uint8 *)pixels;
-        const Uint8 *UVplane = Yplane + rect->h * pitch;
-        int UVpitch;
-
-        bpp *= 2;
-        if (texture->format == SDL_PIXELFORMAT_P010) {
-            UVpitch = (pitch + 3) & ~3;
-        } else {
-            UVpitch = (pitch + 1) & ~1;
-        }
-        retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureNV, bpp, rect->x / 2, rect->y / 2, (rect->w + 1) / 2, (rect->h + 1) / 2, UVplane, UVpitch);
-
-    } else if (data->yuv) {
-        if (texture->format == SDL_PIXELFORMAT_I444 || texture->format == SDL_PIXELFORMAT_I4FL) {
-            const Uint8 *Yplane = (const Uint8 *)pixels;
-            const Uint8 *Uplane = Yplane + rect->h * pitch;
-            const Uint8 *Vplane = Uplane + rect->h * pitch;
-
-            retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureU, bpp, rect->x, rect->y, rect->w, rect->h, Uplane, pitch);
-            retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureV, bpp, rect->x, rect->y, rect->w, rect->h, Vplane, pitch);
-        } else {
-            const int Ypitch = pitch;
-            const int UVpitch = ((Ypitch / bpp + 1) / 2) * bpp;
-            const Uint8 *Yplane = (const Uint8 *)pixels;
-            const Uint8 *Uplane = Yplane + rect->h * Ypitch;
-            const Uint8 *Vplane = Uplane + ((rect->h + 1) / 2) * UVpitch;
-
-            if (texture->format == SDL_PIXELFORMAT_YV12) {
-                retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureV, bpp, rect->x / 2, rect->y / 2, (rect->w + 1) / 2, (rect->h + 1) / 2, Uplane, UVpitch);
-                retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureU, bpp, rect->x / 2, rect->y / 2, (rect->w + 1) / 2, (rect->h + 1) / 2, Vplane, UVpitch);
-            } else {
-                retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureU, bpp, rect->x / 2, rect->y / 2, (rect->w + 1) / 2, (rect->h + 1) / 2, Uplane, UVpitch);
-                retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureV, bpp, rect->x / 2, rect->y / 2, (rect->w + 1) / 2, (rect->h + 1) / 2, Vplane, UVpitch);
-            }
-        }
+    const int num_planes = GPU_GetUploadPlanes(texture, rect, pitch, planes, &size);
+    for (int i = 0; i < num_planes; ++i) {
+        plane_pixels[i] = (const Uint8 *)pixels + planes[i].offset;
+        plane_pitches[i] = planes[i].pitch;
     }
-
-    SDL_EndGPUCopyPass(cpass);
-    return retval;
+    return GPU_UpdateTexturePlanes(renderer, texture, rect, plane_pixels, plane_pitches);
 }
 
 static bool GPU_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
@@ -651,23 +732,23 @@ static bool GPU_UpdateTextureYUV(SDL_Renderer *renderer, SDL_Texture *texture,
                                   const Uint8 *Uplane, int Upitch,
                                   const Uint8 *Vplane, int Vpitch)
 {
-    GPU_RenderData *renderdata = (GPU_RenderData *)renderer->internal;
-    GPU_TextureData *data = (GPU_TextureData *)texture->internal;
-    int bpp = SDL_BYTESPERPIXEL(texture->format);
+    const Uint8 *plane_pixels[3];
+    int plane_pitches[3];
 
-    bool retval = true;
-    SDL_GPUCommandBuffer *cbuf = renderdata->state.command_buffer;
-    SDL_GPUCopyPass *cpass = SDL_BeginGPUCopyPass(cbuf);
-    retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->texture, bpp, rect->x, rect->y, rect->w, rect->h, Yplane, Ypitch);
-    if (texture->format == SDL_PIXELFORMAT_I444 || texture->format == SDL_PIXELFORMAT_I4FL) {
-        retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureU, bpp, rect->x, rect->y, rect->w, rect->h, Uplane, Upitch);
-        retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureV, bpp, rect->x, rect->y, rect->w, rect->h, Vplane, Vpitch);
+    plane_pixels[0] = Yplane;
+    plane_pitches[0] = Ypitch;
+    if (texture->format == SDL_PIXELFORMAT_YV12) {
+        plane_pixels[1] = Vplane;
+        plane_pitches[1] = Vpitch;
+        plane_pixels[2] = Uplane;
+        plane_pitches[2] = Upitch;
     } else {
-        retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureU, bpp, rect->x / 2, rect->y / 2, (rect->w + 1) / 2, (rect->h + 1) / 2, Uplane, Upitch);
-        retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureV, bpp, rect->x / 2, rect->y / 2, (rect->w + 1) / 2, (rect->h + 1) / 2, Vplane, Vpitch);
+        plane_pixels[1] = Uplane;
+        plane_pitches[1] = Upitch;
+        plane_pixels[2] = Vplane;
+        plane_pitches[2] = Vpitch;
     }
-    SDL_EndGPUCopyPass(cpass);
-    return retval;
+    return GPU_UpdateTexturePlanes(renderer, texture, rect, plane_pixels, plane_pitches);
 }
 
 static bool GPU_UpdateTextureNV(SDL_Renderer *renderer, SDL_Texture *texture,
@@ -675,44 +756,45 @@ static bool GPU_UpdateTextureNV(SDL_Renderer *renderer, SDL_Texture *texture,
                                  const Uint8 *Yplane, int Ypitch,
                                  const Uint8 *UVplane, int UVpitch)
 {
-    GPU_RenderData *renderdata = (GPU_RenderData *)renderer->internal;
-    GPU_TextureData *data = (GPU_TextureData *)texture->internal;
-    int bpp = SDL_BYTESPERPIXEL(texture->format);
+    const Uint8 *plane_pixels[3] = { Yplane, UVplane, NULL };
+    const int plane_pitches[3] = { Ypitch, UVpitch, 0 };
 
-    bool retval = true;
-    SDL_GPUCommandBuffer *cbuf = renderdata->state.command_buffer;
-    SDL_GPUCopyPass *cpass = SDL_BeginGPUCopyPass(cbuf);
-    retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->texture, bpp, rect->x, rect->y, rect->w, rect->h, Yplane, Ypitch);
-    bpp *= 2;
-    retval &= GPU_UpdateTextureInternal(renderdata, cpass, data->textureNV, bpp, rect->x / 2, rect->y / 2, (rect->w + 1) / 2, (rect->h + 1) / 2, UVplane, UVpitch);
-    SDL_EndGPUCopyPass(cpass);
-    return retval;
+    return GPU_UpdateTexturePlanes(renderer, texture, rect, plane_pixels, plane_pitches);
 }
 
 static bool GPU_LockTexture(SDL_Renderer *renderer, SDL_Texture *texture,
                             const SDL_Rect *rect, void **pixels, int *pitch)
 {
+    GPU_RenderData *renderdata = (GPU_RenderData *)renderer->internal;
     GPU_TextureData *data = (GPU_TextureData *)texture->internal;
 
+    // The application writes directly into the transfer buffer, which is sized for the whole texture.
+    // Cycling keeps us from overwriting data from a previous lock that hasn't been uploaded yet.
+    Uint8 *output = SDL_MapGPUTransferBuffer(renderdata->device, data->transfer_buffer, true);
+    if (!output) {
+        return false;
+    }
+
+    data->locked = true;
     data->locked_rect = *rect;
-    *pixels =
-        (void *)((Uint8 *)data->pixels + rect->y * data->pitch +
-                 rect->x * SDL_BYTESPERPIXEL(texture->format));
-    *pitch = data->pitch;
+    data->locked_pitch = GPU_GetUploadPitch(texture, rect->w);
+    *pixels = output;
+    *pitch = data->locked_pitch;
     return true;
 }
 
 static void GPU_UnlockTexture(SDL_Renderer *renderer, SDL_Texture *texture)
 {
+    GPU_RenderData *renderdata = (GPU_RenderData *)renderer->internal;
     GPU_TextureData *data = (GPU_TextureData *)texture->internal;
-    const SDL_Rect *rect;
-    void *pixels;
+    GPU_UploadPlane planes[3];
+    Uint64 size;
 
-    rect = &data->locked_rect;
-    pixels =
-        (void *)((Uint8 *)data->pixels + rect->y * data->pitch +
-                 rect->x * SDL_BYTESPERPIXEL(texture->format));
-    GPU_UpdateTexture(renderer, texture, rect, pixels, data->pitch);
+    SDL_UnmapGPUTransferBuffer(renderdata->device, data->transfer_buffer);
+    data->locked = false;
+
+    const int num_planes = GPU_GetUploadPlanes(texture, &data->locked_rect, data->locked_pitch, planes, &size);
+    GPU_UploadPlanes(renderdata, data->transfer_buffer, planes, num_planes);
 }
 
 static bool GPU_SetRenderTarget(SDL_Renderer *renderer, SDL_Texture *texture)
@@ -1718,7 +1800,9 @@ static void GPU_DestroyTexture(SDL_Renderer *renderer, SDL_Texture *texture)
     if (!data->external_texture_nv) {
         SDL_ReleaseGPUTexture(renderdata->device, data->textureNV);
     }
-    SDL_free(data->pixels);
+    if (data->transfer_buffer) {
+        SDL_ReleaseGPUTransferBuffer(renderdata->device, data->transfer_buffer);
+    }
     SDL_free(data);
     texture->internal = NULL;
 }
