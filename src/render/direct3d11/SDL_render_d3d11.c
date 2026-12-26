@@ -983,10 +983,9 @@ static void D3D11_UpdatePresentFlags(SDL_Renderer *renderer)
 {
     D3D11_RenderData *data = (D3D11_RenderData *)renderer->internal;
 
-    if (data->syncInterval > 0) {
-        data->presentFlags = 0;
-    } else {
-        data->presentFlags = DXGI_PRESENT_DO_NOT_WAIT;
+    data->presentFlags = 0;
+
+    if (data->syncInterval == 0) {
 #ifdef HAVE_DXGI1_5_H
         // Present tearing requires sync interval 0, a swap chain flag, and not in exclusive fullscreen mode.
         if ((data->swapChainFlags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING)) {
@@ -3134,7 +3133,7 @@ static bool D3D11_CreateRenderer(SDL_Renderer *renderer, SDL_Window *window, SDL
 
     data->swapChainFlags = 0;
     data->syncInterval = 0;
-    data->presentFlags = DXGI_PRESENT_DO_NOT_WAIT;
+    data->presentFlags = 0;
 
     /* HACK: make sure the SDL_Renderer references the SDL_Window data now, in
      * order to give init functions access to the underlying window handle:
