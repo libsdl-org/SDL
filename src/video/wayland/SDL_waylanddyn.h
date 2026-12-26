@@ -47,7 +47,6 @@ enum libdecor_capabilities;
 enum libdecor_window_state;
 
 #include "wayland-cursor.h"
-#include "wayland-util.h"
 #include "xkbcommon/xkbcommon.h"
 #include "xkbcommon/xkbcommon-compose.h"
 

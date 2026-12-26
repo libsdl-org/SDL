@@ -47,8 +47,6 @@
 #include <errno.h>
 #include <xkbcommon/xkbcommon.h>
 
-#include <wayland-util.h>
-
 #include "alpha-modifier-v1-client-protocol.h"
 #include "color-management-v1-client-protocol.h"
 #include "commit-timing-v1-client-protocol.h"
