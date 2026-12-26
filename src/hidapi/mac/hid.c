@@ -449,8 +449,11 @@ static int init_hid_manager(void)
 	/* Initialize all the HID Manager Objects */
 	hid_mgr = IOHIDManagerCreate(kCFAllocatorDefault, kIOHIDOptionsTypeNone);
 	if (hid_mgr) {
+		/* The manager is only used for synchronous enumeration, so don't schedule
+		   it with a run loop. Scheduling it with the current thread's run loop
+		   crashes in hid_enumerate() if that thread has since exited:
+		   https://github.com/libsdl-org/SDL/issues/11673 */
 		IOHIDManagerSetDeviceMatching(hid_mgr, NULL);
-		IOHIDManagerScheduleWithRunLoop(hid_mgr, CFRunLoopGetCurrent(), kCFRunLoopDefaultMode);
 		return 0;
 	}
 
@@ -498,13 +501,6 @@ int HID_API_EXPORT hid_exit(void)
 	register_global_error(NULL);
 
 	return 0;
-}
-
-static void process_pending_events(void) {
-	SInt32 res;
-	do {
-		res = CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, FALSE);
-	} while(res != kCFRunLoopRunFinished && res != kCFRunLoopRunTimedOut);
 }
 
 static int read_usb_interface_from_hid_service_parent(io_service_t hid_service)
@@ -761,9 +757,6 @@ struct hid_device_info  HID_API_EXPORT *hid_enumerate(unsigned short vendor_id, 
 		return NULL;
 	}
 	/* register_global_error: global error is set/reset by hid_init */
-
-	/* give the IOHIDManager a chance to update itself */
-	process_pending_events();
 
 	/* Get a list of the Devices */
 	CFMutableDictionaryRef matching = NULL;
