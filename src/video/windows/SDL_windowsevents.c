@@ -1435,12 +1435,14 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             return MA_NOACTIVATE;
         }
 
-        // Check parents to see if they are in relative mouse mode and focused
+        // Check parents to see if they are in relative mouse mode and focused.
+        // Eat the click too, otherwise a click on the title bar starts a move
+        // loop, which activates the window anyway.
         SDL_Window *parent = data->window->parent;
         while (parent) {
             if ((parent->flags & SDL_WINDOW_INPUT_FOCUS) &&
                 (parent->flags & SDL_WINDOW_MOUSE_RELATIVE_MODE)) {
-                return MA_NOACTIVATE;
+                return MA_NOACTIVATEANDEAT;
             }
             parent = parent->parent;
         }
