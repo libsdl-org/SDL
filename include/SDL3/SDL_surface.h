@@ -122,6 +122,8 @@ typedef enum SDL_FlipMode
  * remaining bytes to reach the pitch are used as padding to reach a desired
  * alignment, and have undefined contents.
  *
+ * Pixel data must be aligned in memory for its pixel format: for formats with 2 bytes per pixel, the pixels pointer and pitch must be multiples of 2, and for formats with 4 or more bytes per pixel, they must be multiples of 4. SDL_PIXELFORMAT_RGB24 and SDL_PIXELFORMAT_BGR24 have no alignment requirement, but are slower to access. Surfaces created by SDL always meet these alignment requirements.
+ *
  * When a surface holds YUV format data, the planes are assumed to be
  * contiguous without padding between them, e.g. a 32x32 surface in NV12
  * format with a pitch of 32 would consist of 32x32 bytes of Y plane followed
@@ -181,6 +183,9 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurface(int wi
  *
  * Pitch is the offset in bytes from one row of pixels to the next, e.g.
  * `(width * 4)` for `SDL_PIXELFORMAT_RGBA8888`.
+ *
+ * The pixels pointer and pitch must be aligned for the pixel format, see
+ * SDL_Surface for details.
  *
  * You may pass NULL for pixels and 0 for pitch to create a surface that you
  * will fill in with valid values later.
@@ -1225,6 +1230,9 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurfaceAndCol
 /**
  * Copy a block of pixels of one format to another format.
  *
+ * The source and destination pixels and pitches must be aligned for their
+ * pixel formats, see SDL_Surface for details.
+ *
  * \param width the width of the block to copy, in pixels.
  * \param height the height of the block to copy, in pixels.
  * \param src_format an SDL_PixelFormat value of the `src` pixels format.
@@ -1249,6 +1257,9 @@ extern SDL_DECLSPEC bool SDLCALL SDL_ConvertPixels(int width, int height, SDL_Pi
 /**
  * Copy a block of pixels of one format and colorspace to another format and
  * colorspace.
+ *
+ * The source and destination pixels and pitches must be aligned for their
+ * pixel formats, see SDL_Surface for details.
  *
  * \param width the width of the block to copy, in pixels.
  * \param height the height of the block to copy, in pixels.
@@ -1283,6 +1294,9 @@ extern SDL_DECLSPEC bool SDLCALL SDL_ConvertPixelsAndColorspace(int width, int h
  * Premultiply the alpha on a block of pixels.
  *
  * This is safe to use with src == dst, but not for other overlapping areas.
+ *
+ * The source and destination pixels and pitches must be aligned for their
+ * pixel formats, see SDL_Surface for details.
  *
  * \param width the width of the block to convert, in pixels.
  * \param height the height of the block to convert, in pixels.
