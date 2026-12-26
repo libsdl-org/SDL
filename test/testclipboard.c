@@ -21,6 +21,7 @@ static SDL_Renderer *renderer = NULL;
 
 static const char *mime_types[] = {
     "text/plain",
+    "text/html",
     "image/png",
 };
 
@@ -35,6 +36,10 @@ static const void *ClipboardDataCallback(void *userdata, const char *mime_type, 
         const char *text = "Hello world!";
         *size = SDL_strlen(text);
         return text;
+    } else if (SDL_strcmp(mime_type, "text/html") == 0) {
+        const char *html = "<b>Hello</b> <i>world!</i>";
+        *size = SDL_strlen(html);
+        return html;
     } else if (SDL_strcmp(mime_type, "image/png") == 0) {
         *size = icon_png_len;
         return icon_png;
