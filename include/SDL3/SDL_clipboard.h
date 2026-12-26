@@ -34,7 +34,8 @@
  * These deal with C strings in UTF-8 encoding. Data transmission and encoding
  * conversion is completely managed by SDL.
  *
- * You should initialize the video subsystem and run the SDL event loop when using the clipboard APIs.
+ * You should initialize the video subsystem and run the SDL event loop when
+ * using the clipboard APIs.
  *
  * ## Clipboard callbacks (data other than text)
  *
