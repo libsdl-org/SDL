@@ -701,19 +701,13 @@ static void ConfigureWindowGeometry(SDL_Window *window)
      */
     SetMinMaxDimensions(window);
 
-    // If an interactive resize is active, resize events are throttled to the refresh rate.
-    bool resize_event_sent = false;
-    if (!data->resizing) {
-        // Unconditionally send the window and drawable size, the video core will deduplicate when required.
-        data->updating_size = true;
-        if (!data->scale_to_display) {
-            resize_event_sent = SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window_width, window_height);
-        } else {
-            resize_event_sent = SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, data->current.pixel_width, data->current.pixel_height);
-        }
-        data->updating_size = false;
-        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, data->current.pixel_width, data->current.pixel_height);
+    // Unconditionally send the window and drawable size, the video core will deduplicate when required.
+    if (!data->scale_to_display) {
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, window_width, window_height);
+    } else {
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESIZED, data->current.pixel_width, data->current.pixel_height);
     }
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED, data->current.pixel_width, data->current.pixel_height);
 
     /* Send an exposure event if the window is in the shown state and the size has changed,
      * even if the window is occluded, as the client needs to commit a new frame for the
@@ -722,7 +716,7 @@ static void ConfigureWindowGeometry(SDL_Window *window)
      * The occlusion state is immediately set again afterward, if necessary.
      */
     if (data->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_SHOWN) {
-        if (buffer_size_changed || window_size_changed || resize_event_sent ||
+        if (buffer_size_changed || window_size_changed ||
             (!data->suspended && (window->flags & SDL_WINDOW_OCCLUDED))) {
             SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
         }
@@ -940,13 +934,6 @@ static void surface_frame_done(void *data, struct wl_callback *cb, uint32_t time
     }
 
     wind->pending_state_commit = false;
-
-    // Send deferred resize events.
-    if (wind->resizing) {
-        wind->resizing = false;
-        ConfigureWindowGeometry(wind->sdlwindow);
-        wind->resizing = true;
-    }
 
     if (wind->shell_surface_status == WAYLAND_SHELL_SURFACE_STATUS_WAITING_FOR_FRAME) {
         wind->shell_surface_status = WAYLAND_SHELL_SURFACE_STATUS_SHOWN;
@@ -1358,7 +1345,6 @@ static void handle_xdg_toplevel_configure(void *data, struct xdg_toplevel *xdg_t
     wind->floating = floating;
     wind->suspended = suspended;
     wind->active = active;
-    wind->resizing = resizing;
     window->tiled = tiled;
 }
 
@@ -1820,7 +1806,6 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
     wind->floating = floating;
     wind->suspended = suspended;
     wind->active = active;
-    wind->resizing = resizing;
     window->tiled = tiled;
 
     // Update the window manager capabilities.
@@ -3449,16 +3434,8 @@ void Wayland_GetWindowSizeInPixels(SDL_VideoDevice *_this, SDL_Window *window, i
 {
     SDL_WindowData *wind = window->internal;
 
-    /* Return the current internal values only when called while updating the logical window size,
-     * as the internal values may be ahead of the reported values during an interactive resize.
-     */
-    if (wind->updating_size) {
-        *w = wind->current.pixel_width;
-        *h = wind->current.pixel_height;
-    } else {
-        *w = window->last_pixel_w;
-        *h = window->last_pixel_h;
-    }
+    *w = wind->current.pixel_width;
+    *h = wind->current.pixel_height;
 }
 
 float Wayland_GetWindowContentScale(SDL_VideoDevice *_this, SDL_Window *window)

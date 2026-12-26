@@ -242,7 +242,6 @@ struct SDL_WindowData
     Uint32 icc_size;
     bool floating;
     bool suspended;
-    bool resizing;
     bool active;
     bool pending_state_commit;
     bool limits_changed;
@@ -252,7 +251,6 @@ struct SDL_WindowData
     bool showing_window;
     bool fullscreen_was_positioned;
     bool show_hide_sync_required;
-    bool updating_size;
     bool scale_to_display;
     bool reparenting_required;
     bool double_buffer;
