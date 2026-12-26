@@ -1,8 +1,10 @@
 package org.libsdl.app;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.Dialog;
+import android.app.NotificationManager;
 import android.app.UiModeManager;
 import android.content.ActivityNotFoundException;
 import android.content.ClipboardManager;
@@ -1951,6 +1953,22 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         }
 
         Activity activity = getContext();
+
+        // POST_NOTIFICATIONS doesn't exist before Android 13, and requesting it is always denied.
+        // Report whether notifications are enabled instead, matching ContextCompat.checkSelfPermission()
+        if (Build.VERSION.SDK_INT < 33 /* Android 13 (TIRAMISU) */ &&
+            permission.equals(Manifest.permission.POST_NOTIFICATIONS)) {
+            boolean result = true;
+            if (Build.VERSION.SDK_INT >= 24 /* Android 7.0 (N) */) {
+                NotificationManager manager = (NotificationManager) activity.getSystemService(Context.NOTIFICATION_SERVICE);
+                if (manager != null) {
+                    result = manager.areNotificationsEnabled();
+                }
+            }
+            nativePermissionResult(requestCode, result);
+            return;
+        }
+
         if (activity.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
             activity.requestPermissions(new String[]{permission}, requestCode);
         } else {
