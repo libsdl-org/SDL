@@ -34,7 +34,6 @@
 #include <spa/pod/iter.h>
 #include <spa/param/video/raw.h>
 #include <spa/param/video/format.h>
-#include <spa/param/buffers.h>
 #include <spa/utils/result.h>
 #include <spa/utils/json.h>
 
