@@ -142,8 +142,8 @@ extern void *Wayland_data_offer_receive(SDL_WaylandDataOffer *offer,
 extern void *Wayland_primary_selection_offer_receive(SDL_WaylandPrimarySelectionOffer *offer,
                                                      const char *mime_type,
                                                      size_t *length);
-extern bool Wayland_data_offer_has_mime(SDL_WaylandDataOffer *offer,
-                                        const char *mime_type);
+extern const char *Wayland_data_offer_get_mime(SDL_WaylandDataOffer *offer,
+                                               const char *mime_type);
 extern void Wayland_data_offer_notify_from_mimes(SDL_WaylandDataOffer *offer,
                                                  bool check_origin);
 extern bool Wayland_primary_selection_offer_has_mime(SDL_WaylandPrimarySelectionOffer *offer,

@@ -71,8 +71,9 @@ void *Wayland_GetClipboardData(SDL_VideoDevice *_this, const char *mime_type, si
         SDL_WaylandDataDevice *data_device = seat->data_device;
         if (data_device->selection_source) {
             buffer = SDL_GetInternalClipboardData(_this, mime_type, length);
-        } else if (Wayland_data_offer_has_mime(data_device->selection_offer, mime_type)) {
-            buffer = Wayland_data_offer_receive(data_device->selection_offer, mime_type, length, true);
+        } else {
+            const char *type = Wayland_data_offer_get_mime(data_device->selection_offer, mime_type);
+            buffer = Wayland_data_offer_receive(data_device->selection_offer, type, length, true);
         }
     }
 
@@ -90,7 +91,7 @@ bool Wayland_HasClipboardData(SDL_VideoDevice *_this, const char *mime_type)
         if (data_device->selection_source) {
             result = SDL_HasInternalClipboardData(_this, mime_type);
         } else {
-            result = Wayland_data_offer_has_mime(data_device->selection_offer, mime_type);
+            result = Wayland_data_offer_get_mime(data_device->selection_offer, mime_type) != NULL;
         }
     }
     return result;

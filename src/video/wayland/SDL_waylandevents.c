@@ -2778,27 +2778,31 @@ static void data_device_handle_enter(void *data, struct wl_data_device *wl_data_
     }
 
     if (data_device->drag_offer && window && window->accepts_drag_and_drop) {
+        const char *mime_type = NULL;
         // TODO: SDL Support more mime types
 #ifdef SDL_USE_LIBDBUS
-        if (Wayland_data_offer_has_mime(data_device->drag_offer, FILE_PORTAL_MIME)) {
+        mime_type = Wayland_data_offer_get_mime(data_device->drag_offer, FILE_PORTAL_MIME);
+        if (mime_type) {
             data_device->has_mime_file = true;
-            data_device->mime_type = FILE_PORTAL_MIME;
-            wl_data_offer_accept(id, serial, FILE_PORTAL_MIME);
+            data_device->mime_type = mime_type;
+            wl_data_offer_accept(id, serial, mime_type);
         }
 #endif
-        if (Wayland_data_offer_has_mime(data_device->drag_offer, FILE_MIME)) {
+        mime_type = Wayland_data_offer_get_mime(data_device->drag_offer, FILE_MIME);
+        if (mime_type) {
             data_device->has_mime_file = true;
-            data_device->mime_type = FILE_MIME;
-            wl_data_offer_accept(id, serial, FILE_MIME);
+            data_device->mime_type = mime_type;
+            wl_data_offer_accept(id, serial, mime_type);
         }
 
         size_t mime_count = 0;
         const char *const *text_mime_types = Wayland_GetTextMimeTypes(SDL_GetVideoDevice(), &mime_count);
         for (size_t i = 0; i < mime_count; ++i) {
-            if (Wayland_data_offer_has_mime(data_device->drag_offer, text_mime_types[i])) {
+            mime_type = Wayland_data_offer_get_mime(data_device->drag_offer, text_mime_types[i]);
+            if (mime_type) {
                 data_device->has_mime_text = true;
-                data_device->mime_type = text_mime_types[i];
-                wl_data_offer_accept(id, serial, text_mime_types[i]);
+                data_device->mime_type = mime_type;
+                wl_data_offer_accept(id, serial, mime_type);
                 break;
             }
         }
@@ -2913,8 +2917,9 @@ static void data_device_handle_drop(void *data, struct wl_data_device *wl_data_d
         size_t length;
         bool drop_handled = false;
 #ifdef SDL_USE_LIBDBUS
-        if (Wayland_data_offer_has_mime(data_device->drag_offer, FILE_PORTAL_MIME)) {
-            void *buffer = Wayland_data_offer_receive(data_device->drag_offer, FILE_PORTAL_MIME, &length, false);
+        const char *mime_type = Wayland_data_offer_get_mime(data_device->drag_offer, FILE_PORTAL_MIME);
+        if (mime_type) {
+            void *buffer = Wayland_data_offer_receive(data_device->drag_offer, mime_type, &length, false);
             if (buffer) {
                 SDL_DBusContext *dbus = SDL_DBus_GetContext();
                 if (dbus) {

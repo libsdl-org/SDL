@@ -189,7 +189,7 @@ static SDL_MimeDataList *mime_data_list_find(struct wl_list *list,
             continue;
         }
 
-        if (SDL_strcmp(item->mime_type, mime_type) == 0) {
+        if (SDL_CompareMIMETypes(item->mime_type, mime_type)) {
             found = item;
             break;
         }
@@ -600,15 +600,16 @@ bool Wayland_primary_selection_offer_add_mime(SDL_WaylandPrimarySelectionOffer *
     return mime_data_list_add(&offer->mimes, mime_type, NULL, 0);
 }
 
-bool Wayland_data_offer_has_mime(SDL_WaylandDataOffer *offer,
-                                 const char *mime_type)
+const char *Wayland_data_offer_get_mime(SDL_WaylandDataOffer *offer,
+                                        const char *mime_type)
 {
-    bool found = false;
-
     if (offer) {
-        found = mime_data_list_find(&offer->mimes, mime_type) != NULL;
+        SDL_MimeDataList *data = mime_data_list_find(&offer->mimes, mime_type);
+        if (data) {
+            return data->mime_type;
+        }
     }
-    return found;
+    return NULL;
 }
 
 bool Wayland_primary_selection_offer_has_mime(SDL_WaylandPrimarySelectionOffer *offer,
