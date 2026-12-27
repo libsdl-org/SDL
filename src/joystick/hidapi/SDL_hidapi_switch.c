@@ -1927,6 +1927,7 @@ static bool HIDAPI_DriverSwitch_SendJoystickEffect(SDL_HIDAPI_Device *device, SD
         // This overwrites any internal rumble
         ctx->m_bRumblePending = false;
         ctx->m_bRumbleZeroPending = false;
+        ctx->m_unRumblePending = 0;
         ctx->m_nRumbleStopRepeats = 0;
         return true;
     } else if (size >= 2 && size <= 256) {
