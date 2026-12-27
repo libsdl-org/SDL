@@ -48,14 +48,22 @@ void SDL_SYS_ShowFileDialogWithProperties(SDL_FileDialogType type, SDL_DialogFil
                 var c_pattern = HEAP32[(filter_ptr + 4) >> 2];
                 var name = c_name ? UTF8ToString(c_name) : "";
                 var pattern = c_pattern ? UTF8ToString(c_pattern) : "";
-                if (pattern && pattern != "*") {
-                    var extensions = pattern.split(';');
-                    for (var j = 0; j < extensions.length; ++j) {
-                        if (filter != "") {
-                            filter += ", ";
-                        }
-                        filter += "." + extensions[j];
+                if (!pattern) {
+                    continue;
+                }
+
+                if (pattern == "*") {
+                    // Allow any file
+                    filter = "";
+                    break;
+                }
+
+                var extensions = pattern.split(';');
+                for (var j = 0; j < extensions.length; ++j) {
+                    if (filter != "") {
+                        filter += ", ";
                     }
+                    filter += "." + extensions[j];
                 }
             }
         }
