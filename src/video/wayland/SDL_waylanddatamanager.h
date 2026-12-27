@@ -31,7 +31,6 @@ typedef struct Wayland_PrimarySelectionDevice Wayland_PrimarySelectionDevice;
 #include "SDL_waylandvideo.h"
 #include "SDL_waylandwindow.h"
 
-#define TEXT_MIME            "text/plain;charset=utf-8"
 #define FILE_MIME            "text/uri-list"
 #define FILE_PORTAL_MIME     "application/vnd.portal.filetransfer"
 #define SDL_DATA_ORIGIN_MIME "application/x-sdl3-source-id"
