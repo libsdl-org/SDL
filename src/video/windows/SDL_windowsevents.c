@@ -422,8 +422,6 @@ static void WIN_UpdateFocus(SDL_Window *window, bool expect_focus, bool force_fo
         WIN_ReconcileKeyboardState(timestamp);
         WIN_UpdateClipCursor(window);
 
-        WIN_CheckClipboardUpdate(data->videodata);
-
         WIN_UpdateWindowICCProfile(data->window, true);
 
         // There's no notification when the SDR content brightness changes, so check it here
@@ -2990,6 +2988,8 @@ void WIN_PumpEvents(SDL_VideoDevice *_this)
     }
 
     WIN_UpdateIMECandidates(_this);
+
+    WIN_CheckClipboardUpdate(_this->internal);
 
 #endif // !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
 

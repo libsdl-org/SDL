@@ -59,11 +59,8 @@ static UINT GetClipboardFormatHTML(void)
     return format;
 }
 
-static BOOL WIN_OpenClipboard(SDL_VideoDevice *_this)
+static BOOL WIN_OpenClipboardWithAttempts(SDL_VideoDevice *_this, int max_attempts)
 {
-    // Retry to open the clipboard in case another application has it open
-    const int MAX_ATTEMPTS = 3;
-    int attempt;
     HWND hwnd = NULL;
 
     for (SDL_Window *window = _this->windows; window; window = window->next) {
@@ -73,13 +70,19 @@ static BOOL WIN_OpenClipboard(SDL_VideoDevice *_this)
         }
     }
 
-    for (attempt = 0; attempt < MAX_ATTEMPTS; ++attempt) {
+    for (int attempt = 0; attempt < max_attempts - 1; ++attempt) {
         if (OpenClipboard(hwnd)) {
             return TRUE;
         }
         SDL_Delay(10);
     }
-    return FALSE;
+    return OpenClipboard(hwnd);
+}
+
+static BOOL WIN_OpenClipboard(SDL_VideoDevice *_this)
+{
+    // Retry to open the clipboard in case another application has it open
+    return WIN_OpenClipboardWithAttempts(_this, 3);
 }
 
 static void WIN_CloseClipboard(void)
@@ -885,13 +888,16 @@ static int GetClipboardFormatMimeType(UINT format, char *name)
     return 0;
 }
 
-static char **GetMimeTypes(int *pnformats)
+static bool GetMimeTypes(char ***pmime_types, int *pnformats)
 {
     char **new_mime_types = NULL;
+    bool opened;
 
     *pnformats = 0;
 
-    if (WIN_OpenClipboard(SDL_GetVideoDevice())) {
+    // This is called while polling, so don't wait if another application has the clipboard open
+    opened = WIN_OpenClipboardWithAttempts(SDL_GetVideoDevice(), 1);
+    if (opened) {
         int nformats = 0;
         UINT format = 0;
         int formatsSz = 0;
@@ -955,7 +961,8 @@ static char **GetMimeTypes(int *pnformats)
         }
         WIN_CloseClipboard();
     }
-    return new_mime_types;
+    *pmime_types = new_mime_types;
+    return opened;
 }
 
 void WIN_CheckClipboardUpdate(struct SDL_VideoData *data)
@@ -963,10 +970,16 @@ void WIN_CheckClipboardUpdate(struct SDL_VideoData *data)
     DWORD count = GetClipboardSequenceNumber();
     if (count != data->clipboard_count) {
         if (count) {
+            char **new_mime_types = NULL;
             int nformats = 0;
-            char **new_mime_types = GetMimeTypes(&nformats);
+            if (!GetMimeTypes(&new_mime_types, &nformats)) {
+                // Another application has the clipboard open, try again later
+                return;
+            }
             if (new_mime_types) {
-                SDL_SendClipboardUpdate(false, new_mime_types, nformats);
+                if (data->clipboard_count > 0 || nformats > 0) {
+                    SDL_SendClipboardUpdate(false, new_mime_types, nformats);
+                }
             }
         }
         data->clipboard_count = count;

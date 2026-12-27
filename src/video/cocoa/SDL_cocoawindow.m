@@ -1415,9 +1415,6 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
         }
     }
 
-    // Check to see if someone updated the clipboard
-    Cocoa_CheckClipboardUpdate(_data.videodata);
-
     if (isFullscreenSpace && !window->fullscreen_exclusive) {
         Cocoa_ToggleFullscreenSpaceMenuVisibility(window);
     } else if (!isFullscreenSpace && ![NSMenu menuBarVisible]) {

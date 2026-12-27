@@ -94,6 +94,10 @@ encounter limitations or behavior that is different from other windowing systems
   `SDL_APP_ID` hint string, the desktop entry file name should match the application ID. For example, if your
   application ID is set to `org.my_org.sdl_app`, the desktop entry file should be named `org.my_org.sdl_app.desktop`.
 
+### Clipboard contents are only available with a focused window
+
+- Wayland only provides the clipboard contents to an application when one of its windows has keyboard focus.
+
 ### The application progress bar can't be set via ```SDL_SetWindowProgressState()``` or ```SDL_SetWindowProgressValue()```
 
 - Only some Desktop Environments support the underlying API. Known compatible DEs: Unity, KDE

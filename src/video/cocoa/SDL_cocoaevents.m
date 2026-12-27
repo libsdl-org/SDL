@@ -664,6 +664,8 @@ void Cocoa_PumpEvents(SDL_VideoDevice *_this)
 {
     @autoreleasepool {
         Cocoa_PumpEventsUntilDate(_this, [NSDate distantPast], true);
+
+        Cocoa_CheckClipboardUpdate((__bridge SDL_CocoaVideoData *)_this->internal);
     }
 }
 
