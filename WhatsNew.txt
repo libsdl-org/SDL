@@ -129,6 +129,7 @@ General:
   - SDL_GetGamepadCapSense()
   - SDL_EVENT_GAMEPAD_CAPSENSE_TOUCH
   - SDL_EVENT_GAMEPAD_CAPSENSE_RELEASE
+* Added SDL_HINT_JOYSTICK_ONLY_DEVICES and SDL_HINT_JOYSTICK_ONLY_DEVICES_EXCLUDED for devices that show up as joysticks but should not have a gamepad mapping
 * Added SDL_GetDeviceFormFactor() and SDL_GetDeviceFormFactorName() to return the form factor of the current device
 * Added SDL_GetCurrentThreadName() to get the name of the current thread
 * Added SDL_GetNumProperties() to get the number of properties in a set of properties

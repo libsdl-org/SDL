@@ -2515,6 +2515,48 @@ extern "C" {
 #define SDL_HINT_JOYSTICK_MFI "SDL_JOYSTICK_MFI"
 
 /**
+ * A variable containing a list of devices that should be listed as joysticks but not gamepads.
+ *
+ * This would include things like wheel shifters and so on that might show up with USB Gamepad usage but shouldn't have a gamepad mapping.
+ *
+ * This overrides any gamepad mappings this device would normally get.
+ *
+ * The format of the string is a comma separated list of USB VID/PID pairs in
+ * hexadecimal form, e.g.
+ *
+ * `0xAAAA/0xBBBB,0xCCCC/0xDDDD`
+ *
+ * The variable can also take the form of "@file", in which case the named
+ * file will be loaded and interpreted as the value of the variable.
+ *
+ * This hint can be set anytime.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_ONLY_DEVICES_EXCLUDED
+ */
+#define SDL_HINT_JOYSTICK_ONLY_DEVICES "SDL_JOYSTICK_ONLY_DEVICES"
+
+/**
+ * A variable overriding SDL_HINT_JOYSTICK_ONLY_DEVICES and the built in device list, allowing them to get gamepad mappings.
+ *
+ * The format of the string is a comma separated list of USB VID/PID pairs in
+ * hexadecimal form, e.g.
+ *
+ * `0xAAAA/0xBBBB,0xCCCC/0xDDDD`
+ *
+ * The variable can also take the form of "@file", in which case the named
+ * file will be loaded and interpreted as the value of the variable.
+ *
+ * This hint can be set anytime.
+ *
+ * \since This hint is available since SDL 3.6.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_ONLY_DEVICES
+ */
+#define SDL_HINT_JOYSTICK_ONLY_DEVICES_EXCLUDED "SDL_JOYSTICK_ONLY_DEVICES_EXCLUDED"
+
+/**
  * A variable controlling whether the ROG Chakram mice should show up as
  * joysticks.
  *

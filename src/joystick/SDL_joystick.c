@@ -147,6 +147,18 @@ typedef struct SDL_JoystickUpdateThread
 static SDL_JoystickUpdateThread SDL_joystick_device_thread;
 static int SDL_joystick_async_update_timeout;
 
+// Devices which should not have gamepad mappings, like stick shifters, etc.
+static Uint32 initial_joystick_only_devices[] = {
+    MAKE_VIDPID(0x1209, 0xf00d),    // Generic RomanStepanov Shifter/Pedals Adapter
+};
+static SDL_vidpid_list joystick_only_devices = {
+    SDL_HINT_JOYSTICK_ONLY_DEVICES, 0, 0, NULL,
+    SDL_HINT_JOYSTICK_ONLY_DEVICES_EXCLUDED, 0, 0, NULL,
+    SDL_arraysize(initial_joystick_only_devices), initial_joystick_only_devices,
+    false,
+    false
+};
+
 static Uint32 initial_old_xboxone_controllers[] = {
     MAKE_VIDPID(0x0000, 0x6686),
     MAKE_VIDPID(0x0079, 0x18a1),
@@ -1821,6 +1833,7 @@ bool SDL_InitJoysticks(void)
 
     SDL_joystick_names = SDL_CreateHashTable(0, false, SDL_HashID, SDL_KeyMatchID, SDL_DestroyHashValue, NULL);
 
+    SDL_LoadVIDPIDList(&joystick_only_devices);
     SDL_LoadVIDPIDList(&old_xboxone_controllers);
     SDL_LoadVIDPIDList(&arcadestick_devices);
     SDL_LoadVIDPIDList(&blacklist_devices);
@@ -3466,6 +3479,7 @@ void SDL_QuitJoysticks(void)
     SDL_RemoveHintCallback(SDL_HINT_JOYSTICK_ASYNC_UPDATE_INTERVAL,
                         SDL_JoystickAsyncUpdateIntervalChanged, NULL);
 
+    SDL_FreeVIDPIDList(&joystick_only_devices);
     SDL_FreeVIDPIDList(&old_xboxone_controllers);
     SDL_FreeVIDPIDList(&arcadestick_devices);
     SDL_FreeVIDPIDList(&blacklist_devices);
@@ -4284,6 +4298,14 @@ bool SDL_JoystickGUIDUsesVersion(SDL_GUID guid)
 
     SDL_GetJoystickGUIDInfo(guid, &vendor, &product, NULL, NULL);
     if (vendor && product) {
+        return true;
+    }
+    return false;
+}
+
+bool SDL_IsJoystickOnlyDevice(Uint16 vendor_id, Uint16 product_id)
+{
+    if (SDL_VIDPIDInList(vendor_id, product_id, &joystick_only_devices)) {
         return true;
     }
     return false;
