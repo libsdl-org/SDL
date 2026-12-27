@@ -166,21 +166,21 @@ static int sigtimedwait(const sigset_t *set, siginfo_t *info, const struct times
 }
 #endif
 
-static bool MIMEDataListHasType(struct wl_array *list, const char *mime_type)
+static const char *MIMEDataListGetType(struct wl_array *list, const char *mime_type)
 {
     const char **item;
     wl_array_for_each (item, list) {
         if (SDL_CompareMIMETypes(*item, mime_type)) {
-            return true;
+            return *item;
         }
     }
 
-    return false;
+    return NULL;
 }
 
 static bool MIMEDataListAdd(struct wl_array *list, const char *mime_type)
 {
-    if (!MIMEDataListHasType(list, mime_type)) {
+    if (!MIMEDataListGetType(list, mime_type)) {
         char **item = WAYLAND_wl_array_add(list, sizeof(char *));
         *item = SDL_strdup(mime_type);
     }
@@ -695,7 +695,13 @@ void *Wayland_ReceiveSelectionOffer(Wayland_DataDevice *data_device, const char 
         return NULL;
     }
 
-    return ReceiveDataOffer(data_device->selection_offer, mime_type, length);
+    const char *type = MIMEDataListGetType(&data_device->selection_offer->mimes, mime_type);
+    if (!type) {
+        SDL_SetError("Invalid MIME type");
+        return NULL;
+    }
+
+    return ReceiveDataOffer(data_device->selection_offer, type, length);
 }
 
 static void *ReceivePrimarySelectionDeviceOffer(Wayland_PrimarySelectionDevice *primary_selection_device, const char *mime_type, size_t *length)
@@ -812,24 +818,28 @@ static void data_device_handle_enter(void *data, struct wl_data_device *wl_data_
     }
 
     if (data_device->drag_offer && window && window->accepts_drag_and_drop) {
+        const char *mime_type = NULL;
 #ifdef SDL_USE_LIBDBUS
-        if (MIMEDataListHasType(&data_device->drag_offer->mimes, FILE_PORTAL_MIME)) {
+        mime_type = MIMEDataListGetType(&data_device->drag_offer->mimes, FILE_PORTAL_MIME);
+        if (mime_type) {
             data_device->has_mime_file = true;
-            wl_data_offer_accept(id, serial, FILE_PORTAL_MIME);
+            wl_data_offer_accept(id, serial, mime_type);
         }
 #endif
-        if (MIMEDataListHasType(&data_device->drag_offer->mimes, FILE_MIME)) {
+        mime_type = MIMEDataListGetType(&data_device->drag_offer->mimes, FILE_MIME);
+        if (mime_type) {
             data_device->has_mime_file = true;
-            wl_data_offer_accept(id, serial, FILE_MIME);
+            wl_data_offer_accept(id, serial, mime_type);
         }
 
         if (!data_device->has_mime_file) {
             size_t mime_count = 0;
             const char *const *text_mime_types = Wayland_GetTextMimeTypes(SDL_GetVideoDevice(), &mime_count);
             for (size_t i = 0; i < mime_count; ++i) {
-                if (MIMEDataListHasType(&data_device->drag_offer->mimes, text_mime_types[i])) {
-                    data_device->text_mime_type = text_mime_types[i];
-                    wl_data_offer_accept(id, serial, text_mime_types[i]);
+                mime_type = MIMEDataListGetType(&data_device->drag_offer->mimes, text_mime_types[i]);
+                if (mime_type) {
+                    data_device->text_mime_type = mime_type;
+                    wl_data_offer_accept(id, serial, mime_type);
                     break;
                 }
             }
@@ -969,12 +979,14 @@ static void drop_dispatch_handler(void *data)
     Wayland_DataDevice *data_device = offer->data_device;
 
     if (drop->dnd_window) {
+        const char *mime_type = NULL;
         size_t length;
         bool drop_handled = false;
 
 #ifdef SDL_USE_LIBDBUS
-        if (MIMEDataListHasType(&offer->mimes, FILE_PORTAL_MIME)) {
-            void *buffer = ReceiveDataOffer(offer, FILE_PORTAL_MIME, &length);
+        mime_type = MIMEDataListGetType(&offer->mimes, FILE_PORTAL_MIME);
+        if (mime_type) {
+            void *buffer = ReceiveDataOffer(offer, mime_type, &length);
             if (buffer) {
                 SDL_DBusContext *dbus = SDL_DBus_GetContext();
                 if (dbus) {
@@ -998,8 +1010,9 @@ static void drop_dispatch_handler(void *data)
          * non-paths that are not visible to the application.
          */
         if (!drop_handled) {
-            if (MIMEDataListHasType(&offer->mimes, FILE_MIME)) {
-                void *buffer = ReceiveDataOffer(offer, FILE_MIME, &length);
+            mime_type = MIMEDataListGetType(&offer->mimes, FILE_MIME);
+            if (mime_type) {
+                void *buffer = ReceiveDataOffer(offer, mime_type, &length);
                 if (buffer) {
                     char *saveptr = NULL;
                     char *token = SDL_strtok_r((char *)buffer, "\r\n", &saveptr);
@@ -1012,7 +1025,7 @@ static void drop_dispatch_handler(void *data)
                     SDL_free(buffer);
                     drop_handled = true;
                 }
-            } else if (MIMEDataListHasType(&offer->mimes, drop->text_mime_type)) {
+            } else if (MIMEDataListGetType(&offer->mimes, drop->text_mime_type)) {
                 void *buffer = ReceiveDataOffer(offer, drop->text_mime_type, &length);
                 if (buffer) {
                     char *saveptr = NULL;
@@ -1288,7 +1301,7 @@ bool Wayland_HasSelectionSource(Wayland_DataDevice *data_device)
 bool Wayland_HasSelectionOfferMIME(Wayland_DataDevice *data_device, const char *mime_type)
 {
     if (data_device && data_device->selection_offer && mime_type) {
-        return MIMEDataListHasType(&data_device->selection_offer->mimes, mime_type);
+        return MIMEDataListGetType(&data_device->selection_offer->mimes, mime_type) != NULL;
     }
     return false;
 }
@@ -1414,8 +1427,9 @@ char *Wayland_GetPrimarySelectionDeviceText(Wayland_PrimarySelectionDevice *prim
         size_t mime_type_count = 0;
         const char *const *mime_types = Wayland_GetTextMimeTypes(NULL, &mime_type_count);
         for (size_t i = 0; i < mime_type_count; ++i) {
-            if (MIMEDataListHasType(&primary_selection_device->offer->mimes, mime_types[i])) {
-                return ReceivePrimarySelectionDeviceOffer(primary_selection_device, mime_types[i], length);
+            const char *mime_type = MIMEDataListGetType(&primary_selection_device->offer->mimes, mime_types[i]);
+            if (mime_type) {
+                return ReceivePrimarySelectionDeviceOffer(primary_selection_device, mime_type, length);
             }
         }
     }
@@ -1435,7 +1449,7 @@ bool Wayland_HasPrimarySelectionDeviceText(Wayland_PrimarySelectionDevice *prima
         size_t mime_type_count = 0;
         const char *const *mime_types = Wayland_GetTextMimeTypes(NULL, &mime_type_count);
         for (size_t i = 0; i < mime_type_count; ++i) {
-            if (MIMEDataListHasType(&primary_selection_device->offer->mimes, mime_types[i])) {
+            if (MIMEDataListGetType(&primary_selection_device->offer->mimes, mime_types[i])) {
                 return true;
             }
         }
