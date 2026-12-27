@@ -284,10 +284,11 @@ extern SDL_DECLSPEC bool SDLCALL SDL_HasNEON(void);
 /**
  * Determine whether the CPU has SVE2 (Scalable Vector Extension 2).
  *
- * This is only relevant on ARM64 Linux. On other platforms it always returns
- * false.
+ * This always returns false on CPUs that aren't using ARM instruction sets.
  *
  * \returns true if the CPU has SVE2, false otherwise.
+ *
+ * \threadsafety It is safe to call this function from any thread.
  *
  * \since This function is available since SDL 3.6.0.
  */
