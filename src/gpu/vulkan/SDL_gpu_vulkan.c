@@ -10633,7 +10633,21 @@ static void VULKAN_ReleaseFence(
     SDL_GPURenderer *driverData,
     SDL_GPUFence *fence)
 {
+    VulkanRenderer *renderer = (VulkanRenderer *)driverData;
     VulkanFenceHandle *handle = (VulkanFenceHandle *)fence;
+
+    // A command that has not completed still needs its fence. It takes over the
+    // reference that is given up here and drops it when it is cleaned.
+    SDL_LockMutex(renderer->submitLock);
+    for (Uint32 i = 0; i < renderer->submittedCommandBufferCount; i += 1) {
+        VulkanCommandBuffer *commandBuffer = renderer->submittedCommandBuffers[i];
+        if (commandBuffer->inFlightFence == handle && !commandBuffer->autoReleaseFence) {
+            commandBuffer->autoReleaseFence = true;
+            SDL_UnlockMutex(renderer->submitLock);
+            return;
+        }
+    }
+    SDL_UnlockMutex(renderer->submitLock);
 
     if (SDL_AtomicDecRef(&handle->referenceCount)) {
         VULKAN_INTERNAL_ReturnFenceToPool((VulkanRenderer *)driverData, handle);
