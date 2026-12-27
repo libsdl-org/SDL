@@ -696,7 +696,7 @@ void WIN_VideoPreQuit(SDL_VideoDevice *_this)
     WIN_QuitKeyboardAndMouseHotplug();  // stop hotplug thread before the rest of the video subsystem cleans up.
 #endif
 
-    // Stop the raw input thread before the keyboard and mouse state are cleaned up
+    // Stop raw input before cleaning up the mouse and keyboard
     WIN_QuitRawInput(_this);
 }
 
