@@ -308,7 +308,7 @@ static bool QueryDevicePath(LPDIRECTINPUTDEVICE8 device, char **device_path)
     return true;
 }
 
-static bool QueryDeviceInfo(LPDIRECTINPUTDEVICE8 device, Uint16 *vendor_id, Uint16 *product_id)
+static bool QueryDeviceInfo(LPDIRECTINPUTDEVICE8 device, const char *hidPath, Uint16 *vendor_id, Uint16 *product_id)
 {
     DIPROPDWORD dipdw;
 
@@ -326,9 +326,25 @@ static bool QueryDeviceInfo(LPDIRECTINPUTDEVICE8 device, Uint16 *vendor_id, Uint
         return false;
     }
 
-    *vendor_id = LOWORD(dipdw.dwData);
-    *product_id = HIWORD(dipdw.dwData);
-
+    if (dipdw.dwData) {
+        *vendor_id = LOWORD(dipdw.dwData);
+        *product_id = HIWORD(dipdw.dwData);
+    } else {
+        // Look for the VID/PID in the HID path
+        // This is correct even if the device returned 0 above (e.g. a PS4 controller in rest mode)
+        const char *vid = SDL_strstr(hidPath, "VID_");
+        const char *pid = SDL_strstr(hidPath, "PID_");
+        unsigned int vid_value, pid_value;
+        if (vid && pid &&
+            SDL_sscanf(vid, "VID_%4x", &vid_value) == 1 &&
+            SDL_sscanf(pid, "PID_%4x", &pid_value) == 1) {
+            *vendor_id = (Uint16)vid_value;
+            *product_id = (Uint16)pid_value;
+        } else {
+            *vendor_id = 0;
+            *product_id = 0;
+        }
+    }
     return true;
 }
 
@@ -411,7 +427,7 @@ static BOOL CALLBACK EnumJoystickDetectCallback(LPCDIDEVICEINSTANCE pDeviceInsta
           pDeviceInstance->wUsagePage != USB_USAGEPAGE_BATTERY_SYSTEM);
     CHECK(SUCCEEDED(IDirectInput8_CreateDevice(dinput, &pDeviceInstance->guidInstance, &dxdevice, NULL)));
     CHECK(QueryDevicePath(dxdevice, &hidPath));
-    CHECK(QueryDeviceInfo(dxdevice, &vendor, &product));
+    CHECK(QueryDeviceInfo(dxdevice, hidPath, &vendor, &product));
     CHECK(QueryDeviceName(dxdevice, &product_string));
     CHECK(DINPUT_handle_xinput || !SDL_IsXInputDevice(vendor, product, hidPath));
 
