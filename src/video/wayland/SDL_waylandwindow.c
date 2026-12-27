@@ -852,6 +852,10 @@ static void SetFullscreen(SDL_Window *window, struct wl_output *output, bool ful
 
         wind->fullscreen_exclusive = output ? window->fullscreen_exclusive : false;
         if (fullscreen) {
+            if (wind->is_fullscreen && output) {
+                // Leave and re-enter if already fullscreen, or some compositors won't change outputs.
+                xdg_toplevel_unset_fullscreen(wind->shell_surface.xdg.toplevel.xdg_toplevel);
+            }
             xdg_toplevel_set_fullscreen(wind->shell_surface.xdg.toplevel.xdg_toplevel, output);
         } else {
             xdg_toplevel_unset_fullscreen(wind->shell_surface.xdg.toplevel.xdg_toplevel);
@@ -2862,10 +2866,11 @@ SDL_FullscreenResult Wayland_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Win
          * If the window is already positioned on the target output, just update the
          * window geometry.
          */
-        if (wind->last_displayID != display->id) {
+       if (wind->last_displayID != display->id) {
             wind->fullscreen_was_positioned = true;
             SetFullscreen(window, output, true);
-        } else {
+        }
+        if (!wind->last_displayID || wind->last_displayID == display->id) {
             ConfigureWindowGeometry(window);
             CommitLibdecorFrame(window);
 
