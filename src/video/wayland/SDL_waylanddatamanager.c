@@ -170,7 +170,7 @@ static bool MIMEDataListHasType(struct wl_array *list, const char *mime_type)
 {
     const char **item;
     wl_array_for_each (item, list) {
-        if (SDL_strcmp(*item, mime_type) == 0) {
+        if (SDL_CompareMIMETypes(*item, mime_type)) {
             return true;
         }
     }
