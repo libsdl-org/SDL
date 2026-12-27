@@ -99,6 +99,11 @@ extern const char *SDL_GetPersistentString(const char *string);
 
 extern char *SDL_CreateDeviceName(Uint16 vendor, Uint16 product, const char *vendor_name, const char *product_name, const char *default_name);
 
+/** Compare two MIME types, and determine if they are functionally identical, taking into account
+ *  case-sensitivity and whitespace rules.
+ */
+extern bool SDL_CompareMIMETypes(const char *mime_type1, const char *mime_type2);
+
 // Log what backend a subsystem chose, if a hint was set to do so. Useful for debugging.
 extern void SDL_DebugLogBackend(const char *subsystem, const char *backend);
 

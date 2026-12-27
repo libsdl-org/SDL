@@ -659,6 +659,56 @@ char *SDL_CreateDeviceName(Uint16 vendor, Uint16 product, const char *vendor_nam
     return name;
 }
 
+bool SDL_CompareMIMETypes(const char *mime_type1, const char *mime_type2)
+{
+    /* - The type, subtype, and parameter of a MIME are case-insensitive, but the value is
+     *   case-sensitive (e.g. "text/plain;charset=utf-8" is the same as "TEXT/PLAIN;CHARSET=utf-8",
+     *   but "text/plain;charset=utf-8" is not the same as "text/plain;charset=UTF-8").
+     *
+     * - Whitespace is allowed after a semicolon delimiting a parameter, but should be ignored
+     *   (e.g. "text/plain;charset=utf8" is the same as "text/plain; charset=utf8").
+     */
+    bool case_sensitive = false;
+
+    while (1) {
+        if (case_sensitive) {
+            if (*mime_type1 != *mime_type2) {
+                break;
+            }
+        } else {
+            if (SDL_tolower(*mime_type1) != SDL_tolower(*mime_type2)) {
+                break;
+            }
+        }
+        if (*mime_type1 == '\0' /* && *mime_type2 == '\0'*/) {
+            return true;
+        }
+
+        const bool parameter_start = *mime_type1 == ';';
+        const bool value_start = *mime_type1 == '=';
+
+        if (parameter_start) {
+            case_sensitive = false;
+        } else if (value_start) {
+            case_sensitive = true;
+        }
+
+        ++mime_type1;
+        ++mime_type2;
+
+        // Skip whitespace at the start of the parameter.
+        if (parameter_start) {
+            while (*mime_type1 == ' ') {
+                ++mime_type1;
+            }
+            while (*mime_type2 == ' ') {
+                ++mime_type2;
+            }
+        }
+    }
+
+    return false;
+}
 
 void SDL_DebugLogBackend(const char *subsystem, const char *backend)
 {
