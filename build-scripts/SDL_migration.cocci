@@ -12,12 +12,26 @@
 //	cd path/to/your/code
 //	spatch --sp-file path/to/SDL_migration.cocci . >patch.txt
 //
-// A few options:
-//   --c++=11            to parse cpp file
+// When given a directory, spatch only processes .c files. For C++ code, run it again with
+// --c++ (or --c++=11, etc.), which processes .cpp/.cc/.cxx files instead of .c files:
+//	spatch --sp-file path/to/SDL_migration.cocci --c++ . >patch-cpp.txt
+//
+// Headers are only transformed when a processed file includes them with #include "...".
+// To process all .h files in the directory as well (C mode only), add --include-headers.
+// You can also pass individual files instead of a directory, e.g. with find and xargs.
+//
+// Some other useful options:
 //   --max-width 200     to increase line width of generated source
+//   -j 8                to process files in parallel
 //
 // Apply the patch to your project:
 //	patch -p1 <patch.txt
+//
+// This handles the most common forms of #include for SDL.h. Includes of other SDL headers need
+// to be updated by hand, see docs/README-migration.md for details.
+//
+// SDL3/SDL.h no longer includes SDL_main.h, so you need to add #include <SDL3/SDL_main.h>
+// to the file that contains your main() function.
 //
 //
 // #############
@@ -29,6 +43,22 @@
 // rule / transformation
 //
 // So this file is a set of many semantic patches, mostly independent.
+
+@@
+@@
+(
+- #include <SDL2/SDL.h>
++ #include <SDL3/SDL.h>
+|
+- #include "SDL2/SDL.h"
++ #include <SDL3/SDL.h>
+|
+- #include <SDL.h>
++ #include <SDL3/SDL.h>
+|
+- #include "SDL.h"
++ #include <SDL3/SDL.h>
+)
 
 @@
 @@
@@ -3564,106 +3594,132 @@ expression e1, e2, e3, e4;
 - SDLK_MEDIASELECT
 + SDLK_MEDIA_SELECT
 @@
+symbol SDLK_a;
 @@
 - SDLK_a
 + SDLK_A
 @@
+symbol SDLK_b;
 @@
 - SDLK_b
 + SDLK_B
 @@
+symbol SDLK_c;
 @@
 - SDLK_c
 + SDLK_C
 @@
+symbol SDLK_d;
 @@
 - SDLK_d
 + SDLK_D
 @@
+symbol SDLK_e;
 @@
 - SDLK_e
 + SDLK_E
 @@
+symbol SDLK_f;
 @@
 - SDLK_f
 + SDLK_F
 @@
+symbol SDLK_g;
 @@
 - SDLK_g
 + SDLK_G
 @@
+symbol SDLK_h;
 @@
 - SDLK_h
 + SDLK_H
 @@
+symbol SDLK_i;
 @@
 - SDLK_i
 + SDLK_I
 @@
+symbol SDLK_j;
 @@
 - SDLK_j
 + SDLK_J
 @@
+symbol SDLK_k;
 @@
 - SDLK_k
 + SDLK_K
 @@
+symbol SDLK_l;
 @@
 - SDLK_l
 + SDLK_L
 @@
+symbol SDLK_m;
 @@
 - SDLK_m
 + SDLK_M
 @@
+symbol SDLK_n;
 @@
 - SDLK_n
 + SDLK_N
 @@
+symbol SDLK_o;
 @@
 - SDLK_o
 + SDLK_O
 @@
+symbol SDLK_p;
 @@
 - SDLK_p
 + SDLK_P
 @@
+symbol SDLK_q;
 @@
 - SDLK_q
 + SDLK_Q
 @@
+symbol SDLK_r;
 @@
 - SDLK_r
 + SDLK_R
 @@
+symbol SDLK_s;
 @@
 - SDLK_s
 + SDLK_S
 @@
+symbol SDLK_t;
 @@
 - SDLK_t
 + SDLK_T
 @@
+symbol SDLK_u;
 @@
 - SDLK_u
 + SDLK_U
 @@
+symbol SDLK_v;
 @@
 - SDLK_v
 + SDLK_V
 @@
+symbol SDLK_w;
 @@
 - SDLK_w
 + SDLK_W
 @@
+symbol SDLK_x;
 @@
 - SDLK_x
 + SDLK_X
 @@
+symbol SDLK_y;
 @@
 - SDLK_y
 + SDLK_Y
 @@
+symbol SDLK_z;
 @@
 - SDLK_z
 + SDLK_Z
@@ -3900,18 +3956,22 @@ typedef SDL_bool, bool;
 - SDL_BUTTON
 + SDL_BUTTON_MASK
 @@
+symbol SDL_GLprofile;
 @@
 - SDL_GLprofile
 + SDL_GLProfile
 @@
+symbol SDL_GLcontextFlag;
 @@
 - SDL_GLcontextFlag
 + SDL_GLContextFlag
 @@
+symbol SDL_GLcontextReleaseFlag;
 @@
 - SDL_GLcontextReleaseFlag
 + SDL_GLContextReleaseFlag
 @@
+symbol SDL_GLattr;
 @@
 - SDL_GLattr
 + SDL_GLAttr
