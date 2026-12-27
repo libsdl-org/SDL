@@ -1066,7 +1066,7 @@ void WIN_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
     }
     data->showing_window = false;
 
-    if ((window->flags & SDL_WINDOW_POPUP_MENU) && !(window->flags & SDL_WINDOW_NOT_FOCUSABLE) && bActivate) {
+    if ((bActivate || (window->flags & SDL_WINDOW_POPUP_MENU)) && !(window->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
         WIN_SetKeyboardFocus(window, true);
     }
     if (window->flags & SDL_WINDOW_MODAL) {
