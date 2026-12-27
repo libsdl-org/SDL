@@ -3362,10 +3362,10 @@ void SDL_CloseJoystick(SDL_Joystick *joystick)
 
         SDL_DestroyProperties(joystick->props);
 
-        if (joystick->rumble_expiration) {
+        if (joystick->low_frequency_rumble || joystick->high_frequency_rumble) {
             SDL_RumbleJoystick(joystick, 0, 0, 0);
         }
-        if (joystick->trigger_rumble_expiration) {
+        if (joystick->left_trigger_rumble || joystick->right_trigger_rumble) {
             SDL_RumbleJoystickTriggers(joystick, 0, 0, 0);
         }
 
