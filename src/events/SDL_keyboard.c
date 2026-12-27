@@ -44,6 +44,12 @@
 #define KEYCODE_OPTION_LATIN_LETTERS    0x04
 #define DEFAULT_KEYCODE_OPTIONS         (KEYCODE_OPTION_FRENCH_NUMBERS | KEYCODE_OPTION_LATIN_LETTERS)
 
+typedef struct SDL_PressedKey
+{
+    SDL_KeyboardID keyboardID;
+    SDL_Scancode scancode;
+} SDL_PressedKey;
+
 typedef struct SDL_Keyboard
 {
     // Data common to all keyboards
@@ -51,6 +57,9 @@ typedef struct SDL_Keyboard
     SDL_Keymod modstate;
     Uint8 keysource[SDL_SCANCODE_COUNT];
     bool keystate[SDL_SCANCODE_COUNT];
+    SDL_PressedKey *pressed;
+    int num_pressed;
+    int max_pressed;
     SDL_Keymap *keymap;
     Uint32 keycode_options;
     bool autorelease_pending;
@@ -58,6 +67,7 @@ typedef struct SDL_Keyboard
 } SDL_Keyboard;
 
 static SDL_Keyboard SDL_keyboard;
+static SDL_Mutex *SDL_keyboard_lock;
 static int SDL_keyboard_count;
 static SDL_KeyboardID *SDL_keyboards;
 static SDL_HashTable *SDL_keyboard_names;
@@ -88,6 +98,8 @@ static void SDLCALL SDL_KeycodeOptionsChanged(void *userdata, const char *name, 
 // Public functions
 bool SDL_InitKeyboard(void)
 {
+    SDL_keyboard_lock = SDL_CreateMutex();
+
     SDL_AddHintCallback(SDL_HINT_KEYCODE_OPTIONS,
                         SDL_KeycodeOptionsChanged, &SDL_keyboard);
 
@@ -152,6 +164,33 @@ void SDL_AddKeyboard(SDL_KeyboardID keyboardID, const char *name)
     SDL_PushEvent(&event);
 }
 
+static bool GetFirstPressedKey(SDL_KeyboardID keyboardID, SDL_PressedKey *key)
+{
+    SDL_Keyboard *keyboard = &SDL_keyboard;
+    bool found = false;
+
+    SDL_LockMutex(SDL_keyboard_lock);
+    for (int i = 0; i < keyboard->num_pressed; ++i) {
+        if (keyboardID == SDL_GLOBAL_KEYBOARD_ID ||
+            keyboardID == keyboard->pressed[i].keyboardID) {
+            *key = keyboard->pressed[i];
+            found = true;
+            break;
+        }
+    }
+    SDL_UnlockMutex(SDL_keyboard_lock);
+
+    return found;
+}
+
+static void ReleasePressedKeys(SDL_KeyboardID keyboardID)
+{
+    SDL_PressedKey key;
+    while (GetFirstPressedKey(keyboardID, &key)) {
+        SDL_SendKeyboardKey(0, key.keyboardID, 0, key.scancode, false);
+    }
+}
+
 void SDL_RemoveKeyboard(SDL_KeyboardID keyboardID)
 {
     int keyboard_index = SDL_GetKeyboardIndex(keyboardID);
@@ -166,6 +205,9 @@ void SDL_RemoveKeyboard(SDL_KeyboardID keyboardID)
     --SDL_keyboard_count;
 
     if (!SDL_keyboard_quitting) {
+        // Release any keys still held down on this keyboard
+        ReleasePressedKeys(keyboardID);
+
         SDL_Event event;
         SDL_zero(event);
         event.type = SDL_EVENT_KEYBOARD_REMOVED;
@@ -233,6 +275,9 @@ void SDL_ResetKeyboard(void)
 #ifdef DEBUG_KEYBOARD
     SDL_Log("Resetting keyboard");
 #endif
+    // Release keys on the keyboards that pressed them
+    ReleasePressedKeys(SDL_GLOBAL_KEYBOARD_ID);
+
     for (int scancode = SDL_SCANCODE_UNKNOWN; scancode < SDL_SCANCODE_COUNT; ++scancode) {
         if (keyboard->keystate[scancode]) {
             SDL_SendKeyboardKey(0, SDL_GLOBAL_KEYBOARD_ID, 0, (SDL_Scancode)scancode, false);
@@ -502,6 +547,51 @@ SDL_Scancode SDL_GetScancodeFromKey(SDL_Keycode key, SDL_Keymod *modstate)
     return SDL_GetKeymapScancode(keyboard->keymap, key, modstate);
 }
 
+static int FindPressedKey(SDL_Keyboard *keyboard, SDL_KeyboardID keyboardID, SDL_Scancode scancode)
+{
+    for (int i = 0; i < keyboard->num_pressed; ++i) {
+        if (keyboard->pressed[i].keyboardID == keyboardID &&
+            keyboard->pressed[i].scancode == scancode) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int FindPressedScancode(SDL_Keyboard *keyboard, SDL_Scancode scancode)
+{
+    for (int i = 0; i < keyboard->num_pressed; ++i) {
+        if (keyboard->pressed[i].scancode == scancode) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static void AddPressedKey(SDL_Keyboard *keyboard, SDL_KeyboardID keyboardID, SDL_Scancode scancode)
+{
+    if (keyboard->num_pressed == keyboard->max_pressed) {
+        const int max_pressed = keyboard->max_pressed + 16;
+        SDL_PressedKey *pressed = (SDL_PressedKey *)SDL_realloc(keyboard->pressed, max_pressed * sizeof(*pressed));
+        if (!pressed) {
+            return;
+        }
+        keyboard->pressed = pressed;
+        keyboard->max_pressed = max_pressed;
+    }
+    keyboard->pressed[keyboard->num_pressed].keyboardID = keyboardID;
+    keyboard->pressed[keyboard->num_pressed].scancode = scancode;
+    ++keyboard->num_pressed;
+}
+
+static void RemovePressedKey(SDL_Keyboard *keyboard, int index)
+{
+    --keyboard->num_pressed;
+    if (index < keyboard->num_pressed) {
+        SDL_memmove(&keyboard->pressed[index], &keyboard->pressed[index + 1], (keyboard->num_pressed - index) * sizeof(*keyboard->pressed));
+    }
+}
+
 static bool SDL_SendKeyboardKeyInternal(Uint64 timestamp, Uint32 flags, SDL_KeyboardID keyboardID, int rawcode, SDL_Scancode scancode, bool down)
 {
     SDL_Keyboard *keyboard = &SDL_keyboard;
@@ -509,6 +599,8 @@ static bool SDL_SendKeyboardKeyInternal(Uint64 timestamp, Uint32 flags, SDL_Keyb
     SDL_Keycode keycode = SDLK_UNKNOWN;
     Uint32 type;
     bool repeat = false;
+    bool still_pressed = false;
+    SDL_Keymod modstate;
     const Uint8 source = flags & KEYBOARD_SOURCE_MASK;
 
 #ifdef DEBUG_KEYBOARD
@@ -522,31 +614,74 @@ static bool SDL_SendKeyboardKeyInternal(Uint64 timestamp, Uint32 flags, SDL_Keyb
         type = SDL_EVENT_KEY_UP;
     }
 
+    SDL_LockMutex(SDL_keyboard_lock);
+
     if (scancode > SDL_SCANCODE_UNKNOWN && scancode < SDL_SCANCODE_COUNT) {
         // Drop events that don't change state
         if (down) {
             if (keyboard->keystate[scancode]) {
                 if (!(keyboard->keysource[scancode] & source)) {
                     keyboard->keysource[scancode] |= source;
+                    SDL_UnlockMutex(SDL_keyboard_lock);
                     return false;
                 }
-                repeat = true;
+                if (keyboardID == SDL_GLOBAL_KEYBOARD_ID ||
+                    FindPressedKey(keyboard, keyboardID, scancode) >= 0) {
+                    repeat = true;
+                } else if (FindPressedScancode(keyboard, scancode) < 0) {
+                    // This key was pressed on the global keyboard, e.g. before switching to raw input
+                    AddPressedKey(keyboard, keyboardID, scancode);
+                    repeat = true;
+                } else {
+                    // This key is already held down on another keyboard
+                    AddPressedKey(keyboard, keyboardID, scancode);
+                }
+            } else if (keyboardID != SDL_GLOBAL_KEYBOARD_ID) {
+                AddPressedKey(keyboard, keyboardID, scancode);
             }
             keyboard->keysource[scancode] |= source;
         } else {
             if (!keyboard->keystate[scancode]) {
+                SDL_UnlockMutex(SDL_keyboard_lock);
                 return false;
             }
-            keyboard->keysource[scancode] = 0;
+
+            int index;
+            if (keyboardID == SDL_GLOBAL_KEYBOARD_ID) {
+                // The global keyboard reflects the combined state of all keyboards, release the key everywhere
+                while ((index = FindPressedScancode(keyboard, scancode)) >= 0) {
+                    RemovePressedKey(keyboard, index);
+                }
+            }
+
+            index = FindPressedKey(keyboard, keyboardID, scancode);
+            if (index < 0) {
+                // This might be a release from a transition between keyboard messages and raw input,
+                // use any keyboard that has this key down.
+                index = FindPressedScancode(keyboard, scancode);
+            }
+            if (index >= 0) {
+                RemovePressedKey(keyboard, index);
+                if (FindPressedScancode(keyboard, scancode) >= 0) {
+                    // This key is still held down on another keyboard
+                    still_pressed = true;
+                }
+            }
+            if (!still_pressed) {
+                keyboard->keysource[scancode] = 0;
+            }
         }
 
         // Update internal keyboard state
-        keyboard->keystate[scancode] = down;
+        if (!still_pressed) {
+            keyboard->keystate[scancode] = down;
+        }
 
         keycode = SDL_GetKeyFromScancode(scancode, keyboard->modstate, true);
 
     } else if (rawcode == 0) {
         // Nothing to do!
+        SDL_UnlockMutex(SDL_keyboard_lock);
         return false;
     }
 
@@ -557,7 +692,7 @@ static bool SDL_SendKeyboardKeyInternal(Uint64 timestamp, Uint32 flags, SDL_Keyb
     }
 
     // Update modifiers state if applicable
-    if (!(flags & KEYBOARD_IGNOREMODIFIERS) && !repeat) {
+    if (!(flags & KEYBOARD_IGNOREMODIFIERS) && !repeat && !still_pressed) {
         SDL_Keymod modifier;
 
         switch (keycode) {
@@ -615,6 +750,9 @@ static bool SDL_SendKeyboardKeyInternal(Uint64 timestamp, Uint32 flags, SDL_Keyb
             keyboard->modstate &= ~modifier;
         }
     }
+    modstate = keyboard->modstate;
+
+    SDL_UnlockMutex(SDL_keyboard_lock);
 
     // Post the event, if desired
     if (SDL_EventEnabled(type)) {
@@ -623,7 +761,7 @@ static bool SDL_SendKeyboardKeyInternal(Uint64 timestamp, Uint32 flags, SDL_Keyb
         event.common.timestamp = timestamp;
         event.key.scancode = scancode;
         event.key.key = keycode;
-        event.key.mod = keyboard->modstate;
+        event.key.mod = modstate;
         event.key.raw = (Uint16)rawcode;
         event.key.down = down;
         event.key.repeat = repeat;
@@ -636,7 +774,7 @@ static bool SDL_SendKeyboardKeyInternal(Uint64 timestamp, Uint32 flags, SDL_Keyb
        minimize the window when we receive Alt+Tab, unless the application
        has explicitly opted out of this behavior. */
     if (keycode == SDLK_TAB && down &&
-        (keyboard->modstate & SDL_KMOD_ALT) &&
+        (modstate & SDL_KMOD_ALT) &&
         keyboard->focus &&
         (keyboard->focus->flags & SDL_WINDOW_KEYBOARD_GRABBED) &&
         (keyboard->focus->flags & SDL_WINDOW_FULLSCREEN) &&
@@ -898,6 +1036,16 @@ void SDL_QuitKeyboard(void)
     }
     SDL_free(SDL_keyboards);
     SDL_keyboards = NULL;
+
+    if (SDL_keyboard.pressed) {
+        SDL_free(SDL_keyboard.pressed);
+        SDL_keyboard.pressed = NULL;
+    }
+    SDL_keyboard.num_pressed = 0;
+    SDL_keyboard.max_pressed = 0;
+
+    SDL_DestroyMutex(SDL_keyboard_lock);
+    SDL_keyboard_lock = NULL;
 
     SDL_DestroyHashTable(SDL_keyboard_names);
     SDL_keyboard_names = NULL;
