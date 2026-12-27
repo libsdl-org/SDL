@@ -1197,6 +1197,7 @@ struct VulkanRenderer
 
     VulkanCommandBuffer **submittedCommandBuffers;
     Uint32 submittedCommandBufferCount;
+    Uint32 submittedCommandBufferRecycleAt;
     Uint32 submittedCommandBufferCapacity;
 
     VulkanFencePool fencePool;
@@ -1284,6 +1285,7 @@ static void VULKAN_ReleaseWindow(SDL_GPURenderer *driverData, SDL_Window *window
 static bool VULKAN_Wait(SDL_GPURenderer *driverData);
 static bool VULKAN_WaitForFences(SDL_GPURenderer *driverData, bool waitAll, SDL_GPUFence *const *fences, Uint32 numFences);
 static bool VULKAN_Submit(SDL_GPUCommandBuffer *commandBuffer);
+static bool VULKAN_Cancel(SDL_GPUCommandBuffer *commandBuffer);
 static SDL_GPUCommandBuffer *VULKAN_AcquireCommandBuffer(SDL_GPURenderer *driverData);
 
 // Error Handling
@@ -3389,14 +3391,20 @@ static void VULKAN_INTERNAL_DestroySwapchainImage(
         return;
     }
 
-    for (i = 0; i < windowData->imageCount; i += 1) {
-        VULKAN_INTERNAL_RemoveFramebuffersContainingView(
-            renderer,
-            windowData->textureContainers[i].activeTexture->subresources[0].renderTargetViews[0]);
-        renderer->vkDestroyImageView(
-            renderer->logicalDevice,
-            windowData->textureContainers[i].activeTexture->subresources[0].renderTargetViews[0],
-            NULL);
+    // A rebuild that was refused half way leaves the later images, or all, unmade.
+    for (i = 0; windowData->textureContainers != NULL && i < windowData->imageCount; i += 1) {
+        if (windowData->textureContainers[i].activeTexture == NULL) {
+            continue;
+        }
+        if (windowData->textureContainers[i].activeTexture->subresources[0].renderTargetViews[0] != VK_NULL_HANDLE) {
+            VULKAN_INTERNAL_RemoveFramebuffersContainingView(
+                renderer,
+                windowData->textureContainers[i].activeTexture->subresources[0].renderTargetViews[0]);
+            renderer->vkDestroyImageView(
+                renderer->logicalDevice,
+                windowData->textureContainers[i].activeTexture->subresources[0].renderTargetViews[0],
+                NULL);
+        }
         SDL_free(windowData->textureContainers[i].activeTexture->subresources[0].renderTargetViews);
         SDL_free(windowData->textureContainers[i].activeTexture->subresources);
         SDL_free(windowData->textureContainers[i].activeTexture);
@@ -3414,7 +3422,7 @@ static void VULKAN_INTERNAL_DestroySwapchainImage(
             windowData->imageAvailableSemaphore[i] = VK_NULL_HANDLE;
         }
     }
-    for (i = 0; i < windowData->imageCount; i += 1) {
+    for (i = 0; windowData->renderFinishedSemaphore != NULL && i < windowData->imageCount; i += 1) {
         if (windowData->renderFinishedSemaphore[i]) {
             renderer->vkDestroySemaphore(
                 renderer->logicalDevice,
@@ -4713,6 +4721,11 @@ static bool VULKAN_INTERNAL_VerifySwapPresentMode(
  */
 #define VULKAN_INTERNAL_TRY_AGAIN 2
 
+// Submitted commands between two looks for finished ones, and the most that may wait
+// for the device. A driver may spend a file descriptor on every live fence.
+#define SUBMISSION_RECYCLE_STRIDE 32
+#define SUBMISSION_LIMIT 256
+
 static Uint32 VULKAN_INTERNAL_CreateSwapchain(
     VulkanRenderer *renderer,
     WindowData *windowData)
@@ -4902,8 +4915,8 @@ static Uint32 VULKAN_INTERNAL_CreateSwapchain(
         NULL);
     CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkGetSwapchainImagesKHR, false);
 
-    windowData->textureContainers = SDL_malloc(
-        sizeof(VulkanTextureContainer) * windowData->imageCount);
+    windowData->textureContainers = SDL_calloc(
+        windowData->imageCount, sizeof(VulkanTextureContainer));
 
     if (!windowData->textureContainers) { // OOM
         renderer->vkDestroySwapchainKHR(
@@ -4961,7 +4974,7 @@ static Uint32 VULKAN_INTERNAL_CreateSwapchain(
         windowData->textureContainers[i].activeTexture->subresources[0].parent = windowData->textureContainers[i].activeTexture;
         windowData->textureContainers[i].activeTexture->subresources[0].layer = 0;
         windowData->textureContainers[i].activeTexture->subresources[0].level = 0;
-        windowData->textureContainers[i].activeTexture->subresources[0].renderTargetViews = SDL_malloc(sizeof(VkImageView));
+        windowData->textureContainers[i].activeTexture->subresources[0].renderTargetViews = SDL_calloc(1, sizeof(VkImageView));
         if (!VULKAN_INTERNAL_CreateRenderTargetView(
             renderer,
             windowData->textureContainers[i].activeTexture,
@@ -5004,8 +5017,8 @@ static Uint32 VULKAN_INTERNAL_CreateSwapchain(
         windowData->inFlightFences[i] = NULL;
     }
 
-    windowData->renderFinishedSemaphore = SDL_malloc(
-        sizeof(VkSemaphore) * windowData->imageCount);
+    windowData->renderFinishedSemaphore = SDL_calloc(
+        windowData->imageCount, sizeof(VkSemaphore));
     for (i = 0; i < windowData->imageCount; i += 1) {
         vulkanResult = renderer->vkCreateSemaphore(
             renderer->logicalDevice,
@@ -10900,6 +10913,10 @@ static Uint32 VULKAN_INTERNAL_RecreateSwapchain(
 {
     Uint32 i;
 
+    // Only a finished rebuild clears this. After a refused one there is no swapchain
+    // to acquire from, so the next request has to rebuild first.
+    windowData->needsSwapchainRecreate = true;
+
     if (!VULKAN_Wait((SDL_GPURenderer *)renderer)) {
         return false;
     }
@@ -11625,6 +11642,83 @@ static void VULKAN_INTERNAL_ReleaseCommandBuffer(VulkanCommandBuffer *vulkanComm
     renderer->submittedCommandBufferCount += 1;
 }
 
+// submitLock is held. Gives the finished commands and their fences back to the pools.
+// With wait set it first waits, for at most a second, until one more has finished.
+static void VULKAN_INTERNAL_RecycleSubmitted(
+    VulkanRenderer *renderer,
+    bool wait)
+{
+    if (wait && renderer->submittedCommandBufferCount > 0) {
+        VkFence *fences = SDL_malloc(renderer->submittedCommandBufferCount * sizeof(VkFence));
+        if (fences != NULL) {
+            for (Uint32 i = 0; i < renderer->submittedCommandBufferCount; i += 1) {
+                fences[i] = renderer->submittedCommandBuffers[i]->inFlightFence->fence;
+            }
+            (void)renderer->vkWaitForFences(
+                renderer->logicalDevice,
+                renderer->submittedCommandBufferCount,
+                fences,
+                VK_FALSE,
+                1000000000ULL);
+            SDL_free(fences);
+        }
+    }
+
+    for (Sint32 i = renderer->submittedCommandBufferCount - 1; i >= 0; i -= 1) {
+        VkResult result = renderer->vkGetFenceStatus(
+            renderer->logicalDevice,
+            renderer->submittedCommandBuffers[i]->inFlightFence->fence);
+
+        if (result == VK_SUCCESS) {
+            VULKAN_INTERNAL_CleanCommandBuffer(
+                renderer,
+                renderer->submittedCommandBuffers[i],
+                false);
+        }
+    }
+    renderer->submittedCommandBufferRecycleAt =
+        renderer->submittedCommandBufferCount + SUBMISSION_RECYCLE_STRIDE;
+}
+
+// submitLock is held. A refused fence is taken over from a command that finishes.
+static VulkanFenceHandle *VULKAN_INTERNAL_AcquireSubmissionFence(
+    VulkanRenderer *renderer)
+{
+    VulkanFenceHandle *handle = VULKAN_INTERNAL_AcquireFenceFromPool(renderer);
+    while (handle == NULL && renderer->submittedCommandBufferCount > 0) {
+        Uint32 waiting = renderer->submittedCommandBufferCount;
+        VULKAN_INTERNAL_RecycleSubmitted(renderer, true);
+        if (renderer->submittedCommandBufferCount == waiting) {
+            break;
+        }
+        VULKAN_INTERNAL_PerformPendingDestroys(renderer);
+        handle = VULKAN_INTERNAL_AcquireFenceFromPool(renderer);
+    }
+    return handle;
+}
+
+// submitLock is held, and the command never reached a queue. It is cancelled, so its
+// references are dropped. An image it had acquired is never presented, so its window
+// needs a new swapchain. Keeps SDL's error.
+static bool VULKAN_INTERNAL_RefuseSubmission(
+    VulkanCommandBuffer *commandBuffer)
+{
+    VulkanRenderer *renderer = commandBuffer->renderer;
+    char reason[256];
+
+    SDL_strlcpy(reason, SDL_GetError(), sizeof(reason));
+    for (Uint32 i = 0; i < commandBuffer->presentDataCount; i += 1) {
+        commandBuffer->presentDatas[i].windowData->needsSwapchainRecreate = true;
+    }
+    if (commandBuffer->inFlightFence != NULL) {
+        VULKAN_ReleaseFence((SDL_GPURenderer *)renderer, (SDL_GPUFence *)commandBuffer->inFlightFence);
+        commandBuffer->inFlightFence = NULL;
+    }
+    commandBuffer->autoReleaseFence = false;
+    (void)VULKAN_Cancel((SDL_GPUCommandBuffer *)commandBuffer);
+    return SDL_SetError("%s", reason);
+}
+
 static bool VULKAN_Submit(
     SDL_GPUCommandBuffer *commandBuffer)
 {
@@ -11673,12 +11767,14 @@ static bool VULKAN_Submit(
     }
 
     if (!VULKAN_INTERNAL_EndCommandBuffer(renderer, vulkanCommandBuffer)) {
+        (void)VULKAN_INTERNAL_RefuseSubmission(vulkanCommandBuffer);
         SDL_UnlockMutex(renderer->submitLock);
         return false;
     }
 
-    vulkanCommandBuffer->inFlightFence = VULKAN_INTERNAL_AcquireFenceFromPool(renderer);
+    vulkanCommandBuffer->inFlightFence = VULKAN_INTERNAL_AcquireSubmissionFence(renderer);
     if (vulkanCommandBuffer->inFlightFence == NULL) {
+        (void)VULKAN_INTERNAL_RefuseSubmission(vulkanCommandBuffer);
         SDL_UnlockMutex(renderer->submitLock);
         return false;
     }
@@ -11704,8 +11800,13 @@ static bool VULKAN_Submit(
         vulkanCommandBuffer->inFlightFence->fence);
 
     if (vulkanResult != VK_SUCCESS) {
+        SET_ERROR("vkQueueSubmit %s", VkErrorMessages(vulkanResult));
+        // A lost device may still hold the command. Any other refusal never took it.
+        if (vulkanResult != VK_ERROR_DEVICE_LOST) {
+            (void)VULKAN_INTERNAL_RefuseSubmission(vulkanCommandBuffer);
+        }
         SDL_UnlockMutex(renderer->submitLock);
-        CHECK_VULKAN_ERROR_AND_RETURN(vulkanResult, vkQueueSubmit, false);
+        return false;
     }
 
     // Present, if applicable
@@ -11756,19 +11857,19 @@ static bool VULKAN_Submit(
             (presentData->windowData->frameCounter + 1) % renderer->allowedFramesInFlight;
     }
 
-    if (performCleanups) {
-        for (Sint32 i = renderer->submittedCommandBufferCount - 1; i >= 0; i -= 1) {
-            vulkanResult = renderer->vkGetFenceStatus(
-                renderer->logicalDevice,
-                renderer->submittedCommandBuffers[i]->inFlightFence->fence);
-
-            if (vulkanResult == VK_SUCCESS) {
-                VULKAN_INTERNAL_CleanCommandBuffer(
-                    renderer,
-                    renderer->submittedCommandBuffers[i],
-                    false);
-            }
+    // With a window, only the command that presents cleans up. Uploads between two
+    // presents have no end, so they are also recycled by count and held to a limit.
+    if (!performCleanups &&
+        renderer->submittedCommandBufferCount >= renderer->submittedCommandBufferRecycleAt) {
+        VULKAN_INTERNAL_RecycleSubmitted(renderer, false);
+        if (renderer->submittedCommandBufferCount >= SUBMISSION_LIMIT) {
+            VULKAN_INTERNAL_RecycleSubmitted(renderer, true);
         }
+        VULKAN_INTERNAL_PerformPendingDestroys(renderer);
+    }
+
+    if (performCleanups) {
+        VULKAN_INTERNAL_RecycleSubmitted(renderer, false);
 
         if (renderer->checkEmptyAllocations) {
             SDL_LockMutex(renderer->allocatorLock);
