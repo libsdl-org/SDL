@@ -2535,9 +2535,11 @@ extern "C" {
 #define SDL_HINT_JOYSTICK_MFI "SDL_JOYSTICK_MFI"
 
 /**
- * A variable containing a list of devices that should be listed as joysticks but not gamepads.
+ * A variable containing a list of devices that should be listed as joysticks
+ * but not gamepads.
  *
- * This would include things like wheel shifters and so on that might show up with USB Gamepad usage but shouldn't have a gamepad mapping.
+ * This would include things like wheel shifters and so on that might show up
+ * with USB Gamepad usage but shouldn't have a gamepad mapping.
  *
  * This overrides any gamepad mappings this device would normally get.
  *
@@ -2558,7 +2560,8 @@ extern "C" {
 #define SDL_HINT_JOYSTICK_ONLY_DEVICES "SDL_JOYSTICK_ONLY_DEVICES"
 
 /**
- * A variable overriding SDL_HINT_JOYSTICK_ONLY_DEVICES and the built in device list, allowing them to get gamepad mappings.
+ * A variable overriding SDL_HINT_JOYSTICK_ONLY_DEVICES and the built in
+ * device list, allowing them to get gamepad mappings.
  *
  * The format of the string is a comma separated list of USB VID/PID pairs in
  * hexadecimal form, e.g.
