@@ -1392,7 +1392,14 @@ JNIEXPORT jboolean JNICALL SDL_JAVA_INTERFACE(onNativeSoftReturnKey)(
     JNIEnv *env, jclass jcls)
 {
     if (SDL_GetHintBoolean(SDL_HINT_RETURN_KEY_HIDES_IME, false)) {
-        SDL_StopTextInput(Android_Window);
+        SDL_LockMutex(Android_ActivityMutex);
+
+        if (Android_Window) {
+            SDL_StopTextInput(Android_Window);
+        }
+
+        SDL_UnlockMutex(Android_ActivityMutex);
+
         return JNI_TRUE;
     }
     return JNI_FALSE;
@@ -1402,8 +1409,14 @@ JNIEXPORT jboolean JNICALL SDL_JAVA_INTERFACE(onNativeSoftReturnKey)(
 JNIEXPORT void JNICALL SDL_JAVA_INTERFACE(onNativeKeyboardFocusLost)(
     JNIEnv *env, jclass jcls)
 {
-    // Calling SDL_StopTextInput will take care of hiding the keyboard and cleaning up the DummyText widget
-    SDL_StopTextInput(Android_Window);
+    SDL_LockMutex(Android_ActivityMutex);
+
+    if (Android_Window) {
+        // Calling SDL_StopTextInput will take care of hiding the keyboard and cleaning up the DummyText widget
+        SDL_StopTextInput(Android_Window);
+    }
+
+    SDL_UnlockMutex(Android_ActivityMutex);
 }
 
 // Touch
@@ -1596,7 +1609,13 @@ JNIEXPORT void JNICALL SDL_JAVA_INTERFACE_INPUT_CONNECTION(nativeCommitText)(
 {
     const char *utftext = (*env)->GetStringUTFChars(env, text, NULL);
 
-    SDL_SendKeyboardText(utftext);
+    SDL_LockMutex(Android_ActivityMutex);
+
+    if (Android_Window) {
+        SDL_SendKeyboardText(utftext);
+    }
+
+    SDL_UnlockMutex(Android_ActivityMutex);
 
     (*env)->ReleaseStringUTFChars(env, text, utftext);
 }
@@ -1605,7 +1624,13 @@ JNIEXPORT void JNICALL SDL_JAVA_INTERFACE_INPUT_CONNECTION(nativeGenerateScancod
     JNIEnv *env, jclass cls,
     jchar chUnicode)
 {
-    SDL_SendKeyboardUnicodeKey(0, chUnicode);
+    SDL_LockMutex(Android_ActivityMutex);
+
+    if (Android_Window) {
+        SDL_SendKeyboardUnicodeKey(0, chUnicode);
+    }
+
+    SDL_UnlockMutex(Android_ActivityMutex);
 }
 
 JNIEXPORT jstring JNICALL SDL_JAVA_INTERFACE(nativeGetHint)(
