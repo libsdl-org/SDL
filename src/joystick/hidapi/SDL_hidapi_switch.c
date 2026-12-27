@@ -136,7 +136,7 @@ typedef enum
 #define k_unSPIStickFactoryCalibrationLength      (k_unSPIStickFactoryCalibrationEndOffset - k_unSPIStickFactoryCalibrationStartOffset + 1)
 
 #define k_unSPIStickUserCalibrationStartOffset 0x8010
-#define k_unSPIStickUserCalibrationEndOffset   0x8025
+#define k_unSPIStickUserCalibrationEndOffset   0x8027 // Stick data ends at 0x8025, but some clones only answer the 24 byte read done by the console
 #define k_unSPIStickUserCalibrationLength      (k_unSPIStickUserCalibrationEndOffset - k_unSPIStickUserCalibrationStartOffset + 1)
 
 #define k_unSPIIMUScaleStartOffset 0x6020
