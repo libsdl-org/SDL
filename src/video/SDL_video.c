@@ -204,6 +204,18 @@ static bool SDL_ModeSwitchingEmulated(SDL_VideoDevice *_this)
     return false;
 }
 
+static bool SDL_ModeSwitchingEmulatedInternally(SDL_VideoDevice *_this)
+{
+    if (!SDL_ModeSwitchingEmulated(_this)) {
+        return false;
+    }
+    if (SDL_strcmp(_this->name, "x11") == 0) {
+        // The mode switch is emulated by the X server, we still need to change modes
+        return false;
+    }
+    return true;
+}
+
 static bool SDL_SendsFullscreenDimensions(SDL_VideoDevice *_this)
 {
     return !!(_this->device_caps & VIDEO_DEVICE_CAPS_SENDS_FULLSCREEN_DIMENSIONS);
@@ -887,6 +899,8 @@ SDL_DisplayID SDL_AddVideoDisplay(const SDL_VideoDisplay *display, bool send_eve
     new_display->desktop_mode.displayID = id;
     new_display->current_mode = &new_display->desktop_mode;
     SDL_FinalizeDisplayMode(&new_display->desktop_mode);
+    SDL_copyp(&new_display->reported_mode, &new_display->desktop_mode);
+    new_display->reported_mode.internal = NULL;
 
     for (i = 0; i < new_display->num_fullscreen_modes; ++i) {
         new_display->fullscreen_modes[i].displayID = id;
@@ -1503,6 +1517,29 @@ static void SDL_CheckDisplayFormatChanged(SDL_VideoDisplay *display, const SDL_D
     }
 }
 
+static void SDL_SaveReportedDisplayMode(SDL_VideoDisplay *display, const SDL_DisplayMode *mode)
+{
+    SDL_copyp(&display->reported_mode, mode);
+    display->reported_mode.internal = NULL;
+}
+
+static void SDL_CheckEmulatedDisplayModesChanged(void)
+{
+    if (!SDL_ModeSwitchingEmulatedInternally(_this)) {
+        return;
+    }
+
+    for (int i = 0; i < _this->num_displays; ++i) {
+        SDL_VideoDisplay *display = _this->displays[i];
+        const SDL_DisplayMode *mode = SDL_GetCurrentDisplayMode(display->id);
+        if (DisplayModeChanged(&display->reported_mode, mode)) {
+            SDL_CheckDisplayFormatChanged(display, &display->reported_mode, mode);
+            SDL_SaveReportedDisplayMode(display, mode);
+            SDL_SendDisplayEvent(display, SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED, mode->w, mode->h);
+        }
+    }
+}
+
 void SDL_SetDesktopDisplayMode(SDL_VideoDisplay *display, const SDL_DisplayMode *mode)
 {
     SDL_DisplayMode last_mode;
@@ -1523,6 +1560,7 @@ void SDL_SetDesktopDisplayMode(SDL_VideoDisplay *display, const SDL_DisplayMode 
         SDL_SendDisplayEvent(display, SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED, mode->w, mode->h);
         if (display->current_mode == &display->desktop_mode) {
             SDL_CheckDisplayFormatChanged(display, &last_mode, &display->desktop_mode);
+            SDL_SaveReportedDisplayMode(display, &display->desktop_mode);
             SDL_SendDisplayEvent(display, SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED, mode->w, mode->h);
         }
     }
@@ -1589,6 +1627,7 @@ void SDL_SetCurrentDisplayMode(SDL_VideoDisplay *display, const SDL_DisplayMode 
 
     if (DisplayModeChanged(&last_mode, mode)) {
         SDL_CheckDisplayFormatChanged(display, &last_mode, mode);
+        SDL_SaveReportedDisplayMode(display, mode);
         SDL_SendDisplayEvent(display, SDL_EVENT_DISPLAY_CURRENT_MODE_CHANGED, mode->w, mode->h);
     }
 }
@@ -1599,16 +1638,23 @@ const SDL_DisplayMode *SDL_GetCurrentDisplayMode(SDL_DisplayID displayID)
 
     CHECK_DISPLAY_MAGIC(display, NULL);
 
+    if (SDL_ModeSwitchingEmulatedInternally(_this)) {
+        // If there's a fullscreen window visible, report the mode it's using
+        SDL_Window *window = display->fullscreen_window;
+        if (window && window->fullscreen_exclusive && SDL_WINDOW_FULLSCREEN_VISIBLE(window)) {
+            const SDL_DisplayMode *mode = SDL_GetFullscreenModeMatch(&window->current_fullscreen_mode);
+            if (mode && mode->displayID == displayID) {
+                return mode;
+            }
+        }
+    }
     return display->current_mode;
 }
 
 bool SDL_SetDisplayModeForDisplay(SDL_VideoDisplay *display, SDL_DisplayMode *mode)
 {
-    /* Mode switching is being emulated per-window; nothing to do and cannot fail,
-     * except for XWayland, which still needs the actual mode setting call since
-     * it's emulated via the XRandR interface.
-     */
-    if (SDL_ModeSwitchingEmulated(_this) && SDL_strcmp(_this->name, "x11") != 0) {
+    // Mode switching is being emulated per-window; nothing to do and cannot fail.
+    if (SDL_ModeSwitchingEmulatedInternally(_this)) {
         return true;
     }
 
@@ -2219,6 +2265,7 @@ bool SDL_UpdateFullscreenMode(SDL_Window *window, SDL_FullscreenOp fullscreen, b
 done:
 #endif
     window->last_fullscreen_exclusive_display = display && (window->flags & SDL_WINDOW_FULLSCREEN) && window->fullscreen_exclusive ? display->id : 0;
+    SDL_CheckEmulatedDisplayModesChanged();
     return true;
 
 error:
@@ -2227,6 +2274,8 @@ error:
         SDL_PushError();
         SDL_UpdateFullscreenMode(window, SDL_FULLSCREEN_OP_LEAVE, commit);
         SDL_PopError();
+    } else {
+        SDL_CheckEmulatedDisplayModesChanged();
     }
     return false;
 }
@@ -3722,6 +3771,7 @@ bool SDL_SetWindowFullscreen(SDL_Window *window, bool fullscreen)
     if (!fullscreen || !result) {
         // Clear the current fullscreen mode.
         SDL_zero(window->current_fullscreen_mode);
+        SDL_CheckEmulatedDisplayModesChanged();
     }
 
     if (result) {
