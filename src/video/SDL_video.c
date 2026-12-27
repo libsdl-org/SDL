@@ -4023,7 +4023,7 @@ bool SDL_ShouldRelinquishPopupFocus(SDL_Window *window, SDL_Window **new_focus)
 bool SDL_ShouldFocusPopup(SDL_Window *window)
 {
     SDL_Window *toplevel_parent;
-    for (toplevel_parent = window->parent; SDL_WINDOW_IS_POPUP(toplevel_parent); toplevel_parent = toplevel_parent->parent) {
+    for (toplevel_parent = window->parent; toplevel_parent && SDL_WINDOW_IS_POPUP(toplevel_parent); toplevel_parent = toplevel_parent->parent) {
     }
 
     SDL_Window *current_focus = toplevel_parent->keyboard_focus;
@@ -4033,7 +4033,7 @@ bool SDL_ShouldFocusPopup(SDL_Window *window)
      * the new focus request. If the new window is found, a higher-level window already has focus.
      */
     SDL_Window *w;
-    for (w = current_focus; w != toplevel_parent; w = w->parent) {
+    for (w = current_focus; w && w != toplevel_parent; w = w->parent) {
         if (w == window) {
             found_higher_focus = true;
             break;
