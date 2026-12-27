@@ -861,13 +861,13 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
         // when they start and end, so treat each update as a live resize.
         SDL_Window *sdlwindow = self->_data.window;
         if (SDL_IsWindowLiveResizing(sdlwindow)) {
-            [self liveResizeUpdate];
+            [self liveResizeUpdate:YES];
         } else {
             SDL_WindowID windowID = SDL_GetWindowID(sdlwindow);
 
             SDL_StartWindowLiveResize(sdlwindow);
 
-            [self liveResizeUpdate];
+            [self liveResizeUpdate:YES];
 
             // Look up the window again in case it was destroyed
             sdlwindow = SDL_GetWindowFromID(windowID);
@@ -1213,14 +1213,14 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
     {
         // Skip this update if windowDidResize: just drew a frame
         if (SDL_GetTicksNS() - self->lastLiveResizeUpdate >= (SDL_NS_PER_SECOND / 60)) {
-            [self liveResizeUpdate];
+            [self liveResizeUpdate:YES];
         }
     }];
 
     [[NSRunLoop currentRunLoop] addTimer:liveResizeTimer forMode:NSRunLoopCommonModes];
 }
 
-- (void)liveResizeUpdate
+- (void)liveResizeUpdate:(BOOL)fromTimer
 {
     if (inLiveResizeUpdate) {
         return;
@@ -1229,7 +1229,11 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
     // Hold a strong reference in case the window is destroyed in the live resize update
     SDL3Cocoa_WindowListener *selfRef = self;
     selfRef->inLiveResizeUpdate = YES;
-    SDL_OnWindowLiveResizeUpdate(_data.window);
+    if (fromTimer) {
+        SDL_OnWindowLiveResizeTimer(_data.window);
+    } else {
+        SDL_OnWindowLiveResizeUpdate(_data.window);
+    }
     selfRef->inLiveResizeUpdate = NO;
 }
 
@@ -1354,7 +1358,7 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
     // the new window frame instead of waiting for the live resize timer.
     if (SDL_IsWindowLiveResizing(window) && !inLiveResizeUpdate) {
         lastLiveResizeUpdate = SDL_GetTicksNS();
-        [self liveResizeUpdate];
+        [self liveResizeUpdate:NO];
     }
 }
 

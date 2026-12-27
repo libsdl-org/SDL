@@ -27,6 +27,10 @@ static SDL_AppIterate_func SDL_main_iteration_callback;
 static SDL_AppQuit_func SDL_main_quit_callback;
 static SDL_AtomicInt apprc;  // use an atomic, since events might land from any thread and we don't want to wrap this all in a mutex. A CAS makes sure we only move from zero once.
 static void *SDL_main_appstate = NULL;
+static SDL_MainCallbackRate SDL_main_callback_rate;
+static bool SDL_main_callback_rate_changed;
+static Uint64 SDL_main_last_iteration;
+static Uint64 SDL_main_next_iteration;
 
 // Return true if this event needs to be processed before returning from the event watcher
 static bool ShouldDispatchImmediately(SDL_Event *event)
@@ -86,6 +90,98 @@ static bool SDLCALL SDL_MainCallbackEventWatcher(void *userdata, SDL_Event *even
     return true;
 }
 
+static void SDL_ParseMainCallbackRate(const char *value, SDL_MainCallbackRate *rate)
+{
+    SDL_zerop(rate);
+    rate->waitevent_timeout = -1;
+
+    if (!value) {
+        return;
+    }
+
+    if (SDL_strcmp(value, "waitevent") == 0) {
+        rate->waitevent = true;
+    } else if (SDL_strncmp(value, "waitevent:", 10) == 0) {
+        rate->waitevent = true;
+        rate->waitevent_timeout = SDL_atoi(value + 10);
+    } else {
+        const double callback_rate = SDL_atof(value);
+        if (callback_rate > 0.0) {
+            rate->increment = (Uint64)((double)SDL_NS_PER_SECOND / callback_rate);
+        }
+    }
+}
+
+static void SDLCALL SDL_MainCallbackRateHintChanged(void *userdata, const char *name, const char *oldValue, const char *newValue)
+{
+    SDL_ParseMainCallbackRate(newValue, &SDL_main_callback_rate);
+    SDL_main_callback_rate_changed = true;
+    SDL_main_next_iteration = 0;
+}
+
+const SDL_MainCallbackRate *SDL_GetMainCallbackRate(void)
+{
+    return &SDL_main_callback_rate;
+}
+
+bool SDL_MainCallbackRateChanged(void)
+{
+    if (SDL_main_callback_rate_changed) {
+        SDL_main_callback_rate_changed = false;
+        return true;
+    }
+    return false;
+}
+
+static void SDL_UpdateMainCallbackSchedule(void)
+{
+    const Uint64 now = SDL_GetTicksNS();
+    const Uint64 increment = SDL_main_callback_rate.increment;
+
+    SDL_main_last_iteration = now;
+
+    if (increment) {
+        if (now < SDL_main_next_iteration || (now - SDL_main_next_iteration) >= increment) {
+            // This iteration wasn't paced by us, or we fell more than a frame behind, so restart the schedule
+            SDL_main_next_iteration = now + increment;
+        } else {
+            // Stay on schedule, so coarse platform timers average out to the requested rate
+            SDL_main_next_iteration += increment;
+        }
+    }
+}
+
+Uint64 SDL_GetMainCallbackIterationDelay(void)
+{
+    if (SDL_main_callback_rate.increment) {
+        const Uint64 now = SDL_GetTicksNS();
+        if (now < SDL_main_next_iteration) {
+            return SDL_main_next_iteration - now;
+        }
+    }
+    return 0;
+}
+
+bool SDL_IsMainCallbackIterationDue(void)
+{
+    if (SDL_main_callback_rate.waitevent) {
+        if (SDL_HasEvents(SDL_EVENT_FIRST, SDL_EVENT_LAST)) {
+            return true;
+        }
+        if (SDL_main_callback_rate.waitevent_timeout < 0) {
+            return false;
+        }
+        if ((SDL_GetTicksNS() - SDL_main_last_iteration) >= SDL_MS_TO_NS(SDL_main_callback_rate.waitevent_timeout)) {
+            return true;
+        }
+    } else {
+        if (SDL_GetMainCallbackIterationDelay() == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool SDL_HasMainCallbacks(void)
 {
     return (SDL_main_iteration_callback != NULL);
@@ -108,6 +204,7 @@ SDL_AppResult SDL_InitMainCallbacks(int argc, char *argv[], SDL_AppInit_func app
             SDL_SetAtomicInt(&apprc, SDL_APP_FAILURE);
             return SDL_APP_FAILURE;
         }
+        SDL_AddHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, SDL_MainCallbackRateHintChanged, NULL);
     }
 
     return (SDL_AppResult)SDL_GetAtomicInt(&apprc);
@@ -128,6 +225,7 @@ SDL_AppResult SDL_IterateMainCallbacks(bool pump_events)
     }
 
     iterate_currently_running = true;
+    SDL_UpdateMainCallbackSchedule();
     SDL_DispatchMainCallbackEvents();
 
     SDL_AppResult rc = (SDL_AppResult)SDL_GetAtomicInt(&apprc);
@@ -145,6 +243,7 @@ SDL_AppResult SDL_IterateMainCallbacks(bool pump_events)
 
 void SDL_QuitMainCallbacks(SDL_AppResult result)
 {
+    SDL_RemoveHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, SDL_MainCallbackRateHintChanged, NULL);
     SDL_RemoveEventWatch(SDL_MainCallbackEventWatcher, NULL);
     SDL_main_quit_callback(SDL_main_appstate, result);
     SDL_main_appstate = NULL;  // just in case.

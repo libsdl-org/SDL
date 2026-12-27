@@ -27,6 +27,24 @@ SDL_AppResult SDL_InitMainCallbacks(int argc, char *argv[], SDL_AppInit_func app
 SDL_AppResult SDL_IterateMainCallbacks(bool pump_events);
 void SDL_QuitMainCallbacks(SDL_AppResult result);
 
+typedef struct SDL_MainCallbackRate
+{
+    Uint64 increment;           // nanoseconds between iterations, 0 if not limited
+    bool waitevent;             // only iterate when there are events
+    Sint32 waitevent_timeout;   // milliseconds to wait for events, -1 to wait forever
+} SDL_MainCallbackRate;
+
+const SDL_MainCallbackRate *SDL_GetMainCallbackRate(void);
+
+// Returns true if SDL_HINT_MAIN_CALLBACK_RATE changed since the last call
+bool SDL_MainCallbackRateChanged(void);
+
+// How long to wait until the next SDL_AppIterate() call
+Uint64 SDL_GetMainCallbackIterationDelay(void);
+
+// Returns true if we should call SDL_AppIterate() now
+bool SDL_IsMainCallbackIterationDue(void);
+
 // This lets some platforms do platform-specific magic in response to SDL_EVENT_TERMINATING. Can change current AppResult if necessary, or maybe terminate the process without returning.
 void SDL_MainCallbacksSawEventTerminating(SDL_AtomicInt *apprc);
 

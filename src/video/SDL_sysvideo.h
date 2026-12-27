@@ -623,6 +623,7 @@ extern void SDL_StartWindowLiveResize(SDL_Window *window);
 extern void SDL_StopWindowLiveResize(SDL_Window *window);
 extern bool SDL_IsWindowLiveResizing(SDL_Window *window);
 extern void SDL_OnWindowLiveResizeUpdate(SDL_Window *window);
+extern void SDL_OnWindowLiveResizeTimer(SDL_Window *window);
 extern void SDL_OnWindowMinimized(SDL_Window *window);
 extern void SDL_OnWindowMaximized(SDL_Window *window);
 extern void SDL_OnWindowRestored(SDL_Window *window);

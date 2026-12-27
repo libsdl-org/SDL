@@ -4622,6 +4622,16 @@ void SDL_OnWindowLiveResizeUpdate(SDL_Window *window)
     SDL_PumpEventMaintenance();
 }
 
+void SDL_OnWindowLiveResizeTimer(SDL_Window *window)
+{
+    if (SDL_HasMainCallbacks() && !SDL_IsMainCallbackIterationDue()) {
+        SDL_PumpEventMaintenance();
+        return;
+    }
+
+    SDL_OnWindowLiveResizeUpdate(window);
+}
+
 static void SDL_CheckWindowSafeAreaChanged(SDL_Window *window)
 {
     SDL_Rect rect;
