@@ -374,12 +374,12 @@ static void WIN_ReconcileKeyboardState(Uint64 timestamp)
     }
 }
 
-static void WIN_UpdateFocus(SDL_Window *window, bool expect_focus, LPPOINT pos)
+static void WIN_UpdateFocus(SDL_Window *window, bool expect_focus, bool force_focus, LPPOINT pos)
 {
     SDL_WindowData *data = window->internal;
     HWND hwnd = data->hwnd;
     bool had_focus = (SDL_GetKeyboardFocus() == window);
-    bool has_focus = (GetForegroundWindow() == hwnd);
+    bool has_focus = force_focus || (GetForegroundWindow() == hwnd);
 
     if (had_focus == has_focus || has_focus != expect_focus) {
         return;
@@ -1400,7 +1400,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
            coordinates if the pointer moved while an overlay was active. */
         POINT pos = { 0, 0 };
         GetCursorPos(&pos);
-        WIN_UpdateFocus(data->window, !!wParam, &pos);
+        WIN_UpdateFocus(data->window, !!wParam, false, &pos);
 
         /* Handle borderless windows; this event is intended for drawing the titlebar, so we need
            to stop that from happening. */
@@ -1426,7 +1426,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         // Update the focus in case we changed focus to a child window and then away from the application
         const DWORD msgPos = GetMessagePos();
         POINT pos = { GET_X_LPARAM(msgPos), GET_Y_LPARAM(msgPos) };
-        WIN_UpdateFocus(data->window, !!LOWORD(wParam), &pos);
+        WIN_UpdateFocus(data->window, !!LOWORD(wParam), false, &pos);
     } break;
 
     case WM_MOUSEACTIVATE:
@@ -1453,7 +1453,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         // Update the focus in case it's changing between top-level windows in the same application
         const DWORD msgPos = GetMessagePos();
         POINT pos = { GET_X_LPARAM(msgPos), GET_Y_LPARAM(msgPos) };
-        WIN_UpdateFocus(data->window, true, &pos);
+        WIN_UpdateFocus(data->window, true, false, &pos);
     } break;
 
     case WM_KILLFOCUS:
@@ -1462,7 +1462,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         // Update the focus in case it's changing between top-level windows in the same application
         const DWORD msgPos = GetMessagePos();
         POINT pos = { GET_X_LPARAM(msgPos), GET_Y_LPARAM(msgPos) };
-        WIN_UpdateFocus(data->window, false, &pos);
+        WIN_UpdateFocus(data->window, false, false, &pos);
     } break;
 
     case WM_POINTERENTER:
@@ -1756,6 +1756,12 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
     case WM_KEYDOWN:
     case WM_SYSKEYDOWN:
     {
+        if (!SDL_GetKeyboardFocus() && GetFocus() == hwnd) {
+            const DWORD msgPos = GetMessagePos();
+            POINT pos = { GET_X_LPARAM(msgPos), GET_Y_LPARAM(msgPos) };
+            WIN_UpdateFocus(data->window, true, true, &pos);
+        }
+
         if (SkipAltGrLeftControl(wParam, lParam)) {
             returnCode = 0;
             break;
