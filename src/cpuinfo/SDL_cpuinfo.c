@@ -536,7 +536,12 @@ static int CPU_haveNEON(void)
 
 static int CPU_haveSVE2(void)
 {
-#if defined(__aarch64__) && \
+#if defined(SDL_PLATFORM_WINDOWS) && (defined(_M_ARM64) || defined(__aarch64__))
+#ifndef PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE
+#define PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE 47
+#endif
+    return IsProcessorFeaturePresent(PF_ARM_SVE2_INSTRUCTIONS_AVAILABLE) != 0;
+#elif defined(__aarch64__) && \
     ((defined(SDL_PLATFORM_LINUX) && defined(HAVE_GETAUXVAL)) || defined(SDL_PLATFORM_ANDROID))
     return ((getauxval(AT_HWCAP2) & HWCAP2_SVE2) == HWCAP2_SVE2)
         && ((getauxval(AT_HWCAP) & HWCAP_SVE) == HWCAP_SVE);
