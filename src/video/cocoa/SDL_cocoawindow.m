@@ -2865,7 +2865,7 @@ void Cocoa_SetWindowAspectRatio(SDL_VideoDevice *_this, SDL_Window *window)
             SDL_CalculateFraction(window->max_aspect, &numerator, &denominator);
             [windata.nswindow setContentAspectRatio:NSMakeSize(numerator, denominator)];
         } else {
-            [windata.nswindow setContentAspectRatio:NSMakeSize(0, 0)];
+            [windata.nswindow setContentResizeIncrements:NSMakeSize(1, 1)];
         }
     }
 }
