@@ -57,6 +57,9 @@
 // How often you have to refresh a long duration rumble to keep the motors running
 #define RUMBLE_REFRESH_FREQUENCY_MS 50
 
+// How many extra times to send the stop command, some third party controllers occasionally miss it
+#define RUMBLE_STOP_REPEAT_COUNT 3
+
 #define SWITCH_GYRO_SCALE  14.2842f
 #define SWITCH_ACCEL_SCALE 4096.f
 
@@ -316,6 +319,7 @@ typedef struct
     SwitchCommonOutputPacket_t m_RumblePacket;
     Uint8 m_rgucReadBuffer[k_unSwitchMaxOutputPacketLength];
     bool m_bRumbleActive;
+    int m_nRumbleStopRepeats;
     Uint64 m_ulRumbleSent;
     bool m_bRumblePending;
     bool m_bRumbleZeroPending;
@@ -1766,7 +1770,15 @@ static bool HIDAPI_DriverSwitch_ActuallyRumbleJoystick(SDL_DriverSwitch_Context 
         SetNeutralRumble(ctx->device, &ctx->m_RumblePacket.rumbleData[1]);
     }
 
-    ctx->m_bRumbleActive = (low_frequency_rumble || high_frequency_rumble);
+    if (low_frequency_rumble || high_frequency_rumble) {
+        ctx->m_bRumbleActive = true;
+        ctx->m_nRumbleStopRepeats = 0;
+    } else {
+        if (ctx->m_bRumbleActive) {
+            ctx->m_nRumbleStopRepeats = RUMBLE_STOP_REPEAT_COUNT;
+        }
+        ctx->m_bRumbleActive = false;
+    }
 
     if (!WriteRumble(ctx)) {
         return SDL_SetError("Couldn't send rumble packet");
@@ -1915,6 +1927,7 @@ static bool HIDAPI_DriverSwitch_SendJoystickEffect(SDL_HIDAPI_Device *device, SD
         // This overwrites any internal rumble
         ctx->m_bRumblePending = false;
         ctx->m_bRumbleZeroPending = false;
+        ctx->m_nRumbleStopRepeats = 0;
         return true;
     } else if (size >= 2 && size <= 256) {
         const Uint8 *payload = (const Uint8 *)data;
@@ -2886,11 +2899,14 @@ static bool HIDAPI_DriverSwitch_UpdateDevice(SDL_HIDAPI_Device *device)
 
         if (ctx->m_bRumblePending || ctx->m_bRumbleZeroPending) {
             HIDAPI_DriverSwitch_SendPendingRumble(ctx);
-        } else if (ctx->m_bRumbleActive &&
+        } else if ((ctx->m_bRumbleActive || ctx->m_nRumbleStopRepeats > 0) &&
                    now >= (ctx->m_ulRumbleSent + RUMBLE_REFRESH_FREQUENCY_MS)) {
 #ifdef DEBUG_RUMBLE
             SDL_Log("Sent continuing rumble, %d ms after previous rumble", now - ctx->m_ulRumbleSent);
 #endif
+            if (!ctx->m_bRumbleActive) {
+                --ctx->m_nRumbleStopRepeats;
+            }
             WriteRumble(ctx);
         }
     }
@@ -2918,6 +2934,15 @@ static void HIDAPI_DriverSwitch_CloseJoystick(SDL_HIDAPI_Device *device, SDL_Joy
     SDL_DriverSwitch_Context *ctx = (SDL_DriverSwitch_Context *)device->context;
 
     if (!ctx->m_bInputOnly) {
+        // Make sure rumble is stopped
+        if (ctx->m_bRumbleZeroPending || ctx->m_nRumbleStopRepeats > 0) {
+            ctx->m_bRumblePending = false;
+            ctx->m_bRumbleZeroPending = false;
+            ctx->m_unRumblePending = 0;
+            HIDAPI_DriverSwitch_ActuallyRumbleJoystick(ctx, 0, 0);
+            ctx->m_nRumbleStopRepeats = 0;
+        }
+
         // Restore simple input mode for other applications
         if (!ctx->m_nInitialInputMode ||
             ctx->m_nInitialInputMode == k_eSwitchInputReportIDs_SimpleControllerState) {
