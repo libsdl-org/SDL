@@ -37,7 +37,10 @@
  * You should initialize the video subsystem and run the SDL event loop when
  * using the clipboard APIs.
  *
- * Changes made to the clipboard are detected when events are processed. On most platforms this works without creating a window, but on Wayland the application only receives clipboard changes when a window has keyboard focus.
+ * Changes made to the clipboard are detected when events are processed. On
+ * most platforms this works without creating a window, but on Wayland the
+ * application only receives clipboard changes when a window has keyboard
+ * focus.
  *
  * ## Clipboard callbacks (data other than text)
  *
@@ -322,7 +325,9 @@ extern SDL_DECLSPEC bool SDLCALL SDL_HasClipboardData(const char *mime_type);
 /**
  * Retrieve the list of mime types available in the clipboard.
  *
- * The list of mime types is updated as events are processed, so you should call SDL_PumpEvents() or otherwise run the event loop before calling this function.
+ * The list of mime types is updated as events are processed, so you should
+ * call SDL_PumpEvents() or otherwise run the event loop before calling this
+ * function.
  *
  * \param num_mime_types a pointer filled with the number of mime types, may
  *                       be NULL.
