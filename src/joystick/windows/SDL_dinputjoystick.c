@@ -407,6 +407,8 @@ static BOOL CALLBACK EnumJoystickDetectCallback(LPCDIDEVICEINSTANCE pDeviceInsta
 
     // We are only supporting HID devices.
     CHECK(pDeviceInstance->dwDevType & DIDEVTYPE_HID);
+    CHECK(pDeviceInstance->wUsagePage != USB_USAGEPAGE_POWER_DEVICE &&
+          pDeviceInstance->wUsagePage != USB_USAGEPAGE_BATTERY_SYSTEM);
     CHECK(SUCCEEDED(IDirectInput8_CreateDevice(dinput, &pDeviceInstance->guidInstance, &dxdevice, NULL)));
     CHECK(QueryDevicePath(dxdevice, &hidPath));
     CHECK(QueryDeviceInfo(dxdevice, &vendor, &product));
