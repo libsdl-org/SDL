@@ -1116,6 +1116,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT
  */
 #define SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES "SDL_GAMECONTROLLER_IGNORE_DEVICES"
 
@@ -1134,6 +1136,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES
  */
 #define SDL_HINT_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT "SDL_GAMECONTROLLER_IGNORE_DEVICES_EXCEPT"
 
@@ -1431,6 +1435,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES "SDL_JOYSTICK_ARCADESTICK_DEVICES"
 
@@ -1452,6 +1458,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES
  */
 #define SDL_HINT_JOYSTICK_ARCADESTICK_DEVICES_EXCLUDED "SDL_JOYSTICK_ARCADESTICK_DEVICES_EXCLUDED"
 
@@ -1512,6 +1520,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_BLACKLIST_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_BLACKLIST_DEVICES "SDL_JOYSTICK_BLACKLIST_DEVICES"
 
@@ -1533,6 +1543,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_BLACKLIST_DEVICES
  */
 #define SDL_HINT_JOYSTICK_BLACKLIST_DEVICES_EXCLUDED "SDL_JOYSTICK_BLACKLIST_DEVICES_EXCLUDED"
 
@@ -1602,6 +1614,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES "SDL_JOYSTICK_FLIGHTSTICK_DEVICES"
 
@@ -1623,6 +1637,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES
  */
 #define SDL_HINT_JOYSTICK_FLIGHTSTICK_DEVICES_EXCLUDED "SDL_JOYSTICK_FLIGHTSTICK_DEVICES_EXCLUDED"
 
@@ -1674,6 +1690,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_GAMECUBE_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_GAMECUBE_DEVICES "SDL_JOYSTICK_GAMECUBE_DEVICES"
 
@@ -1695,6 +1713,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_GAMECUBE_DEVICES
  */
 #define SDL_HINT_JOYSTICK_GAMECUBE_DEVICES_EXCLUDED "SDL_JOYSTICK_GAMECUBE_DEVICES_EXCLUDED"
 
@@ -2585,6 +2605,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_THROTTLE_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_THROTTLE_DEVICES "SDL_JOYSTICK_THROTTLE_DEVICES"
 
@@ -2606,6 +2628,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_THROTTLE_DEVICES
  */
 #define SDL_HINT_JOYSTICK_THROTTLE_DEVICES_EXCLUDED "SDL_JOYSTICK_THROTTLE_DEVICES_EXCLUDED"
 
@@ -2623,6 +2647,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_WHEEL_DEVICES_EXCLUDED
  */
 #define SDL_HINT_JOYSTICK_WHEEL_DEVICES "SDL_JOYSTICK_WHEEL_DEVICES"
 
@@ -2644,6 +2670,8 @@ extern "C" {
  * This hint can be set anytime.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_JOYSTICK_WHEEL_DEVICES
  */
 #define SDL_HINT_JOYSTICK_WHEEL_DEVICES_EXCLUDED "SDL_JOYSTICK_WHEEL_DEVICES_EXCLUDED"
 
@@ -3669,6 +3697,8 @@ extern "C" {
  * This hint should be set before SDL is initialized.
  *
  * \since This hint is available since SDL 3.2.0.
+ *
+ * \sa SDL_HINT_ROG_GAMEPAD_MICE
  */
 #define SDL_HINT_ROG_GAMEPAD_MICE_EXCLUDED "SDL_ROG_GAMEPAD_MICE_EXCLUDED"
 
