@@ -37,13 +37,13 @@
 #include "SDL_waylanddatamanager.h"
 #include "primary-selection-unstable-v1-client-protocol.h"
 
-/* This is arbitrary, but reading while polling should block for less than a frame, to
- * prevent hanging while pumping events.
+/* This is arbitrary, but a timeout of at least 100ms is required so that clients have
+ * somewhat adequate time to respond to a data request.
  *
  * When querying the clipboard data directly, a larger value is needed to avoid timing
  * out if the source needs to process or transfer a large amount of data.
  */
-#define DEFAULT_PIPE_TIMEOUT_NS SDL_MS_TO_NS(14)
+#define DEFAULT_PIPE_TIMEOUT_NS SDL_MS_TO_NS(100)
 #define EXTENDED_PIPE_TIMEOUT_NS SDL_MS_TO_NS(5000)
 
 /* sigtimedwait() is an optional part of POSIX.1-2001, and OpenBSD doesn't implement it.
