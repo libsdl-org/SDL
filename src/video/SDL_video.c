@@ -4982,7 +4982,6 @@ void SDL_QuitVideo(void)
 #endif
     SDL_QuitTouch();
     SDL_QuitMouse();
-    SDL_QuitKeyboard();
     SDL_QuitSubSystem(SDL_INIT_EVENTS);
 
     SDL_EnableScreenSaver();
@@ -4991,6 +4990,9 @@ void SDL_QuitVideo(void)
     while (_this->windows) {
         SDL_DestroyWindow(_this->windows);
     }
+
+    // This needs to happen after the windows lose keyboard focus and before the video driver frees its keymaps
+    SDL_QuitKeyboard();
 
     if (_this->gl_config.driver_loaded && _this->GL_UnloadLibrary) {
         _this->GL_UnloadLibrary(_this);

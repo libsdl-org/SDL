@@ -252,7 +252,7 @@ bool WIN_UpdateRawInputEnabled(SDL_VideoDevice *_this)
     SDL_VideoData *data = _this->internal;
     Uint32 desired_flags = 0;
 
-    if (!data->gameinput_context) {
+    if (!data->gameinput_context && !_this->is_quitting) {
         if (data->raw_mouse_enabled) {
             desired_flags |= ENABLE_RAW_MOUSE_INPUT;
             if (data->raw_mouse_flag_nolegacy) {
