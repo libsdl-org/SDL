@@ -157,6 +157,8 @@ static bool HIDAPI_Driver8BitDo_IsSupportedDevice(SDL_HIDAPI_Device *device, con
         case USB_PRODUCT_8BITDO_SF30_PRO_BT:
         case USB_PRODUCT_8BITDO_SN30_PRO:
         case USB_PRODUCT_8BITDO_SN30_PRO_BT:
+        case USB_PRODUCT_8BITDO_SN30_PRO_PLUS:
+        case USB_PRODUCT_8BITDO_SN30_PRO_PLUS_BT:
         case USB_PRODUCT_8BITDO_PRO_2:
         case USB_PRODUCT_8BITDO_PRO_2_BT:
         case USB_PRODUCT_8BITDO_PRO_3:
@@ -280,6 +282,8 @@ static bool HIDAPI_Driver8BitDo_InitDevice(SDL_HIDAPI_Device *device)
         HIDAPI_SetDeviceName(device, "8BitDo SF30 Pro");
     } else if (device->product_id == USB_PRODUCT_8BITDO_SN30_PRO || device->product_id == USB_PRODUCT_8BITDO_SN30_PRO_BT) {
         HIDAPI_SetDeviceName(device, "8BitDo SN30 Pro");
+    } else if (device->product_id == USB_PRODUCT_8BITDO_SN30_PRO_PLUS || device->product_id == USB_PRODUCT_8BITDO_SN30_PRO_PLUS_BT) {
+        HIDAPI_SetDeviceName(device, "8BitDo SN30 Pro+");
     } else if (device->product_id == USB_PRODUCT_8BITDO_PRO_2 || device->product_id == USB_PRODUCT_8BITDO_PRO_2_BT) {
         HIDAPI_SetDeviceName(device, "8BitDo Pro 2");
     } else if (device->product_id == USB_PRODUCT_8BITDO_PRO_3) {
@@ -301,6 +305,8 @@ static Uint64 HIDAPI_Driver8BitDo_GetIMURateForProductID(SDL_HIDAPI_Device *devi
     case USB_PRODUCT_8BITDO_SF30_PRO_BT:
     case USB_PRODUCT_8BITDO_SN30_PRO:
     case USB_PRODUCT_8BITDO_SN30_PRO_BT:
+    case USB_PRODUCT_8BITDO_SN30_PRO_PLUS:
+    case USB_PRODUCT_8BITDO_SN30_PRO_PLUS_BT:
         if (device->is_bluetooth) {
             // Note, This is estimated by observation of Bluetooth packets received in the testcontroller tool
             return 70; // Observed to be anywhere between 60-90 hz. Possibly lossy in current state
