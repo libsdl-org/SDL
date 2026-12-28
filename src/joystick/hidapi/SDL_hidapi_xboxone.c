@@ -947,7 +947,7 @@ static bool HIDAPI_DriverXboxOne_HandleDescriptorReport(SDL_Joystick *joystick, 
 
             const SDL_GamepadButton *button_map;
             int button_count;
-            if (field->bit_size == 12 || size == 15) {
+            if (field->bit_size == 12 || (size == 15 && !ctx->xbox_nano)) {
                 button_map = button_map_12;
                 button_count = SDL_arraysize(button_map_12);
             } else if (field->bit_size == 15) {
