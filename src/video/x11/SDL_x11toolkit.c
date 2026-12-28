@@ -307,19 +307,33 @@ static void X11Toolkit_InitWindowFonts(SDL_ToolkitWindowX11 *window)
             char *font;
 
             if (SDL_strstr(g_ToolkitFont[i_font], "%d")) {
-                try_load_font:
-                SDL_asprintf(&font, g_ToolkitFont[i_font], G_TOOLKITFONT_SIZE * window->iscale);
-                window->font_set = X11_XCreateFontSet(window->display, font, &missing, &num_missing, NULL);
-                SDL_free(font);
+                const float orig_scale = window->scale;
+                const int orig_iscale = window->iscale;
 
-                if (!window->font_set) {
+                for (;;) {
+                    SDL_asprintf(&font, g_ToolkitFont[i_font], G_TOOLKITFONT_SIZE * window->iscale);
+                    window->font_set = X11_XCreateFontSet(window->display, font, &missing, &num_missing, NULL);
+                    SDL_free(font);
+
+                    if (window->font_set) {
+                        break;
+                    }
+                    if (missing) {
+                        X11_XFreeStringList(missing);
+                        missing = NULL;
+                    }
+
                     if (window->scale != 0 && window->iscale > 0) {
                         window->iscale = (int)SDL_ceilf(window->scale);
                         window->scale = 0;
-                    } else {
+                    } else if (window->iscale > 1) {
                         window->iscale--;
+                    } else {
+                        // No size of this font is available, move on to the next one
+                        window->scale = orig_scale;
+                        window->iscale = orig_iscale;
+                        break;
                     }
-                    goto try_load_font;
                 }
             } else {
                 window->font_set = X11_XCreateFontSet(window->display, g_ToolkitFont[i_font], &missing, &num_missing, NULL);
