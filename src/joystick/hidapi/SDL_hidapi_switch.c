@@ -139,15 +139,15 @@ typedef enum
 #define k_unSPIStickFactoryCalibrationLength      (k_unSPIStickFactoryCalibrationEndOffset - k_unSPIStickFactoryCalibrationStartOffset + 1)
 
 #define k_unSPIStickUserCalibrationStartOffset 0x8010
-#define k_unSPIStickUserCalibrationEndOffset   0x8027 // Stick data ends at 0x8025, but some clones only answer the 24 byte read done by the console
+#define k_unSPIStickUserCalibrationEndOffset   0x8027 // Includes the user IMU calibration magic, matching the 24 byte read done by the console
 #define k_unSPIStickUserCalibrationLength      (k_unSPIStickUserCalibrationEndOffset - k_unSPIStickUserCalibrationStartOffset + 1)
 
 #define k_unSPIIMUScaleStartOffset 0x6020
 #define k_unSPIIMUScaleEndOffset   0x6037
 #define k_unSPIIMUScaleLength      (k_unSPIIMUScaleEndOffset - k_unSPIIMUScaleStartOffset + 1)
 
-#define k_unSPIIMUUserScaleStartOffset 0x8026
-#define k_unSPIIMUUserScaleEndOffset   0x8039
+#define k_unSPIIMUUserScaleStartOffset 0x8028
+#define k_unSPIIMUUserScaleEndOffset   0x803F
 #define k_unSPIIMUUserScaleLength      (k_unSPIIMUUserScaleEndOffset - k_unSPIIMUUserScaleStartOffset + 1)
 
 #pragma pack(1)
@@ -242,6 +242,7 @@ typedef struct
             Uint8 rgucLeftCalibration[9];
             Uint8 rgucRightMagic[2];
             Uint8 rgucRightCalibration[9];
+            Uint8 rgucIMUMagic[2];
         } stickUserCalibration;
     };
 } SwitchSubcommandInputPacket_t;
@@ -327,6 +328,7 @@ typedef struct
     bool m_bSensorsSupported;
     bool m_bReportSensors;
     bool m_bHasSensorData;
+    bool m_bHasUserIMUCalibration;
     Uint64 m_ulLastInput;
     bool m_bTimedOut;
     Uint64 m_ulLastIMUReset;
@@ -1027,6 +1029,13 @@ static void LoadStickCalibration(SDL_DriverSwitch_Context *ctx)
         SDL_memcpy(pRightStickCal, user_reply->stickUserCalibration.rgucRightCalibration, sizeof(pRightStickCal));
     }
 
+    // The user IMU calibration magic is at the end of this read, check it here so we only read the user IMU calibration if it's set
+    if (user_reply &&
+        user_reply->stickUserCalibration.rgucIMUMagic[0] == 0xB2 &&
+        user_reply->stickUserCalibration.rgucIMUMagic[1] == 0xA1) {
+        ctx->m_bHasUserIMUCalibration = true;
+    }
+
     // Only read the factory calibration info if we failed to receive the correct magic bytes
     if (!have_left_stick_cal || !have_right_stick_cal) {
         // Read Factory Calibration Info
@@ -1142,22 +1151,20 @@ static bool LoadIMUCalibration(SDL_DriverSwitch_Context *ctx)
         sGyroSensCoeffY = (pIMUScale[21] << 8) | pIMUScale[20];
         sGyroSensCoeffZ = (pIMUScale[23] << 8) | pIMUScale[22];
 
-        // Check for user calibration data. If it's present and set, it'll override the factory settings
-        readParams.unAddress = k_unSPIIMUUserScaleStartOffset;
-        readParams.ucLength = k_unSPIIMUUserScaleLength;
-        if (WriteSubcommand(ctx, k_eSwitchSubcommandIDs_SPIFlashRead, (uint8_t *)&readParams, sizeof(readParams), &reply)) {
-            Uint8 *pUserIMUScale = reply->spiReadData.rgucReadData;
+        // If user calibration data is present, it'll override the factory settings
+        if (ctx->m_bHasUserIMUCalibration) {
+            readParams.unAddress = k_unSPIIMUUserScaleStartOffset;
+            readParams.ucLength = k_unSPIIMUUserScaleLength;
+            if (WriteSubcommand(ctx, k_eSwitchSubcommandIDs_SPIFlashRead, (uint8_t *)&readParams, sizeof(readParams), &reply)) {
+                pIMUScale = reply->spiReadData.rgucReadData;
 
-            if ((pUserIMUScale[0] | (pUserIMUScale[1] << 8)) == 0xA1B2) {
-                pIMUScale = pUserIMUScale;
+                sAccelRawX = (pIMUScale[1] << 8) | pIMUScale[0];
+                sAccelRawY = (pIMUScale[3] << 8) | pIMUScale[2];
+                sAccelRawZ = (pIMUScale[5] << 8) | pIMUScale[4];
 
-                sAccelRawX = (pIMUScale[3] << 8) | pIMUScale[2];
-                sAccelRawY = (pIMUScale[5] << 8) | pIMUScale[4];
-                sAccelRawZ = (pIMUScale[7] << 8) | pIMUScale[6];
-
-                sGyroRawX = (pIMUScale[15] << 8) | pIMUScale[14];
-                sGyroRawY = (pIMUScale[17] << 8) | pIMUScale[16];
-                sGyroRawZ = (pIMUScale[19] << 8) | pIMUScale[18];
+                sGyroRawX = (pIMUScale[13] << 8) | pIMUScale[12];
+                sGyroRawY = (pIMUScale[15] << 8) | pIMUScale[14];
+                sGyroRawZ = (pIMUScale[17] << 8) | pIMUScale[16];
             }
         }
 
