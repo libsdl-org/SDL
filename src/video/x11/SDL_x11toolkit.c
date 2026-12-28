@@ -291,8 +291,11 @@ static void X11Toolkit_InitWindowPixmap(SDL_ToolkitWindowX11 *data) {
     }
 }
 
-static void X11Toolkit_InitWindowFonts(SDL_ToolkitWindowX11 *window)
-{    
+static bool X11Toolkit_InitWindowFonts(SDL_ToolkitWindowX11 *window)
+{
+    const float orig_scale = window->scale;
+    const int orig_iscale = window->iscale;
+
     window->thai_encoding = SDL_TOOLKIT_THAI_ENCODING_X11_NONE;
     window->thai_font = SDL_TOOLKIT_THAI_FONT_X11_CELL;
 #ifdef X_HAVE_UTF8_STRING
@@ -307,9 +310,6 @@ static void X11Toolkit_InitWindowFonts(SDL_ToolkitWindowX11 *window)
             char *font;
 
             if (SDL_strstr(g_ToolkitFont[i_font], "%d")) {
-                const float orig_scale = window->scale;
-                const int orig_iscale = window->iscale;
-
                 for (;;) {
                     SDL_asprintf(&font, g_ToolkitFont[i_font], G_TOOLKITFONT_SIZE * window->iscale);
                     window->font_set = X11_XCreateFontSet(window->display, font, &missing, &num_missing, NULL);
@@ -422,10 +422,17 @@ static void X11Toolkit_InitWindowFonts(SDL_ToolkitWindowX11 *window)
                 }
                 goto load_font_traditional;
             } else {
+                // No size is available, use the fallback font at the original scale
+                window->scale = orig_scale;
+                window->iscale = orig_iscale;
                 window->font_struct = X11_XLoadQueryFont(window->display, g_ToolkitFontLatin1Fallback);
             }
         }
+        if (!window->font_struct) {
+            return SDL_SetError("Couldn't load X11 toolkit font");
+        }
     }
+    return true;
 }
 
 static void X11Toolkit_SettingsNotify(const char *name, XSettingsAction action, XSettingsSetting *setting, void *data)
@@ -471,7 +478,7 @@ static void X11Toolkit_SettingsNotify(const char *name, XSettingsAction action, 
             X11_XFreeFont(window->display, window->font_struct);
         }
 
-        X11Toolkit_InitWindowFonts(window);
+        (void)X11Toolkit_InitWindowFonts(window);
 
         /* set up window */
         if (window->scale != 0) {
@@ -1058,7 +1065,22 @@ SDL_ToolkitWindowX11 *X11Toolkit_CreateWindowStruct(SDL_Window *parent, SDL_Tool
     }
 
     /* Fonts */
-    X11Toolkit_InitWindowFonts(window);
+    if (!X11Toolkit_InitWindowFonts(window)) {
+        if (window->xsettings) {
+            xsettings_client_destroy(window->xsettings);
+        }
+        if (window->display_close) {
+            X11_XCloseDisplay(window->display);
+        }
+#if SDL_SET_LOCALE
+        if (mode == SDL_TOOLKIT_WINDOW_MODE_X11_DIALOG && window->origlocale) {
+            (void)setlocale(LC_ALL, window->origlocale);
+            SDL_free(window->origlocale);
+        }
+#endif
+        SDL_free(window);
+        return NULL;
+    }
 
     /* Color hints */
 #ifdef SDL_USE_LIBDBUS
