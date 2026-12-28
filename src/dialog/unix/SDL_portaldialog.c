@@ -376,8 +376,6 @@ void SDL_Portal_ShowFileDialogWithProperties(SDL_FileDialogType type, SDL_Dialog
 
     const char *err_msg = validate_filters(filters, nfilters);
 
-    dbus->error_init(&error);
-
     if (err_msg) {
         SDL_SetError("%s", err_msg);
         callback(userdata, NULL, -1);
@@ -389,6 +387,8 @@ void SDL_Portal_ShowFileDialogWithProperties(SDL_FileDialogType type, SDL_Dialog
         callback(userdata, NULL, -1);
         goto cleanup;
     }
+
+    dbus->error_init(&error);
 
     msg = dbus->message_new_method_call(PORTAL_DESTINATION, PORTAL_PATH, PORTAL_INTERFACE, method);
     if (msg == NULL) {
