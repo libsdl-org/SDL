@@ -1382,7 +1382,7 @@ bool Wayland_SetPrimarySelectionDeviceText(Wayland_PrimarySelectionDevice *prima
         Wayland_PrimarySelectionSource *source = CreatePrimarySelectionSource(primary_selection_device);
         if (!source) {
             SDL_free(text_copy);
-            SDL_SetError("Failed to create primary selection source");
+            return SDL_SetError("Failed to create primary selection source");
         }
 
         source->data_callback = SDL_ClipboardTextCallback;
