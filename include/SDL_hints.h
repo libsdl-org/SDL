@@ -397,6 +397,31 @@ extern "C" {
 #define SDL_HINT_EMSCRIPTEN_ASYNCIFY   "SDL_EMSCRIPTEN_ASYNCIFY"
 
 /**
+ * Multiplier for the Emscripten audio device quantum relative to the
+ * callback quantum.
+ *
+ * The ScriptProcessorNode callback runs on the main thread, so a late
+ * callback can starve the output buffer. Enlarging the device quantum
+ * lets the driver mix several callback quanta per callback, at the cost
+ * of additional output latency.
+ *
+ * This hint only applies to the emscripten platform.
+ *
+ * The variable can be set to the following values:
+ *
+ * - "1": Device quantum equals the callback quantum (the default).
+ *   Preserves the original behavior and latency.
+ * - "2": Device quantum is twice the callback quantum.
+ * - "4": Device quantum is four times the callback quantum.
+ *
+ * Any integer from 1 to 8 is accepted. Values below 1 are treated as 1
+ * and values above 8 are treated as 8.
+ * The device quantum is capped at 16384 samples, the largest buffer
+ * size supported by ScriptProcessorNode.
+ */
+#define SDL_HINT_EMSCRIPTEN_AUDIO_CATCHUP_MULTIPLIER "SDL_EMSCRIPTEN_AUDIO_CATCHUP_MULTIPLIER"
+
+/**
  * override the binding element for keyboard inputs for Emscripten builds
  *
  * This hint only applies to the emscripten platform.

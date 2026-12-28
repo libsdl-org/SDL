@@ -250,6 +250,10 @@ else()
     sdltest_link_librararies(SDL2::SDL2test SDL2::SDL2-static)
 endif()
 
+# testautomation_audio.c exercises the Emscripten audio catch-up helpers.
+target_include_directories(testautomation PRIVATE
+    ${SDL2_SOURCE_DIR}/src/audio/emscripten)
+
 if(WINDOWS)
     # mingw32 must come before SDL2main to link successfully
     if(MINGW OR CYGWIN)

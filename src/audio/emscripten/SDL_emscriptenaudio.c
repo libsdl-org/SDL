@@ -19,12 +19,14 @@
   3. This notice may not be removed or altered from any source distribution.
 */
 #include "../../SDL_internal.h"
+#include "SDL_hints.h"
 
 #ifdef SDL_AUDIO_DRIVER_EMSCRIPTEN
 
 #include "SDL_audio.h"
 #include "../SDL_audio_c.h"
 #include "SDL_emscriptenaudio.h"
+#include "SDL_emscriptenaudio_catchup.h"
 
 #include <emscripten/emscripten.h>
 
@@ -81,18 +83,25 @@ static void HandleAudioProcess(_THIS)
         callback(this->callbackspec.userdata, this->work_buffer, stream_len);
     } else { /* streaming/converting */
         int got;
-        while (SDL_AudioStreamAvailable(this->stream) < ((int)this->spec.size)) {
+        int catchup = EMSCRIPTENAUDIO_CatchupCount(this->spec.samples, this->callbackspec.samples);
+        int mixed = 0;
+
+        /* Mix up to catchup callback quanta per ScriptProcessorNode
+         * callback. The callback runs on the main thread, so a late
+         * callback would otherwise starve the output buffer. */
+        while (SDL_AudioStreamAvailable(this->stream) < ((int)this->spec.size) && mixed < catchup) {
             callback(this->callbackspec.userdata, this->work_buffer, stream_len);
             if (SDL_AudioStreamPut(this->stream, this->work_buffer, stream_len) == -1) {
                 SDL_AudioStreamClear(this->stream);
                 SDL_AtomicSet(&this->enabled, 0);
                 break;
             }
+            mixed++;
         }
 
         got = SDL_AudioStreamGet(this->stream, this->work_buffer, this->spec.size);
         SDL_assert((got < 0) || (got == this->spec.size));
-        if (got != this->spec.size) {
+        if (EMSCRIPTENAUDIO_IsUnderrun(this->spec.size, got)) {
             SDL_memset(this->work_buffer, this->spec.silence, this->spec.size);
         }
     }
@@ -274,6 +283,22 @@ static int EMSCRIPTENAUDIO_OpenDevice(_THIS, const char *devname)
       var SDL2 = Module['SDL2'];
       return SDL2.audioContext.sampleRate;
     });
+
+    /* Enlarge the output device spec above the callback quantum so
+     * HandleAudioProcess can mix several callback quanta per
+     * ScriptProcessorNode callback. SDL_OpenAudioDevice then builds an
+     * audio stream (same freq/format/channels, so pass-through) and
+     * callbackspec keeps the requested quantum. Capture keeps the
+     * requested quantum. The multiplier defaults to 1, preserving the
+     * original behavior; set SDL_EMSCRIPTEN_AUDIO_CATCHUP_MULTIPLIER
+     * to opt in to catch-up mixing. */
+    if (!iscapture) {
+        int multiplier = EMSCRIPTENAUDIO_ParseMultiplier(SDL_GetHint(SDL_HINT_EMSCRIPTEN_AUDIO_CATCHUP_MULTIPLIER));
+        int device_quantum = EMSCRIPTENAUDIO_DeviceQuantum(this->spec.freq, multiplier);
+        if (device_quantum > this->spec.samples) {
+            this->spec.samples = device_quantum;
+        }
+    }
 
     SDL_CalculateAudioSpec(&this->spec);
 

@@ -14,6 +14,7 @@
 
 #include "SDL.h"
 #include "SDL_test.h"
+#include "SDL_emscriptenaudio_catchup.h"
 
 /* ================= Test Case Implementation ================== */
 
@@ -1213,6 +1214,116 @@ int audio_resampleLoss(void)
   return TEST_COMPLETED;
 }
 
+/**
+ * \brief Emscripten audio catch-up helpers
+ *
+ * The Web Audio ScriptProcessorNode callback runs on the main thread, so a
+ * late callback starves the output buffer. The driver enlarges the device
+ * spec above the callback quantum so HandleAudioProcess can mix several
+ * callback quanta per callback. These helpers pin that arithmetic.
+ */
+int audio_emscriptenCatchup(void)
+{
+    /* Callback quantum: 21.33ms, rounded up to a power of two. */
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CallbackQuantum(48000) == 1024,
+                        "48000 Hz callback quantum should be 1024 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CallbackQuantum(44100) == 1024,
+                        "44100 Hz callback quantum should round up to 1024 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CallbackQuantum(32000) == 1024,
+                        "32000 Hz callback quantum should round up to 1024 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CallbackQuantum(22050) == 512,
+                        "22050 Hz callback quantum should be 512 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CallbackQuantum(0) == 0,
+                        "Zero frequency should yield zero quantum");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CallbackQuantum(-1) == 0,
+                        "Negative frequency should yield zero quantum");
+
+    /* Device spec: callback quantum times the multiplier, capped at 16384.
+     * Multiplier 1 preserves the original behavior. */
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_DeviceQuantum(48000, 1) == 1024,
+                        "48000 Hz device quantum with multiplier 1 should be 1024 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_DeviceQuantum(48000, 2) == 2048,
+                        "48000 Hz device quantum with multiplier 2 should be 2048 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_DeviceQuantum(48000, 4) == 4096,
+                        "48000 Hz device quantum with multiplier 4 should be 4096 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_DeviceQuantum(44100, 4) == 4096,
+                        "44100 Hz device quantum with multiplier 4 should be 4096 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_DeviceQuantum(32000, 4) == 4096,
+                        "32000 Hz device quantum with multiplier 4 should be 4096 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_DeviceQuantum(22050, 4) == 2048,
+                        "22050 Hz device quantum with multiplier 4 should be 2048 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_DeviceQuantum(96000, 8) == 16384,
+                        "96000 Hz device quantum with multiplier 8 should cap at 16384 samples");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_DeviceQuantum(0, 4) == 0,
+                        "Zero frequency should yield zero device quantum");
+
+    /* Multiplier clamping: below 1 becomes 1, above 8 becomes 8. */
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ClampMultiplier(0) == 1,
+                        "Multiplier 0 should clamp to 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ClampMultiplier(-3) == 1,
+                        "Negative multiplier should clamp to 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ClampMultiplier(1) == 1,
+                        "Multiplier 1 should stay 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ClampMultiplier(8) == 8,
+                        "Multiplier 8 should stay 8");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ClampMultiplier(9) == 8,
+                        "Multiplier 9 should clamp to 8");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ClampMultiplier(100) == 8,
+                        "Multiplier 100 should clamp to 8");
+
+    /* Hint parsing: unset, empty, or non-numeric values default to 1. */
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier(NULL) == 1,
+                        "NULL hint value should default to multiplier 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier("") == 1,
+                        "Empty hint value should default to multiplier 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier("abc") == 1,
+                        "Non-numeric hint value should default to multiplier 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier("2x") == 1,
+                        "Hint value with trailing junk should default to multiplier 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier("-1") == 1,
+                        "Negative hint value should default to multiplier 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier("1") == 1,
+                        "Hint value 1 should parse to multiplier 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier("2") == 2,
+                        "Hint value 2 should parse to multiplier 2");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier("4") == 4,
+                        "Hint value 4 should parse to multiplier 4");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier("0") == 1,
+                        "Hint value 0 should clamp to multiplier 1");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_ParseMultiplier("99") == 8,
+                        "Hint value 99 should clamp to multiplier 8");
+
+    /* Catch-up count: device quantum divided by callback quantum. */
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CatchupCount(4096, 1024) == 4,
+                        "4096/1024 should mix 4 callback quanta per callback");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CatchupCount(2048, 512) == 4,
+                        "2048/512 should mix 4 callback quanta per callback");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CatchupCount(1024, 1024) == 1,
+                        "Equal quanta should mix 1 callback quantum per callback");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CatchupCount(4096, 0) == 0,
+                        "Zero callback quantum should yield zero catch-up count");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CatchupCount(0, 1024) == 0,
+                        "Zero device quantum should yield zero catch-up count");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CatchupCount(4096, 2048) == 2,
+                        "4096/2048 should mix 2 callback quanta per callback");
+
+    /* Catch-up is bounded: never more than the device quantum allows. */
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_CatchupCount(4096, 1024) <= 4,
+                        "Catch-up count should never exceed device/callback ratio");
+
+    /* Underrun guard: a short stream read must be silenced, not fed. */
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_IsUnderrun(4096, 4096) == SDL_FALSE,
+                        "Full stream read should not be an underrun");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_IsUnderrun(4096, 2048) == SDL_TRUE,
+                        "Short stream read should be an underrun");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_IsUnderrun(4096, 0) == SDL_TRUE,
+                        "Empty stream read should be an underrun");
+    SDLTest_AssertCheck(EMSCRIPTENAUDIO_IsUnderrun(4096, -1) == SDL_TRUE,
+                        "Failed stream read should be an underrun");
+
+    return TEST_COMPLETED;
+}
+
 /* ================= Test Case References ================== */
 
 /* Audio test cases */
@@ -1285,11 +1396,16 @@ static const SDLTest_TestCaseReference audioTest16 = {
     (SDLTest_TestCaseFp)audio_resampleLoss, "audio_resampleLoss", "Check signal-to-noise ratio and maximum error of audio resampling.", TEST_ENABLED
 };
 
+static const SDLTest_TestCaseReference audioTest17 = {
+    (SDLTest_TestCaseFp)audio_emscriptenCatchup, "audio_emscriptenCatchup", "Checks Emscripten audio catch-up quantum arithmetic.", TEST_ENABLED
+};
+
 /* Sequence of Audio test cases */
 static const SDLTest_TestCaseReference *audioTests[] = {
     &audioTest1, &audioTest2, &audioTest3, &audioTest4, &audioTest5, &audioTest6,
     &audioTest7, &audioTest8, &audioTest9, &audioTest10, &audioTest11,
-    &audioTest12, &audioTest13, &audioTest14, &audioTest15, &audioTest16, NULL
+    &audioTest12, &audioTest13, &audioTest14, &audioTest15, &audioTest16,
+    &audioTest17, NULL
 };
 
 /* Audio test suite (global) */
