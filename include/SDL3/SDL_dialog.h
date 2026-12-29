@@ -247,11 +247,11 @@ extern SDL_DECLSPEC void SDLCALL SDL_ShowSaveFileDialog(SDL_DialogFileCallback c
  *
  * This allows the user to treat the selected folder as a regular filesystem
  * base directory, and access its contents with the usual SDL file/directory
- * I/O functions. Internally, the path after the `#` will be properly converted
- * to the corresponding child document URI when needed.
+ * I/O functions. Internally, the path after the `#` will be properly
+ * converted to the corresponding child document URI when needed.
  *
- * Both regular `content://` URIs and the ones with a `#<path>` at the end
- * are supported by SDL_IOFromFile() with appropriate modes, as well as
+ * Both regular `content://` URIs and the ones with a `#<path>` at the end are
+ * supported by SDL_IOFromFile() with appropriate modes, as well as
  * SDL_EnumerateDirectory() and SDL_GetPathInfo().
  *
  * \param callback a function pointer to be invoked when the user selects a
@@ -271,8 +271,8 @@ extern SDL_DECLSPEC void SDLCALL SDL_ShowSaveFileDialog(SDL_DialogFileCallback c
  *               callback may be invoked from the same thread or from a
  *               different one, depending on the OS's constraints.
  *
- * \since This function is available since SDL 3.2.0.
- *        On Android, the function is implemented since SDL 3.6.0.
+ * \since This function is available since SDL 3.2.0. On Android, the function
+ *        is implemented since SDL 3.6.0.
  *
  * \sa SDL_DialogFileCallback
  * \sa SDL_ShowOpenFileDialog
