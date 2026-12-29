@@ -1375,7 +1375,7 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
                 product == USB_PRODUCT_8BITDO_PRO_2_BT ||
                 product == USB_PRODUCT_8BITDO_ULTIMATE2_BT ||
                 product == USB_PRODUCT_8BITDO_PRO_3)) {
-            SDL_strlcat(mapping_string, "a:b1,b:b0,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b3,y:b2,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:switchpro,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b1,b:b0,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,guide:b5,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b3,y:b2,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
             if (product == USB_PRODUCT_8BITDO_PRO_2 || product == USB_PRODUCT_8BITDO_PRO_2_BT) {
                 SDL_strlcat(mapping_string, "paddle1:b14,paddle2:b13,", sizeof(mapping_string));
             } else if (product == USB_PRODUCT_8BITDO_PRO_3 || product == USB_PRODUCT_8BITDO_ULTIMATE2_BT) {
@@ -1384,7 +1384,7 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
     } else if (vendor == USB_VENDOR_8BITDO &&
                (product == USB_PRODUCT_8BITDO_SF30_PRO ||
                 product == USB_PRODUCT_8BITDO_SF30_PRO_BT)) {
-            SDL_strlcat(mapping_string, "a:b1,b:b0,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b3,y:b2,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,type:switchpro,", sizeof(mapping_string));
+            SDL_strlcat(mapping_string, "a:b1,b:b0,back:b4,dpdown:h0.4,dpleft:h0.8,dpright:h0.2,dpup:h0.1,leftshoulder:b9,leftstick:b7,lefttrigger:a4,leftx:a0,lefty:a1,rightshoulder:b10,rightstick:b8,righttrigger:a5,rightx:a2,righty:a3,start:b6,x:b3,y:b2,hint:!SDL_GAMECONTROLLER_USE_BUTTON_LABELS:=1,", sizeof(mapping_string));
             
             // The USB variant of this controller has no guide button
             if (product == USB_PRODUCT_8BITDO_SF30_PRO_BT) {
@@ -1701,9 +1701,9 @@ static const struct {
     // nintendo
     {"joyconlefthoriz", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT},   /* joycon in solo horizontal grip */
     {"joyconrighthoriz", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT}, /* joycon in solo horizontal grip */
-    {"wiiclassic", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO},
-    {"wiiu", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO},
-    {"wiiupro", SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO},
+    {"wiiclassic", SDL_GAMEPAD_TYPE_STANDARD},
+    {"wiiu", SDL_GAMEPAD_TYPE_STANDARD},
+    {"wiiupro", SDL_GAMEPAD_TYPE_STANDARD},
 
     // sega
     {"mastersystem", SDL_GAMEPAD_TYPE_STANDARD},
