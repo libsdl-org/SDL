@@ -3106,9 +3106,10 @@ void SDL_UnmapGPUTransferBuffer(
 SDL_GPUCopyPass *SDL_BeginGPUCopyPass(
     SDL_GPUCommandBuffer *command_buffer)
 {
+    SDL_GPUCopyPassInfo copy_pass_info = { 0 };
     return SDL_BeginGPUCopyPass2(
         command_buffer,
-        &(SDL_GPUCopyPassInfo){});
+        &copy_pass_info);
 }
 
 SDL_GPUCopyPass *SDL_BeginGPUCopyPass2(
