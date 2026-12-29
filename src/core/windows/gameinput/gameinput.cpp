@@ -38,6 +38,9 @@
 
 // Start SDL modifications
 
+// Checks to see if two GUID are the same.
+extern "C" BOOL WIN_IsEqualGUID(const GUID *a, const GUID *b);
+
 // !! File has been modified for compatibility with pre-c++11 toolchains
 
 #ifndef RRF_SUBKEY_WOW6432KEY
@@ -659,7 +662,8 @@ static HRESULT GameInputCreateWithVersion(
         return gameInputInitialize(riid, ppv);
     }
 
-    if (riid == IID_IGameInput_v0)
+    // SDL modification: use WIN_IsEqualGUID instead of ::operator== to avoid a dependency on memcmp
+    if (WIN_IsEqualGUID(&riid, &IID_IGameInput_v0))
     {
         // All recent versions of GameInput support the GameInputInitialize export. As we
         // did not find it via above query, we must be running an old version of GameInput
