@@ -284,12 +284,31 @@ static bool WriteIconSurface(SDL_IOStream *dst, SDL_Surface *surface)
         bmih.biSizeImage = (DWORD)(surface->h * row_size + mask_size);
         ok &= (SDL_WriteIO(dst, &bmih, sizeof(bmih)) == sizeof(bmih));
 
+        // If every pixel has zero alpha, Windows treats the image as having no
+        // alpha channel and falls back to the AND/XOR masks, so the color of
+        // transparent pixels gets XORed onto the screen. We'll write transparent
+        // pixels as 0 so they're a no-op in that case.
+        Uint32 *row = (Uint32 *)SDL_malloc(row_size);
+        if (!row) {
+            ok = false;
+            goto done;
+        }
+
         const Uint8 *pix = surface->pixels;
         pix += (surface->h - 1) * surface->pitch;
         for (int i = 0; i < surface->h; ++i) {
-            ok &= (SDL_WriteIO(dst, pix, row_size) == row_size);
+            const Uint32 *src = (const Uint32 *)pix;
+            for (int x = 0; x < surface->w; ++x) {
+                if ((src[x] & 0xFF000000) != 0) {
+                    row[x] = src[x];
+                } else {
+                    row[x] = 0;
+                }
+            }
+            ok &= (SDL_WriteIO(dst, row, row_size) == row_size);
             pix -= surface->pitch;
         }
+        SDL_free(row);
     }
     ok &= (SDL_WriteIO(dst, mask, mask_size) == mask_size);
 
