@@ -190,10 +190,7 @@ static bool AAUDIO_WaitDevice(SDL_AudioDevice *device)
 
 static void AAUDIO_UnblockWaitDevice(SDL_AudioDevice *device)
 {
-    struct SDL_PrivateAudioData *hidden = device->hidden;
-    if (hidden) {
-        SDL_SignalSemaphore(hidden->semaphore);
-    }
+    SDL_SignalSemaphore(device->hidden->semaphore);
 }
 
 static bool BuildAAudioStream(SDL_AudioDevice *device);
