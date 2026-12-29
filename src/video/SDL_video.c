@@ -6601,6 +6601,7 @@ void SDL_OnApplicationDidEnterForeground(void)
         SDL_Window *window;
         for (window = _this->windows; window; window = window->next) {
             SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_RESTORED, 0, 0);
+            SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
         }
 
         // Restore focus to the window that had it before we went into the background
