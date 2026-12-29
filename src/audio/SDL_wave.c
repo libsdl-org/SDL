@@ -541,7 +541,7 @@ static bool MS_ADPCM_DecodeBlockHeader(ADPCM_DecoderState *state)
 
         // Load the coefficient pair into the channel state.
         coeffindex = state->block.data[o];
-        if (coeffindex > ddata->coeffcount) {
+        if (coeffindex >= ddata->coeffcount) {
             return SDL_SetError("Invalid MS ADPCM coefficient index in block header");
         }
         cstate[c].coeff1 = ddata->coeff[coeffindex * 2];
@@ -1862,15 +1862,15 @@ static bool WaveLoad(SDL_IOStream *src, WaveFile *file, SDL_AudioSpec *spec, Uin
         }
 
         result = WaveNextChunk(src, chunk);
-        if (result < 0) {
+        if (result == -2) {
+            return SDL_SetError("Could not seek to WAVE chunk header");
+        } else if (result < 0) {
             // Unexpected EOF. Corrupt file or I/O issues.
             if (file->trunchint == TruncVeryStrict) {
                 return SDL_SetError("Unexpected end of WAVE file");
             }
             // Let the checks after this loop sort this issue out.
             break;
-        } else if (result == -2) {
-            return SDL_SetError("Could not seek to WAVE chunk header");
         }
 
         if (chunk->fourcc == FMT) {
@@ -1995,10 +1995,10 @@ static bool WaveLoad(SDL_IOStream *src, WaveFile *file, SDL_AudioSpec *spec, Uin
 
     if (chunk->length > 0) {
         result = WaveReadChunkData(src, chunk);
-        if (result < 0) {
-            return false;
-        } else if (result == -2) {
+        if (result == -2) {
             return SDL_SetError("Could not seek data of WAVE data chunk");
+        } else if (result < 0) {
+            return false;
         }
     }
 
