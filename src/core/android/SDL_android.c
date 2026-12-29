@@ -3450,13 +3450,9 @@ static char *GetDocumentURIFromTreeURI(JNIEnv *env, const char *uri)
         return NULL;
     }
 
-    // We need to reserve space for an encoded separator ("%2F") at the end
-    char *final_uri = SDL_calloc(SDL_strlen(document_uri) + 4, sizeof(char));
-    if (!final_uri) {
-        return NULL;
-    }
-    size_t offset = SDL_strlcpy(final_uri, document_uri, SDL_strlen(document_uri) + 1);
-    SDL_strlcpy(final_uri + offset, "%2F", 4);
+    // Add an encoded separator ("%2F") at the end
+    char *final_uri = NULL;
+    SDL_asprintf(&final_uri, "%s%%2F", document_uri);
 
     (*env)->ReleaseStringUTFChars(env, jdocument_uri, document_uri);
     (*env)->DeleteLocalRef(env, jdocument_uri);
@@ -3479,6 +3475,7 @@ bool Android_JNI_EnumerateContentDirectory(const char *uri, SDL_EnumerateDirecto
     }
 
     char *dirname = NULL;
+    char *normalized = NULL;
 
     // If we are traversing a genuine tree URI and not an SDL generated one, the "dirname"
     // parameter on the enumeration callback must provide the document URI, not the tree URI.
@@ -3486,16 +3483,27 @@ bool Android_JNI_EnumerateContentDirectory(const char *uri, SDL_EnumerateDirecto
     if (!SDL_strchr(uri, '#')) {
         dirname = GetDocumentURIFromTreeURI(env, uri);
     } else {
-        dirname = GetURIWithNormalizedPath(uri, true);
+        // Like the other platforms, dirname is the path as the caller passed it with a single
+        // trailing separator, so SDL_GlobDirectory() and apps can strip the base path off it.
+        normalized = GetURIWithNormalizedPath(uri, true);
+        if (normalized) {
+            size_t len = SDL_strlen(uri);
+            while (len > 0 && (uri[len - 1] == '/' || uri[len - 1] == '\\')) {
+                --len;
+            }
+            SDL_asprintf(&dirname, "%.*s/", (int)len, uri);
+        }
     }
 
     if (!dirname) {
+        SDL_free(normalized);
         LocalReferenceHolder_Cleanup(&refs);
         return false;
     }
 
     // Set "uri" parameter for JNI call
-    jstring juri = (*env)->NewStringUTF(env, dirname);
+    jstring juri = (*env)->NewStringUTF(env, normalized ? normalized : dirname);
+    SDL_free(normalized);
     if (Android_JNI_ExceptionOccurred(false)) {
         SDL_free(dirname);
         LocalReferenceHolder_Cleanup(&refs);
@@ -4143,8 +4151,8 @@ bool Android_JNI_ShowFileDialog(
     char *normalizedInitialPath = GetURIWithNormalizedPath(initialPath, false);
     if (normalizedInitialPath && *normalizedInitialPath) {
         initialPathString = (*env)->NewStringUTF(env, normalizedInitialPath);
-        SDL_free(normalizedInitialPath);
     }
+    SDL_free(normalizedInitialPath);
 
     // Setup data
     static SDL_AtomicInt next_request_code;

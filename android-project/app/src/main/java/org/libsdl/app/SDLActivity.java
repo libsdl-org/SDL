@@ -30,6 +30,7 @@ import android.os.Looper;
 import android.os.Message;
 import android.os.ParcelFileDescriptor;
 import android.provider.DocumentsContract;
+import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.SparseArray;
@@ -2457,12 +2458,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                 document = SAFDocument.cache.get(createdPath);
 
                 if (document == null) {
-                    throw new FileNotFoundException("Failed to resolve path segment \"" + segment + "\" in path \"" + String.join("/", pathSegments) + "\"");
+                    throw new FileNotFoundException("Failed to resolve path segment \"" + segment + "\" in path \"" + TextUtils.join("/", pathSegments) + "\"");
                 }
-            }
-
-            if (document.dirty) {
-                document.update();
             }
 
             return document;
@@ -2474,28 +2471,36 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
                 cacheInvalidationRequested = false;
             }
 
-            String fragment = uri.getFragment();
+            /* Use the raw fragment, the path is plain text and file names may contain '%' */
+            String fragment = uri.getEncodedFragment();
+            SAFDocument document;
 
-            /* Original "content://" URI, parse directly */
             if (fragment == null) {
-                return SAFDocument.fromUri(uri);
+                /* Original "content://" URI, parse directly */
+                document = SAFDocument.fromUri(uri);
+            } else {
+                /* SDL "content://" URI, with "#path" at the end, parse by directory */
+                document = SAFDocument.fromPath(uri, fragment.split("/"));
             }
 
-            /* SDL "content://" URI, with "#path" at the end, parse by directory */
-            return SAFDocument.fromPath(uri, fragment.split("/"));
+            /* Refresh cached documents that were written to or created */
+            if (document.dirty) {
+                document.update();
+            }
+            return document;
         }
 
         public static SAFDocument create(Uri uri) throws IllegalArgumentException, FileNotFoundException {
-            if (uri.getFragment() == null) {
+            if (uri.getEncodedFragment() == null) {
                 throw new IllegalArgumentException("Not an SDL generated URI to get a parent");
             }
 
             /* It's safe to assume this method is only called when the provided URI is confirmed as not existing */
-            ArrayList<String> path = new ArrayList<>(Arrays.asList(uri.getFragment().split("/")));
+            ArrayList<String> path = new ArrayList<>(Arrays.asList(uri.getEncodedFragment().split("/")));
             path.removeAll(Collections.singleton(""));
             if (path.isEmpty()) {
                 /* If original path is "" and it does not exist, something went very wrong */
-                throw new IllegalArgumentException("Invalid path for document creation: " + uri.getFragment());
+                throw new IllegalArgumentException("Invalid path for document creation: " + uri.getEncodedFragment());
             }
 
             /* Separate the new file name and the parent path, then create the new file in the parent directory */
@@ -2513,7 +2518,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
             SAFDocument document = new SAFDocument(newFileUri, tree, SAFDocument.newDocumentMimeType);
             parent.children.add(newFileName);
-            SAFDocument.cache.put(tree + "#" + uri.getFragment(), document);
+            SAFDocument.cache.put(tree + "#" + uri.getEncodedFragment(), document);
 
             return document;
         }
@@ -2616,7 +2621,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         }
 
         Uri parsedUri = Uri.parse(uri);
-        return SAFDocument.get(parsedUri).getChildren(parsedUri.getFragment()).toArray(new String[0]);
+        return SAFDocument.get(parsedUri).getChildren(parsedUri.getEncodedFragment()).toArray(new String[0]);
     }
 
      /**
@@ -2654,6 +2659,11 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             }
             /* Maybe we want to create a new file and write to it? */
             contentUri = SAFDocument.create(contentUri).uri;
+        } catch (IllegalArgumentException e) {
+            /* Not a Storage Access Framework document (e.g. MediaStore or FileProvider), open it directly */
+            if (contentUri.getEncodedFragment() != null) {
+                throw e;
+            }
         }
 
         ParcelFileDescriptor pfd = mSingleton.getContentResolver().openFileDescriptor(contentUri, mode);
@@ -2696,7 +2706,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         if (initialPath != null && !initialPath.isEmpty()) {
             try {
                 initialPathUri = Uri.parse(initialPath);
-                if (initialPathUri.getFragment() != null) {
+                if (initialPathUri.getEncodedFragment() != null) {
                     initialPathUri = SAFDocument.get(initialPathUri).uri;
                 }
             } catch (Exception e) {

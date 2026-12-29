@@ -171,6 +171,7 @@ Linux:
 
 Android:
 * Added SDL_IsGooglePlayOnPC() to detect whether the application is running on Google Play Games on PC
+* Added support for SDL_ShowOpenFolderDialog() on Android. The selected folder is returned as a `content://` URI ending in `#` that you can append to with a normal path
 * Added SDL_HINT_ANDROID_ALLOW_PERSISTENT_FOLDER_ACCESS to control whether we allow persistent folder access on Android when using the SDL select folder dialog (default 0)
 
 Ubuntu Touch:
