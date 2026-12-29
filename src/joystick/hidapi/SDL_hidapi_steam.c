@@ -906,9 +906,12 @@ static bool UpdateBLESteamControllerState(const uint8_t *pData, int nDataSize, S
         pData += nLength;
     }
     if (ucOptionDataMask & k_EBLEIMUQuatChunk) {
-        int nLength = sizeof(pState->sGyroQuatW) + sizeof(pState->sGyroQuatX) + sizeof(pState->sGyroQuatY) + sizeof(pState->sGyroQuatZ);
-        SDL_memcpy(&pState->sGyroQuatW, pData, nLength);
-        pData += nLength;
+        // The quaternion is sent as 4 shorts, but stored internally as floats
+        pState->sGyroQuatW = (float)LOAD16(pData[0], pData[1]);
+        pState->sGyroQuatX = (float)LOAD16(pData[2], pData[3]);
+        pState->sGyroQuatY = (float)LOAD16(pData[4], pData[5]);
+        pState->sGyroQuatZ = (float)LOAD16(pData[6], pData[7]);
+        pData += 4 * sizeof(Sint16);
     }
     return true;
 }
