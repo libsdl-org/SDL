@@ -3270,7 +3270,7 @@ extern "C" {
 #define SDL_HINT_MUTE_CONSOLE_KEYBOARD "SDL_MUTE_CONSOLE_KEYBOARD"
 
 /**
- * Tell SDL not to catch the SIGINT or SIGTERM signals on POSIX platforms.
+ * Tell SDL not to catch the SIGINT or SIGTERM signals.
  *
  * The variable can be set to the following values:
  *
