@@ -386,6 +386,12 @@ jobs:
         if: ${{ matrix.platform.android-mk }}
         run: |
           ./build-scripts/androidbuildlibs.sh -j$(nproc)
+      - name: 'Compile Android Java sources (javac)'
+        if: ${{ matrix.platform.android-mk }}
+        run: |
+          ANDROID_JAR="$(find "${ANDROID_HOME:-$HOME/Android/Sdk}/platforms" -name android.jar | sort -V | tail -n 1)"
+          echo "ANDROID_JAR=${ANDROID_JAR}"
+          javac android-project/app/src/main/java/org/libsdl/app/*.java -cp "$ANDROID_JAR"
       - name: 'Create Gradle project (Android)'
         if: ${{ matrix.platform.android-gradle }}
         run: |
