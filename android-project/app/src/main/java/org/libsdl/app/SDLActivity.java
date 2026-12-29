@@ -2324,7 +2324,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
 
     public static class SAFDocument {
         static private final HashMap<String, SAFDocument> cache = new HashMap<>();
-        static private boolean cacheInvalidationRequested = false;
+        static private volatile boolean cacheInvalidationRequested = false;
         static public void requestCacheInvalidation() {
             cacheInvalidationRequested = true;
         }
@@ -2332,8 +2332,8 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         private boolean dirty;
         private final String id;
         public final boolean isDirectory;
-        public long lastModified;
-        public long size;
+        public volatile long lastModified;
+        public volatile long size;
         public final Uri uri;
         private ArrayList<String> children;
 
@@ -2465,7 +2465,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             return document;
         }
 
-        public static SAFDocument get(Uri uri) throws FileNotFoundException {
+        public static synchronized SAFDocument get(Uri uri) throws FileNotFoundException {
             if (cacheInvalidationRequested) {
                 cache.clear();
                 cacheInvalidationRequested = false;
@@ -2490,7 +2490,7 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
             return document;
         }
 
-        public static SAFDocument create(Uri uri) throws IllegalArgumentException, FileNotFoundException {
+        public static synchronized SAFDocument create(Uri uri) throws IllegalArgumentException, FileNotFoundException {
             if (uri.getEncodedFragment() == null) {
                 throw new IllegalArgumentException("Not an SDL generated URI to get a parent");
             }
@@ -2621,7 +2621,9 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         }
 
         Uri parsedUri = Uri.parse(uri);
-        return SAFDocument.get(parsedUri).getChildren(parsedUri.getEncodedFragment()).toArray(new String[0]);
+        synchronized (SAFDocument.class) {
+            return SAFDocument.get(parsedUri).getChildren(parsedUri.getEncodedFragment()).toArray(new String[0]);
+        }
     }
 
      /**
@@ -2644,25 +2646,29 @@ public class SDLActivity extends Activity implements View.OnSystemUiVisibilityCh
         }
 
         Uri contentUri = Uri.parse(uri);
-        try {
-            SAFDocument document = SAFDocument.get(contentUri);
-            contentUri = document.uri;
-            if (mode.contains("w")) {
-                if (no_overwrite) {
-                    throw new IllegalAccessException("The requested file \"" + uri + "\" already exists.");
+
+        // Hold the lock so checking for the file and creating it is atomic
+        synchronized (SAFDocument.class) {
+            try {
+                SAFDocument document = SAFDocument.get(contentUri);
+                contentUri = document.uri;
+                if (mode.contains("w")) {
+                    if (no_overwrite) {
+                        throw new IllegalAccessException("The requested file \"" + uri + "\" already exists.");
+                    }
+                    document.requestUpdate();
                 }
-                document.requestUpdate();
-            }
-        } catch (FileNotFoundException e) {
-            if (!mode.contains("w")) {
-                throw e;
-            }
-            /* Maybe we want to create a new file and write to it? */
-            contentUri = SAFDocument.create(contentUri).uri;
-        } catch (IllegalArgumentException e) {
-            /* Not a Storage Access Framework document (e.g. MediaStore or FileProvider), open it directly */
-            if (contentUri.getEncodedFragment() != null) {
-                throw e;
+            } catch (FileNotFoundException e) {
+                if (!mode.contains("w")) {
+                    throw e;
+                }
+                // Maybe we want to create a new file and write to it?
+                contentUri = SAFDocument.create(contentUri).uri;
+            } catch (IllegalArgumentException e) {
+                // Not a Storage Access Framework document (e.g. MediaStore or FileProvider), open it directly
+                if (contentUri.getEncodedFragment() != null) {
+                    throw e;
+                }
             }
         }
 
