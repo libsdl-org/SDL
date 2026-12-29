@@ -447,12 +447,46 @@ static void xinput2_remove_device_info(const int device_id)
     }
 }
 
-static void xinput2_reset_device_valuators(void)
+#ifdef SDL_VIDEO_DRIVER_X11_XINPUT2_SUPPORTS_SCROLLINFO
+// Get the initial value of scroll valuators so we can calculate relative values
+static void xinput2_init_scroll_valuators(SDL_XInput2ScrollableDevice *scroll_dev, XIAnyClassInfo **classes, int num_classes)
+{
+    for (int i = 0; i < scroll_dev->scroll_info_count; ++i) {
+        SDL_XInput2ScrollInfo *info = &scroll_dev->scroll_info[i];
+
+        info->prev_value_valid = false;
+        for (int j = 0; j < num_classes; ++j) {
+            if (classes[j]->type == XIValuatorClass) {
+                const XIValuatorClassInfo *v = (const XIValuatorClassInfo *)classes[j];
+                if (v->number == info->number) {
+                    info->prev_value = v->value;
+                    info->prev_value_valid = true;
+                    break;
+                }
+            }
+        }
+    }
+}
+#endif
+
+static void xinput2_reset_device_valuators(SDL_VideoData *videodata)
 {
     for (SDL_XInput2DeviceInfo *devinfo = xinput2_device_info; devinfo; devinfo = devinfo->next) {
 #ifdef SDL_VIDEO_DRIVER_X11_XINPUT2_SUPPORTS_SCROLLINFO
-        for (int i = 0; i < devinfo->scroll.scroll_info_count; ++i) {
-            devinfo->scroll.scroll_info[i].prev_value_valid = false;
+        if (devinfo->scroll.scroll_info_count > 0) {
+            // Scroll events may have gone to other windows, so re-read the current valuator values
+            for (int i = 0; i < devinfo->scroll.scroll_info_count; ++i) {
+                devinfo->scroll.scroll_info[i].prev_value_valid = false;
+            }
+
+            XErrorHandler prev_handler = X11_Xinput2SetBadDeviceHandler();
+            int num_devices;
+            XIDeviceInfo *xidevinfo = X11_XIQueryDevice(videodata->display, devinfo->device_id, &num_devices);
+            X11_XSetErrorHandler(prev_handler);
+            if (xidevinfo) {
+                xinput2_init_scroll_valuators(&devinfo->scroll, xidevinfo->classes, xidevinfo->num_classes);
+                X11_XIFreeDeviceInfo(xidevinfo);
+            }
         }
 #endif
         devinfo->relative.prev_coord_valid[0] = false;
@@ -541,6 +575,10 @@ static void xinput2_update_device_info(SDL_XInput2DeviceInfo *devinfo, XIAnyClas
         }
 #endif // SDL_VIDEO_DRIVER_X11_XINPUT2_SUPPORTS_SCROLLINFO
     }
+
+#ifdef SDL_VIDEO_DRIVER_X11_XINPUT2_SUPPORTS_SCROLLINFO
+    xinput2_init_scroll_valuators(&devinfo->scroll, classes, num_classes);
+#endif
 }
 
 static SDL_MouseWheelDirection xinput2_query_wheel_direction(SDL_VideoData *videodata, const int device_id)
@@ -838,7 +876,7 @@ void X11_HandleXinput2Event(SDL_VideoDevice *_this, XGenericEventCookie *cookie)
 
     case XI_Enter:
     {
-        xinput2_reset_device_valuators();
+        xinput2_reset_device_valuators(videodata);
     } break;
 
     /* Register to receive XI_Motion (which deactivates MotionNotify), so that we can distinguish
