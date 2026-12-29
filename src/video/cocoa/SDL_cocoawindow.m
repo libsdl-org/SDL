@@ -817,6 +817,15 @@ static NSCursor *Cocoa_GetDesiredCursor(void)
 void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
 {
     NSWindow *nswindow = data.nswindow;
+
+    /* When changing the mode to enter exclusive fullscreen, weird window
+     * coordinates may be sent, corrupting the restore position.
+     * Drop move events while in this state.
+     */
+    if (data.window->fullscreen_exclusive && !(data.window->flags & SDL_WINDOW_FULLSCREEN)) {
+        return;
+    }
+
     NSRect rect = [nswindow contentRectForFrameRect:[nswindow frame]];
     ConvertNSRect(&rect);
 
@@ -828,6 +837,20 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
     // Get the parent-relative coordinates for child windows.
     SDL_GlobalToRelativeForWindow(data.window, x, y, &x, &y);
     SDL_SendWindowEvent(data.window, SDL_EVENT_WINDOW_MOVED, x, y);
+}
+
+NSRect GetWindowedFrameForExitingFullScreen(SDL_Window *window)
+{
+    SDL_CocoaWindowData *windata = (__bridge SDL_CocoaWindowData *)window->internal;
+    NSRect rect;
+
+    rect.origin.x = windata.pending_position ? window->pending.x : window->windowed.x;
+    rect.origin.y = windata.pending_position ? window->pending.y : window->windowed.y;
+    rect.size.width = windata.pending_size ? window->pending.w : window->windowed.w;
+    rect.size.height = windata.pending_size ? window->pending.h : window->windowed.h;
+    ConvertNSRect(&rect);
+
+    return [windata.nswindow frameRectForContentRect:rect];
 }
 
 @implementation SDL3Cocoa_WindowListener
@@ -1510,6 +1533,8 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
     SDL_Window *window = _data.window;
     const NSUInteger flags = NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable | NSWindowStyleMaskResizable | NSWindowStyleMaskTitled;
 
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_ENTER_FULLSCREEN, 0, 0);
+
     /* For some reason, the fullscreen window won't get any mouse button events
      * without the NSWindowStyleMaskTitled flag being set when entering fullscreen,
      * so it's needed even if the window is borderless.
@@ -1542,6 +1567,9 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
     isFullscreenSpace = NO;
     [self clearAllPendingWindowOperations];
 
+    // Make sure a leave event was sent if windowDidExitFullscreen wasn't called.
+    SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_LEAVE_FULLSCREEN, 0, 0);
+
     if (!(window->flags & SDL_WINDOW_FULLSCREEN)) {
         [_data.nswindow setAlphaValue:window->opacity];
     }
@@ -1569,8 +1597,6 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
         }
         SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_ENTER_FULLSCREEN, 0, 0);
 
-        _data.pending_size = NO;
-
         /* Force the size change event in case it was delivered earlier
            while the window was still animating into place.
          */
@@ -1596,6 +1622,10 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
 
         SetWindowStyle(window, flags);
         _data.border_toggled = false;
+    }
+
+    if (!_data.pending_size && !_data.pending_position) {
+        SetWindowStyle(_data.window, GetWindowWindowedStyle(_data.window));
     }
 
     isFullscreenSpace = NO;
@@ -1679,28 +1709,14 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
             [NSMenu setMenuBarVisible:YES];
         }
 
+        NSRect frame = GetWindowedFrameForExitingFullScreen(window);
+        [nswindow setFrame:frame display:YES];
+
         // Toggle zoom, if changed while fullscreen.
         if ([self windowOperationIsPending:PENDING_OPERATION_ZOOM]) {
             [self clearPendingWindowOperation:PENDING_OPERATION_ZOOM];
             [nswindow zoom:nil];
             _data.was_zoomed = !_data.was_zoomed;
-        }
-
-        if (!_data.was_zoomed) {
-            // Apply a pending window size, if not zoomed.
-            NSRect rect;
-            rect.origin.x = _data.pending_position ? window->pending.x : window->floating.x;
-            rect.origin.y = _data.pending_position ? window->pending.y : window->floating.y;
-            rect.size.width = _data.pending_size ? window->pending.w : window->floating.w;
-            rect.size.height = _data.pending_size ? window->pending.h : window->floating.h;
-            ConvertNSRect(&rect);
-
-            if (_data.pending_size) {
-                [nswindow setContentSize:rect.size];
-            }
-            if (_data.pending_position) {
-                [nswindow setFrameOrigin:rect.origin];
-            }
         }
 
         _data.pending_size = NO;
@@ -1722,6 +1738,26 @@ void Cocoa_UpdateWindowPosition(SDL_CocoaWindowData *data)
 
         Cocoa_UpdateClipCursor(window);
     }
+}
+
+- (NSArray<NSWindow *> *)customWindowsToExitFullScreenForWindow:(NSWindow *)window
+{
+    if (_data.pending_size || _data.pending_position) {
+        return @[ window ];
+    }
+
+    return nil;
+}
+
+- (void)window:(NSWindow *)window startCustomAnimationToExitFullScreenWithDuration:(NSTimeInterval)duration
+{
+    SetWindowStyle(_data.window, GetWindowWindowedStyle(_data.window));
+
+    const NSRect frame = GetWindowedFrameForExitingFullScreen(_data.window);
+    [NSAnimationContext runAnimationGroup:^(NSAnimationContext *context) {
+        context.duration = duration;
+        [[window animator] setFrame:frame display:YES];
+    } completionHandler:nil];
 }
 
 - (NSApplicationPresentationOptions)window:(NSWindow *)window willUseFullScreenPresentationOptions:(NSApplicationPresentationOptions)proposedOptions
@@ -2686,6 +2722,21 @@ bool Cocoa_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Properti
             return false;
         }
 
+        /* If the window is becoming fullscreen immediately upon creation, the size is initially
+         * set to the fullscreen size to avoid artifacts from the zoom animation when entering
+         * a fullscreen space. Stash the windowed size to be restored when leaving fullscreen.
+         */
+        if (window->pending_flags & SDL_WINDOW_FULLSCREEN) {
+            SDL_CocoaWindowData *windata = (__bridge SDL_CocoaWindowData *)window->internal;
+
+            window->pending.x = window->floating.x;
+            window->pending.y = window->floating.y;
+            window->pending.w = window->floating.w;
+            window->pending.h = window->floating.h;
+            windata.pending_size = true;
+            windata.pending_position = true;
+        }
+
         if (!(window->flags & SDL_WINDOW_OPENGL)) {
             return true;
         }
@@ -2796,7 +2847,8 @@ void Cocoa_SetWindowSize(SDL_VideoDevice *_this, SDL_Window *window)
         SDL_CocoaWindowData *windata = (__bridge SDL_CocoaWindowData *)window->internal;
         NSWindow *nswindow = windata.nswindow;
 
-        if ([windata.listener isInFullscreenSpace] ||
+        if ((window->flags & SDL_WINDOW_FULLSCREEN) ||
+            [windata.listener isInFullscreenSpace] ||
             [windata.listener isInFullscreenSpaceTransition]) {
             windata.pending_size = YES;
             return;
@@ -3173,17 +3225,7 @@ SDL_FullscreenResult Cocoa_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Windo
 
             SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_LEAVE_FULLSCREEN, 0, 0);
 
-            if (data.pending_position) {
-                rect.origin.x = window->pending.x;
-                rect.origin.y = window->pending.y;
-            } else {
-                rect.origin.x = data.was_zoomed ? window->windowed.x : window->floating.x;
-                rect.origin.y = data.was_zoomed ? window->windowed.y : window->floating.y;
-            }
-            rect.size.width = data.was_zoomed ? window->windowed.w : window->floating.w;
-            rect.size.height = data.was_zoomed ? window->windowed.h : window->floating.h;
-
-            ConvertNSRect(&rect);
+            rect = GetWindowedFrameForExitingFullScreen(window);
 
             /* The window is not meant to be fullscreen, but its flags might have a
              * fullscreen bit set if it's scheduled to go fullscreen immediately
