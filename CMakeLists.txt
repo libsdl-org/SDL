@@ -2529,6 +2529,10 @@ elseif(WINDOWS OR CYGWIN)
       set_property(SOURCE "${SDL3_SOURCE_DIR}/src/core/windows/gameinput/gameinput.cpp" APPEND PROPERTY COMPILE_OPTIONS "-fno-exceptions")
       set_property(SOURCE "${SDL3_SOURCE_DIR}/src/core/windows/gameinput/gameinput.cpp" PROPERTY SKIP_PRECOMPILE_HEADERS 1)
     endif()
+  elseif(MSVC AND NOT SDL_LIBC)
+    # Disable C++ EH to avoid dependency on `__CxxFrameHandler4`
+    set_property(SOURCE "${SDL3_SOURCE_DIR}/src/core/windows/gameinput/gameinput.cpp" APPEND PROPERTY COMPILE_OPTIONS "-EHs-c-")
+    set_property(SOURCE "${SDL3_SOURCE_DIR}/src/core/windows/gameinput/gameinput.cpp" PROPERTY SKIP_PRECOMPILE_HEADERS 1)
   endif()
   set(SDL_GAMEINPUT_DYNAMIC 0)
 
