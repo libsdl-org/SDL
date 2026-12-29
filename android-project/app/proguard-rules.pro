@@ -14,6 +14,16 @@
 #   public *;
 #}
 
+-keep,allowoptimization class org.libsdl.app.SDLActivity$SAFDocument {
+    java.lang.String getUri();
+}
+
+-keepclassmembers class org.libsdl.app.SDLActivity$SAFDocument {
+    public final boolean isDirectory;
+    public long lastModified;
+    public long size;
+}
+
 -keep,includedescriptorclasses,allowoptimization class org.libsdl.app.SDLActivity {
     java.lang.String nativeGetHint(java.lang.String); # Java-side doesn't use this, so it gets minified, but C-side still tries to register it
     java.lang.String clipboardGetText();
@@ -49,7 +59,9 @@
     boolean shouldMinimizeOnFocusLoss();
     boolean showTextInput(int, int, int, int, int);
     boolean supportsRelativeMouse();
-    int openFileDescriptor(java.lang.String, java.lang.String);
+    java.lang.String[] getSAFDocumentChildrenNames(java.lang.String);
+    org.libsdl.app.SDLActivity$SAFDocument getSAFDocument(java.lang.String);
+    int openFileDescriptor(java.lang.String, java.lang.String, boolean);
     boolean showFileDialog(java.lang.String[], boolean, int, java.lang.String, int);
     java.lang.String getPreferredLocales();
     java.lang.String formatLocale(java.util.Locale);

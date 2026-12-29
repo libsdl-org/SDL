@@ -60,6 +60,11 @@ bool SDL_SYS_EnumerateDirectory(const char *path, SDL_EnumerateDirectoryCallback
             SDL_free(pathwithsep);
             return retval;
         }
+        #if defined(SDL_PLATFORM_ANDROID)
+        else if (SDL_strncmp(path, "content://", 10) == 0) {
+            return SDL_PlatformEnumerateContentDirectory(path, cb, userdata);
+        }
+        #endif
         SDL_asprintf(&apath, "%s/%s", SDL_GetPlatformInternalStoragePath(), path);
         #elif defined(SDL_PLATFORM_IOS)
         char *base = SDL_GetPrefPath("", "");
@@ -352,6 +357,10 @@ bool SDL_SYS_GetPathInfo(const char *path, SDL_PathInfo *info)
         rc = stat(path, &statbuf);
     } else if (SDL_strncmp(path, "assets://", 9) == 0) {
         return SDL_PlatformGetAssetPathInfo(path, info);
+    #if defined(SDL_PLATFORM_ANDROID)
+    } else if (SDL_strncmp(path, "content://", 10) == 0) {
+        return SDL_PlatformGetContentInfo(path, info);
+    #endif
     } else {
         char *apath = NULL;
         SDL_asprintf(&apath, "%s/%s", SDL_GetPlatformInternalStoragePath(), path);

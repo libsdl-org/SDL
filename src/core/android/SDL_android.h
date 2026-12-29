@@ -113,12 +113,16 @@ size_t Android_JNI_FileWrite(void *userdata, const void *buffer, size_t size, SD
 bool Android_JNI_FileClose(void *userdata);
 bool Android_JNI_EnumerateAssetDirectory(const char *path, SDL_EnumerateDirectoryCallback cb, void *userdata);
 bool Android_JNI_GetAssetPathInfo(const char *path, SDL_PathInfo *info);
+bool Android_JNI_EnumerateContentDirectory(const char *path, SDL_EnumerateDirectoryCallback cb, void *userdata);
+bool Android_JNI_GetContentInfo(const char *uri, SDL_PathInfo *info);
 
 const char *SDL_GetAndroidInternalCachePath(void);
 
 #define SDL_PlatformEnumerateAssetDirectory Android_JNI_EnumerateAssetDirectory
+#define SDL_PlatformEnumerateContentDirectory Android_JNI_EnumerateContentDirectory
 #define SDL_GetPlatformInternalStoragePath SDL_GetAndroidInternalStoragePath
 #define SDL_PlatformGetAssetPathInfo Android_JNI_GetAssetPathInfo
+#define SDL_PlatformGetContentInfo Android_JNI_GetContentInfo
 
 // Environment support
 void Android_JNI_GetManifestEnvironmentVariables(void);
