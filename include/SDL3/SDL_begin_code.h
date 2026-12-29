@@ -412,12 +412,13 @@
 #endif
 
 #ifndef SDL_ENUM_DEPRECATED
-#if (defined(__cplusplus) && __cplusplus >= 201402L) || \
-    (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L)
+#  if (defined(__cplusplus) && __cplusplus >= 201703L) || \
+      (defined(_MSVC_LANG) && _MSVC_LANG >= 201703L) || \
+      (defined(__STDC_VERSION__) && __STDC_VERSION__ >= 202311L)
 #    define SDL_ENUM_DEPRECATED(value) value [[deprecated]]
-#  elif defined(__GNUC__) && (__GNUC__ >= 4)  /* technically, this arrived in gcc 3.1, but oh well. */
-#    define SDL_ENUM_DEPRECATED(value) value __attribute__((deprecated))
 #  elif defined(__clang__)
+#    define SDL_ENUM_DEPRECATED(value) value __attribute__((deprecated))
+#  elif defined(__GNUC__) && (__GNUC__ >= 6)  /* attributes on enumerators arrived in gcc 6 */
 #    define SDL_ENUM_DEPRECATED(value) value __attribute__((deprecated))
 #  elif defined(_MSC_VER)
 #    define SDL_ENUM_DEPRECATED(value) value __pragma(deprecated(value))
