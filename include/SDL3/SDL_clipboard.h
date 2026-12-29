@@ -114,12 +114,12 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetClipboardText(const char *text);
 /**
  * Get UTF-8 text from the clipboard.
  *
- * This function returns an empty string or NULL if there is not enough memory left
- * for a copy of the clipboard's content.
+ * This function returns an empty string or NULL if there is not enough memory
+ * left for a copy of the clipboard's content.
  *
- * \returns the clipboard text on success or an empty string or NULL on failure; call
- *          SDL_GetError() for more information. This should be freed with
- *          SDL_free() when it is no longer needed.
+ * \returns the clipboard text on success or an empty string or NULL on
+ *          failure; call SDL_GetError() for more information. This should be
+ *          freed with SDL_free() when it is no longer needed.
  *
  * \threadsafety This function should only be called on the main thread.
  *
@@ -163,12 +163,12 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetPrimarySelectionText(const char *text);
 /**
  * Get UTF-8 text from the primary selection.
  *
- * This function returns an empty string or NULL if there is not enough memory left
- * for a copy of the primary selection's content.
+ * This function returns an empty string or NULL if there is not enough memory
+ * left for a copy of the primary selection's content.
  *
- * \returns the primary selection text on success or an empty string or NULL on
- *          failure; call SDL_GetError() for more information. This should be
- *          freed with SDL_free() when it is no longer needed.
+ * \returns the primary selection text on success or an empty string or NULL
+ *          on failure; call SDL_GetError() for more information. This should
+ *          be freed with SDL_free() when it is no longer needed.
  *
  * \threadsafety This function should only be called on the main thread.
  *
