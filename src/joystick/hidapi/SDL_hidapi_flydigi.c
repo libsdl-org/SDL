@@ -61,6 +61,17 @@ enum
 // Input reports stall while the controller processes a rumble change, so limit how often we send them
 #define FLYDIGI_RUMBLE_INTERVAL_MS      50
 
+// Initialization requests that haven't been answered are resent quickly at first,
+// since some controllers take a short time to become ready. Some wireless controllers
+// ignore requests when there's been activity recently, so if they don't reply then
+// back off to the longer interval.
+#define FLYDIGI_INIT_FAST_RETRY_MS      100
+#define FLYDIGI_INIT_FAST_PERIOD_MS     1000
+#define FLYDIGI_INIT_RETRY_MS           1500
+
+// The initialization timeout, long enough for a couple of slow retries
+#define FLYDIGI_INIT_TIMEOUT_MS         4500
+
 #define FLYDIGI_V1_CMD_REPORT_ID        0x05
 #define FLYDIGI_V1_HAPTIC_COMMAND       0x0F
 #define FLYDIGI_V1_GET_INFO_COMMAND     0xEC
@@ -84,9 +95,21 @@ typedef struct
     Uint8 right_trigger;
 } SDL_DriverFlydigi_Rumble;
 
+typedef enum
+{
+    FLYDIGI_STATE_IDENTIFYING,      // Waiting for the architecture and info replies
+    FLYDIGI_STATE_CHECKING_STATUS,  // Waiting for the status reply
+    FLYDIGI_STATE_READY,
+    FLYDIGI_STATE_UNSUPPORTED
+} SDL_DriverFlydigi_State;
+
 typedef struct
 {
     SDL_HIDAPI_Device *device;
+    SDL_DriverFlydigi_State state;
+    Uint64 next_init_request;
+    Uint64 init_start;
+    Uint64 init_timeout;
     Uint8 deviceID;
     bool has_single_paddles;
     bool has_cz;
@@ -97,9 +120,8 @@ typedef struct
     bool sensors_supported;
     bool sensors_enabled;
     bool enable_checksum;
-    bool identified;
+    bool architecture_known;
     bool new_architecture;
-    Uint64 next_identity_request;
     Uint16 firmware_version;
     Uint64 sensor_timestamp_ns; // Simulate onboard clock, the input reports in each update are spread evenly since the last update
     Uint64 sensor_timestamp_step_ns;
@@ -112,7 +134,6 @@ typedef struct
     // https://wiki.libsdl.org/SDL2/SDL_SensorType
     float gyroScale[3];
     Uint64 next_heartbeat;
-    Uint64 next_status_request;
     Uint64 last_input;
     Uint64 next_reacquire;
     SDL_DriverFlydigi_Rumble rumble;
@@ -270,12 +291,9 @@ static void HIDAPI_DriverFlydigi_UpdateDeviceIdentity(SDL_HIDAPI_Device *device)
         ctx->gyroScale[2] = DEG2RAD(3500.0f);
         break;
     case SDL_FLYDIGI_APEX4:
-        ctx->sensors_supported = true;
-        ctx->accelScale = SDL_STANDARD_GRAVITY / 800.0f;
-        ctx->gyroScale[0] = DEG2RAD(12750.0f);
-        ctx->gyroScale[1] = DEG2RAD(12750.0f);
-        ctx->gyroScale[2] = -DEG2RAD(3500.0f);
         HIDAPI_SetDeviceName(device, "Flydigi Apex 4");
+        // The sensor data is only sent while the controller is in mouse mode,
+        // so don't enable sensors.
         break;
     case SDL_FLYDIGI_APEX5:
         HIDAPI_SetDeviceName(device, "Flydigi Apex 5");
@@ -411,110 +429,21 @@ static int HIDAPI_DriverFlydigi_WritePacket(SDL_HIDAPI_Device *device, const Uin
 }
 
 
-static bool HIDAPI_DriverFlydigi_InitControllerV1(SDL_HIDAPI_Device *device)
+static Uint64 HIDAPI_DriverFlydigi_GetNextInitRequest(SDL_DriverFlydigi_Context *ctx, Uint64 now)
 {
-    SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
-
-    // Detecting the Vader 2 can take over 1000 read retries, so be generous here
-    for (int attempt = 0; ctx->deviceID == 0 && attempt < 30; ++attempt) {
-        const Uint8 request[] = { FLYDIGI_V1_CMD_REPORT_ID, FLYDIGI_V1_GET_INFO_COMMAND, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 };
-        // This write will occasionally return -1, so ignore failure here and try again
-        (void)HIDAPI_DriverFlydigi_WritePacket(device, request, sizeof(request));
-
-        // Read the reply
-        for (int i = 0; i < 100; ++i) {
-            SDL_Delay(1);
-
-            Uint8 data[USB_PACKET_LENGTH];
-            int size = SDL_hid_read_timeout(device->dev, data, sizeof(data), 0);
-            if (size < 0) {
-                break;
-            }
-            if (size == 0) {
-                continue;
-            }
-
-#ifdef DEBUG_FLYDIGI_PROTOCOL
-            HIDAPI_DumpPacket("Flydigi packet: size = %d", data, size);
-#endif
-            if (size == 32 && data[15] == 236) {
-                ctx->deviceID = data[3];
-                ctx->firmware_version = LOAD16(data[9], data[10]);
-
-                char serial[9];
-                (void)SDL_snprintf(serial, sizeof(serial), "%.2x%.2x%.2x%.2x", data[5], data[6], data[7], data[8]);
-                HIDAPI_SetDeviceSerial(device, serial);
-
-                // The Vader 2 with firmware 6.0.4.9 doesn't report the connection state
-                // The Direwolf 3 has its own firmware numbering (5.3.1.5) and does report it
-                if (ctx->firmware_version > 0x6049 || GetControllerType(device) >= SDL_FLYDIGI_DIREWOLF_3) {
-                    switch (data[13]) {
-                    case 0:
-                        // Wireless connection
-                        ctx->wireless = true;
-                        break;
-                    case 1:
-                        // Wired connection
-                        ctx->wireless = false;
-                        break;
-                    default:
-                        break;
-                    }
-                }
-
-                // Done!
-                break;
-            }
-        }
+    if (now < ctx->init_start + FLYDIGI_INIT_FAST_PERIOD_MS) {
+        return now + FLYDIGI_INIT_FAST_RETRY_MS;
+    } else {
+        return now + FLYDIGI_INIT_RETRY_MS;
     }
-
-    HIDAPI_DriverFlydigi_UpdateDeviceIdentity(device);
-
-    HIDAPI_DriverFlydigi_SetAvailable(device, true);
-
-    return true;
 }
 
-static bool GetReply(SDL_HIDAPI_Device* device, Uint8 command, Uint8* data, size_t length)
-{
-    for (int i = 0; i < 100; ++i) {
-        SDL_Delay(1);
-
-        int size = SDL_hid_read_timeout(device->dev, data, length, 0);
-        if (size < 0) {
-            break;
-        }
-        if (size == 0) {
-            continue;
-        }
-
-#ifdef DEBUG_FLYDIGI_PROTOCOL
-        HIDAPI_DumpPacket("Flydigi packet: size = %d", data, size);
-#endif
-
-        if (size == 32) {
-            if (data[1] == FLYDIGI_V2_MAGIC1 && data[2] == FLYDIGI_V2_MAGIC2) {
-                // Skip the report ID
-                SDL_memmove(&data[0], &data[1], size - 1);
-                data[size - 1] = 0;
-            }
-            if (data[0] == FLYDIGI_V2_MAGIC1 && data[1] == FLYDIGI_V2_MAGIC2 && data[2] == command) {
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
-static bool SDL_HIDAPI_Flydigi_CheckNewArchitectureRequest(SDL_HIDAPI_Device *device)
+static bool HIDAPI_DriverFlydigi_SendInfoRequestV1(SDL_HIDAPI_Device *device)
 {
     const Uint8 cmd[] = {
-        FLYDIGI_V2_CMD_REPORT_ID,
-        FLYDIGI_V2_MAGIC1,
-        FLYDIGI_V2_MAGIC2,
-        FLYDIGI_V2_CHECK_ARCHITECTURE_COMMAND,
-        2,
-        0
+        FLYDIGI_V1_CMD_REPORT_ID,
+        FLYDIGI_V1_GET_INFO_COMMAND,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     };
 
     if (HIDAPI_DriverFlydigi_WritePacket(device, cmd, sizeof(cmd)) < 0) {
@@ -523,7 +452,58 @@ static bool SDL_HIDAPI_Flydigi_CheckNewArchitectureRequest(SDL_HIDAPI_Device *de
     return true;
 }
 
-static bool SDL_HIDAPI_Flydigi_SendInfoRequest(SDL_HIDAPI_Device *device)
+static bool HIDAPI_DriverFlydigi_IsInfoResponseV1(const Uint8 *data, int size)
+{
+    if (size != 32) {
+        return false;
+    }
+    if (data[0] == 0x04 && data[1] == 0xFE) {
+        // This is an input report
+        return false;
+    }
+    if (data[15] != FLYDIGI_V1_GET_INFO_COMMAND) {
+        return false;
+    }
+    return true;
+}
+
+static void HIDAPI_DriverFlydigi_HandleInfoResponseV1(SDL_HIDAPI_Device *device, const Uint8 *data)
+{
+    SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
+
+    ctx->deviceID = data[3];
+    ctx->firmware_version = LOAD16(data[9], data[10]);
+
+    char serial[9];
+    (void)SDL_snprintf(serial, sizeof(serial), "%.2x%.2x%.2x%.2x", data[5], data[6], data[7], data[8]);
+    HIDAPI_SetDeviceSerial(device, serial);
+
+    // The Vader 2 with firmware 6.0.4.9 doesn't report the connection state
+    // The Direwolf 3 has its own firmware numbering (5.3.1.5) and does report it
+    if (ctx->firmware_version > 0x6049 || GetControllerType(device) >= SDL_FLYDIGI_DIREWOLF_3) {
+        switch (data[13]) {
+        case 0:
+            // Wireless connection
+            ctx->wireless = true;
+            break;
+        case 1:
+            // Wired connection
+            ctx->wireless = false;
+            break;
+        default:
+            break;
+        }
+    }
+
+    HIDAPI_DriverFlydigi_UpdateDeviceIdentity(device);
+
+    // There's no status check on these controllers, they're ready to go
+    ctx->state = FLYDIGI_STATE_READY;
+    ctx->init_timeout = 0;
+    HIDAPI_DriverFlydigi_SetAvailable(device, true);
+}
+
+static bool HIDAPI_DriverFlydigi_SendInfoRequest(SDL_HIDAPI_Device *device)
 {
     const Uint8 cmd[] = {
         FLYDIGI_V2_CMD_REPORT_ID,
@@ -576,7 +556,36 @@ static void HIDAPI_DriverFlydigi_HandleInfoResponse(SDL_Joystick *joystick, SDL_
     SDL_SendJoystickPowerInfo(joystick, state, percent);
 }
 
-static bool SDL_HIDAPI_Flydigi_SendAcquireRequest(SDL_HIDAPI_Device *device, bool acquire)
+static bool HIDAPI_DriverFlydigi_SendCheckArchitectureRequest(SDL_HIDAPI_Device *device)
+{
+    const Uint8 cmd[] = {
+        FLYDIGI_V2_CMD_REPORT_ID,
+        FLYDIGI_V2_MAGIC1,
+        FLYDIGI_V2_MAGIC2,
+        FLYDIGI_V2_CHECK_ARCHITECTURE_COMMAND,
+        2,
+        0
+    };
+
+    if (HIDAPI_DriverFlydigi_WritePacket(device, cmd, sizeof(cmd)) < 0) {
+        return SDL_SetError("Couldn't query controller info");
+    }
+    return true;
+}
+
+static void HIDAPI_DriverFlydigi_HandleArchitectureResponse(SDL_HIDAPI_Device *device, const Uint8 *data)
+{
+    SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
+
+    ctx->new_architecture = (data[3] == 1 && data[4] == 0);
+    ctx->architecture_known = true;
+
+    // Ask for the controller info, and give the controller time to answer before retrying
+    HIDAPI_DriverFlydigi_SendInfoRequest(device);
+    ctx->next_init_request = HIDAPI_DriverFlydigi_GetNextInitRequest(ctx, SDL_GetTicks());
+}
+
+static bool HIDAPI_DriverFlydigi_SendAcquireRequest(SDL_HIDAPI_Device *device, bool acquire)
 {
     const Uint8 cmd[32] = {
         FLYDIGI_V2_CMD_REPORT_ID,
@@ -600,7 +609,7 @@ static void HIDAPI_DriverFlydigi_HandleAcquireResponse(SDL_HIDAPI_Device *device
     // so let's rely on the status response to determine whether the controller is available
 }
 
-static bool SDL_HIDAPI_Flydigi_SendStatusRequest(SDL_HIDAPI_Device *device)
+static bool HIDAPI_DriverFlydigi_SendStatusRequest(SDL_HIDAPI_Device *device)
 {
     const Uint8 cmd[] = {
         FLYDIGI_V2_CMD_REPORT_ID,
@@ -627,12 +636,7 @@ static void HIDAPI_DriverFlydigi_HandleStatusResponse(SDL_HIDAPI_Device *device,
     }
 }
 
-static void HIDAPI_DriverFlydigi_HandleArchitectureResponse(SDL_DriverFlydigi_Context *ctx, const Uint8 *data)
-{
-    ctx->new_architecture = (data[3] == 1 && data[4] == 0);
-}
-
-static bool HIDAPI_DriverFlydigi_HandleIdentityResponse(SDL_HIDAPI_Device *device, const Uint8 *data)
+static void HIDAPI_DriverFlydigi_HandleIdentityResponse(SDL_HIDAPI_Device *device, const Uint8 *data)
 {
     SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
 
@@ -654,7 +658,11 @@ static bool HIDAPI_DriverFlydigi_HandleIdentityResponse(SDL_HIDAPI_Device *devic
         break;
     }
     if (ctx->firmware_version < min_firmware_version) {
-        return SDL_SetError("Unsupported firmware version");
+        SDL_LogDebug(SDL_LOG_CATEGORY_INPUT, "Unsupported Flydigi firmware version 0x%.4x", ctx->firmware_version);
+        ctx->state = FLYDIGI_STATE_UNSUPPORTED;
+        ctx->init_timeout = 0;
+        HIDAPI_DriverFlydigi_SetAvailable(device, false);
+        return;
     }
 
     if (ctx->new_architecture) {
@@ -688,42 +696,10 @@ static bool HIDAPI_DriverFlydigi_HandleIdentityResponse(SDL_HIDAPI_Device *devic
 
     HIDAPI_DriverFlydigi_UpdateDeviceIdentity(device);
 
-    ctx->identified = true;
-    return true;
-}
-
-static bool HIDAPI_DriverFlydigi_InitControllerV2(SDL_HIDAPI_Device *device)
-{
-    SDL_DriverFlydigi_Context *ctx = (SDL_DriverFlydigi_Context *)device->context;
-    Uint8 data[USB_PACKET_LENGTH];
-
-    if (!SDL_HIDAPI_Flydigi_CheckNewArchitectureRequest(device)) {
-        return false;
-    }
-    if (GetReply(device, FLYDIGI_V2_CHECK_ARCHITECTURE_COMMAND, data, sizeof(data))) {
-        HIDAPI_DriverFlydigi_HandleArchitectureResponse(ctx, data);
-
-        if (!SDL_HIDAPI_Flydigi_SendInfoRequest(device)) {
-            return false;
-        }
-        if (GetReply(device, FLYDIGI_V2_GET_INFO_COMMAND, data, sizeof(data)) &&
-            !HIDAPI_DriverFlydigi_HandleIdentityResponse(device, data)) {
-            return false;
-        }
-    }
-
-    if (!ctx->identified) {
-        HIDAPI_DriverFlydigi_SetAvailable(device, false);
-        return true;
-    }
-
     // See whether we can acquire the controller
-    if (SDL_HIDAPI_Flydigi_SendStatusRequest(device) &&
-        GetReply(device, FLYDIGI_V2_GET_STATUS_COMMAND, data, sizeof(data))) {
-        HIDAPI_DriverFlydigi_HandleStatusResponse(device, data, sizeof(data));
-    }
-
-    return true;
+    ctx->state = FLYDIGI_STATE_CHECKING_STATUS;
+    HIDAPI_DriverFlydigi_SendStatusRequest(device);
+    ctx->next_init_request = HIDAPI_DriverFlydigi_GetNextInitRequest(ctx, SDL_GetTicks());
 }
 
 static bool HIDAPI_DriverFlydigi_InitDevice(SDL_HIDAPI_Device *device)
@@ -737,11 +713,14 @@ static bool HIDAPI_DriverFlydigi_InitDevice(SDL_HIDAPI_Device *device)
 
     device->context = ctx;
 
-    if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
-        return HIDAPI_DriverFlydigi_InitControllerV1(device);
-    } else {
-        return HIDAPI_DriverFlydigi_InitControllerV2(device);
-    }
+    // The controller is identified in UpdateDevice(), and while we're waiting the device
+    // stays available so other endpoints are hidden until we know which one to use.
+    ctx->state = FLYDIGI_STATE_IDENTIFYING;
+    ctx->next_init_request = 0;
+    ctx->init_start = SDL_GetTicks();
+    ctx->init_timeout = ctx->init_start + FLYDIGI_INIT_TIMEOUT_MS;
+
+    return true;
 }
 
 static bool HIDAPI_DriverFlydigi_OpenJoystick(SDL_HIDAPI_Device *device, SDL_Joystick *joystick)
@@ -1035,6 +1014,12 @@ static void HIDAPI_DriverFlydigi_HandleStatePacketV1(SDL_Joystick *joystick, SDL
 
 static void HIDAPI_DriverFlydigi_HandlePacketV1(SDL_Joystick *joystick, SDL_DriverFlydigi_Context *ctx, Uint8 *data, int size)
 {
+    if (ctx->state == FLYDIGI_STATE_IDENTIFYING &&
+        HIDAPI_DriverFlydigi_IsInfoResponseV1(data, size)) {
+        HIDAPI_DriverFlydigi_HandleInfoResponseV1(ctx->device, data);
+        return;
+    }
+
     if (data[0] != 0x04 || data[1] != 0xFE) {
         // We don't know how to handle this report, ignore it
         return;
@@ -1184,7 +1169,7 @@ static void HIDAPI_DriverFlydigi_HandleStatePacketV2(SDL_Joystick *joystick, SDL
 static void HIDAPI_DriverFlydigi_HandleStatusUpdate(SDL_HIDAPI_Device *device, Uint8 *data, int size)
 {
     // The status changed, see if we can acquire the controller now
-    SDL_HIDAPI_Flydigi_SendStatusRequest(device);
+    HIDAPI_DriverFlydigi_SendStatusRequest(device);
 }
 
 static bool VerifyChecksum(const Uint8 *data)
@@ -1212,16 +1197,14 @@ static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_Driv
 
     switch (data[2]) {
     case FLYDIGI_V2_CHECK_ARCHITECTURE_COMMAND:
-        if (!ctx->identified) {
-            HIDAPI_DriverFlydigi_HandleArchitectureResponse(ctx, data);
-            SDL_HIDAPI_Flydigi_SendInfoRequest(ctx->device);
+        if (ctx->state == FLYDIGI_STATE_IDENTIFYING) {
+            HIDAPI_DriverFlydigi_HandleArchitectureResponse(ctx->device, data);
         }
         break;
     case FLYDIGI_V2_GET_INFO_COMMAND:
-        if (!ctx->identified) {
-            if (HIDAPI_DriverFlydigi_HandleIdentityResponse(ctx->device, data)) {
-                // UpdateDevice() will ask for the status
-                ctx->device->unavailable = false;
+        if (ctx->state == FLYDIGI_STATE_IDENTIFYING) {
+            if (ctx->architecture_known) {
+                HIDAPI_DriverFlydigi_HandleIdentityResponse(ctx->device, data);
             }
         } else if (joystick) {
             HIDAPI_DriverFlydigi_HandleInfoResponse(joystick, ctx, data, size);
@@ -1231,7 +1214,11 @@ static void HIDAPI_DriverFlydigi_HandlePacketV2(SDL_Joystick *joystick, SDL_Driv
         HIDAPI_DriverFlydigi_HandleStatusUpdate(ctx->device, data, size);
         break;
     case FLYDIGI_V2_GET_STATUS_COMMAND:
-        if (ctx->identified) {
+        if (ctx->state == FLYDIGI_STATE_CHECKING_STATUS) {
+            ctx->state = FLYDIGI_STATE_READY;
+            ctx->init_timeout = 0;
+        }
+        if (ctx->state == FLYDIGI_STATE_READY) {
             HIDAPI_DriverFlydigi_HandleStatusResponse(ctx->device, data, size);
         }
         break;
@@ -1283,28 +1270,37 @@ static bool HIDAPI_DriverFlydigi_UpdateDevice(SDL_HIDAPI_Device *device)
         joystick = SDL_GetJoystickFromID(device->joysticks[0]);
     }
 
-    if (device->vendor_id == USB_VENDOR_FLYDIGI_V2) {
-        if (!ctx->identified) {
-            const int IDENTITY_RETRY_MS = 1000;
-            if (now >= ctx->next_identity_request) {
-                SDL_HIDAPI_Flydigi_CheckNewArchitectureRequest(device);
-                ctx->next_identity_request = now + IDENTITY_RETRY_MS;
+    switch (ctx->state) {
+    case FLYDIGI_STATE_IDENTIFYING:
+        if (now >= ctx->next_init_request) {
+            if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
+                HIDAPI_DriverFlydigi_SendInfoRequestV1(device);
+            } else if (ctx->architecture_known) {
+                // We know the architecture, we're waiting for the info reply
+                HIDAPI_DriverFlydigi_SendInfoRequest(device);
+            } else {
+                HIDAPI_DriverFlydigi_SendCheckArchitectureRequest(device);
             }
-        } else if (joystick) {
-            if (!ctx->next_heartbeat || now >= ctx->next_heartbeat) {
-                SDL_HIDAPI_Flydigi_SendAcquireRequest(device, true);
-                SDL_HIDAPI_Flydigi_SendInfoRequest(device);
-                SDL_HIDAPI_Flydigi_SendStatusRequest(device);
-                ctx->next_heartbeat = now + FLYDIGI_ACQUIRE_CONTROLLER_HEARTBEAT_TIME;
-            }
-        } else if (device->num_joysticks == 0 && !device->unavailable) {
-            // We don't know yet whether we can use the controller, and the status reply might have been lost
-            const int STATUS_RETRY_MS = 1000;
-            if (now >= ctx->next_status_request) {
-                SDL_HIDAPI_Flydigi_SendStatusRequest(device);
-                ctx->next_status_request = now + STATUS_RETRY_MS;
-            }
+            ctx->next_init_request = HIDAPI_DriverFlydigi_GetNextInitRequest(ctx, now);
         }
+        break;
+    case FLYDIGI_STATE_CHECKING_STATUS:
+        if (now >= ctx->next_init_request) {
+            HIDAPI_DriverFlydigi_SendStatusRequest(device);
+            ctx->next_init_request = HIDAPI_DriverFlydigi_GetNextInitRequest(ctx, now);
+        }
+        break;
+    case FLYDIGI_STATE_READY:
+        if (device->vendor_id == USB_VENDOR_FLYDIGI_V2 && joystick &&
+            (!ctx->next_heartbeat || now >= ctx->next_heartbeat)) {
+            HIDAPI_DriverFlydigi_SendAcquireRequest(device, true);
+            HIDAPI_DriverFlydigi_SendInfoRequest(device);
+            HIDAPI_DriverFlydigi_SendStatusRequest(device);
+            ctx->next_heartbeat = now + FLYDIGI_ACQUIRE_CONTROLLER_HEARTBEAT_TIME;
+        }
+        break;
+    default:
+        break;
     }
 
     // The report rate varies with the controller, connection, firmware and controller state
@@ -1346,14 +1342,28 @@ static bool HIDAPI_DriverFlydigi_UpdateDevice(SDL_HIDAPI_Device *device)
 
     HIDAPI_DriverFlydigi_UpdateRumble(ctx);
 
+    if (ctx->init_timeout && now >= ctx->init_timeout) {
+        ctx->init_timeout = 0;
+        if (device->vendor_id == USB_VENDOR_FLYDIGI_V1) {
+            // Some wireless dongles only answer the first info request after they're connected,
+            // so use the controller without identification, guessing the type from the name
+            HIDAPI_DriverFlydigi_UpdateDeviceIdentity(device);
+            ctx->state = FLYDIGI_STATE_READY;
+            HIDAPI_DriverFlydigi_SetAvailable(device, true);
+        } else {
+            // The controller isn't responding, let the Xbox endpoint be used until it does
+            HIDAPI_DriverFlydigi_SetAvailable(device, false);
+        }
+    }
+
     if (device->vendor_id == USB_VENDOR_FLYDIGI_V2 && joystick) {
         // The Space Station service can stop input while third party apps are still allowed,
         // and acquiring again doesn't restore it, so release and re-acquire the controller.
         const int REACQUIRE_TIMEOUT_MS = 1000;
         const int REACQUIRE_INTERVAL_MS = 2000;
         if (now >= (ctx->last_input + REACQUIRE_TIMEOUT_MS) && now >= ctx->next_reacquire) {
-            SDL_HIDAPI_Flydigi_SendAcquireRequest(device, false);
-            SDL_HIDAPI_Flydigi_SendAcquireRequest(device, true);
+            HIDAPI_DriverFlydigi_SendAcquireRequest(device, false);
+            HIDAPI_DriverFlydigi_SendAcquireRequest(device, true);
             ctx->next_reacquire = now + REACQUIRE_INTERVAL_MS;
         }
     }
@@ -1369,7 +1379,7 @@ static void HIDAPI_DriverFlydigi_CloseJoystick(SDL_HIDAPI_Device *device, SDL_Jo
 {
     // Don't unacquire the controller, someone else might be using it too.
     // The controller will automatically unacquire itself after a little while
-    //SDL_HIDAPI_Flydigi_SendAcquireRequest(device, false);
+    //HIDAPI_DriverFlydigi_SendAcquireRequest(device, false);
 }
 
 SDL_HIDAPI_DeviceDriver SDL_HIDAPI_DriverFlydigi = {
