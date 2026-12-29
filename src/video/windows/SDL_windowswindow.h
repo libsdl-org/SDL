@@ -150,6 +150,7 @@ extern bool WIN_AdjustWindowRectForHWND(HWND hwnd, LPRECT lpRect, UINT frame_dpi
 extern bool WIN_SetWindowParent(SDL_VideoDevice *_this, SDL_Window *window, SDL_Window *parent);
 extern bool WIN_SetWindowModal(SDL_VideoDevice *_this, SDL_Window *window, bool modal);
 extern void WIN_UpdateKeyboardHooks(SDL_VideoDevice *_this);
+extern bool WIN_UsesCompatBorderlessWindowStyle(SDL_Window *window);
 
 // Ends C function definitions when using C++
 #ifdef __cplusplus

@@ -77,6 +77,19 @@
 #define STYLE_RESIZABLE           (WS_THICKFRAME | WS_MAXIMIZEBOX)
 #define STYLE_MASK                (STYLE_FULLSCREEN | STYLE_BORDERLESS | STYLE_NORMAL | STYLE_RESIZABLE)
 
+// Return whether we're using SDL2 style borderless windows, which are close to fullscreen
+bool WIN_UsesCompatBorderlessWindowStyle(SDL_Window *window)
+{
+    if ((window->flags & SDL_WINDOW_BORDERLESS) &&
+        !(window->flags & SDL_WINDOW_FULLSCREEN)) {
+        DWORD style = GetWindowLong(window->internal->hwnd, GWL_STYLE);
+        if ((style & STYLE_BORDERLESS_WINDOWED) == STYLE_BORDERLESS) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static DWORD GetWindowStyle(SDL_Window *window)
 {
     DWORD style = 0;

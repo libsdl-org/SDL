@@ -1905,6 +1905,17 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         int max_w, max_h;
         BOOL constrain_max_size;
 
+        if (WIN_UsesCompatBorderlessWindowStyle(data->window)) {
+            // Without WS_CAPTION, the default maximized rect overhangs the monitor
+            // by the resize border, so adjust it to the primary monitor bounds.
+            // This area will be scaled to match the monitor that the window is on.
+            info = (MINMAXINFO *)lParam;
+            info->ptMaxPosition.x = 0;
+            info->ptMaxPosition.y = 0;
+            info->ptMaxSize.x = GetSystemMetrics(SM_CXSCREEN);
+            info->ptMaxSize.y = GetSystemMetrics(SM_CYSCREEN);
+        }
+
         // If this is an expected size change, allow it
         if (data->expected_resize) {
             break;
@@ -2488,6 +2499,11 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
             SDL_zero(placement);
             placement.length = sizeof(placement);
             if (GetWindowPlacement(hwnd, &placement) && placement.showCmd == SW_MAXIMIZE) {
+                if (WIN_UsesCompatBorderlessWindowStyle(data->window)) {
+                    // Without WS_CAPTION, Windows maximizes the window over the whole monitor, so the client area should match that
+                    return 0;
+                }
+
                 // Maximized borderless windows should use the monitor work area.
                 HMONITOR hMonitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
                 if (!hMonitor) {
