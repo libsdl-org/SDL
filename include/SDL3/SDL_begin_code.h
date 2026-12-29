@@ -417,6 +417,8 @@
 #    define SDL_ENUM_DEPRECATED(value) value [[deprecated]]
 #  elif defined(__GNUC__) && (__GNUC__ >= 4)  /* technically, this arrived in gcc 3.1, but oh well. */
 #    define SDL_ENUM_DEPRECATED(value) value __attribute__((deprecated))
+#  elif defined(__clang__)
+#    define SDL_ENUM_DEPRECATED(value) value __attribute__((deprecated))
 #  elif defined(_MSC_VER)
 #    define SDL_ENUM_DEPRECATED(value) value __pragma(deprecated(value))
 #  else
