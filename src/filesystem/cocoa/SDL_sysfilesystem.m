@@ -92,7 +92,7 @@ static char *GetAppleUserPath(NSSearchPathDirectory dir, const char *org, const 
         NSArray *array;
 
 #ifndef SDL_PLATFORM_TVOS
-        array = NSSearchPathForDirectoriesInDomains(NSApplicationSupportDirectory, NSUserDomainMask, YES);
+        array = NSSearchPathForDirectoriesInDomains(dir, NSUserDomainMask, YES);
 #else
         /* tvOS does not have persistent local storage!
          * The only place on-device where we can store data is
