@@ -2592,13 +2592,14 @@ void SDL_DefaultAudioDeviceChanged(SDL_AudioDevice *new_default_device)
             } else if (need_postopen) {
                 // drop the lock to do PostOpenDevice. This feels risky, but we don't want to migrate things if this fails.
                 ReleaseAudioDevice(new_default_device);
-                if (!current_audio.impl.PostOpenDevice(new_default_device)) {
+                const bool postopen_ok = current_audio.impl.PostOpenDevice(new_default_device);
+                ObtainPhysicalAudioDeviceObj(new_default_device);  // Reacquire the device lock released before PostOpenDevice().
+                if (!postopen_ok) {
                     const char *devtypestr = new_default_device->recording ? "recording" : "playback";
                     SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "AUDIO: post-open of new default %s device '%s' failed: %s", devtypestr, new_default_device->name, SDL_GetError());
                     ClosePhysicalAudioDevice(new_default_device);  // clean up anything the backend left half-initialized.
                     needs_migration = false;  // uhoh, just leave everything on the old default, nothing to be done.
                 }
-                ObtainPhysicalAudioDeviceObj(new_default_device);
             }
         }
 
