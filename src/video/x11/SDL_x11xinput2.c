@@ -207,7 +207,7 @@ static void xinput2_parse_scrollable_valuators(SDL_XInput2ScrollableDevice *scro
                     const double y = info->scroll_type == XIScrollTypeVertical ? delta : 0;
 
                     SDL_Mouse *mouse = SDL_GetMouse();
-                    SDL_SendMouseWheel(xev->time, mouse->focus, (SDL_MouseID)xev->sourceid, (float)-x, (float)y, direction);
+                    SDL_SendMouseWheel(X11_GetEventTimestamp(xev->time), mouse->focus, (SDL_MouseID)xev->sourceid, (float)-x, (float)y, direction);
 
                     // A stop, or "lift-off" event is triggered by all active axes going to 0.
                     bool send_stop = false;
@@ -232,7 +232,7 @@ static void xinput2_parse_scrollable_valuators(SDL_XInput2ScrollableDevice *scro
                     }
 
                     if (send_stop) {
-                        SDL_SendMouseWheelStop(xev->time, mouse->focus, (SDL_MouseID)xev->sourceid, direction);
+                        SDL_SendMouseWheelStop(X11_GetEventTimestamp(xev->time), mouse->focus, (SDL_MouseID)xev->sourceid, direction);
                     }
                 }
                 info->prev_value = current_val;
