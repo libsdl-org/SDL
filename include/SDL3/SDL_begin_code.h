@@ -85,8 +85,8 @@
  * welcome to use it for their own interfaces as well.
  *
  * SDL, on occasion, might deprecate something for various reasons. However,
- * SDL never removes symbols before major versions, so deprecated symbols
- * in SDL3 will remain available until SDL4, where it would be expected an app
+ * SDL never removes symbols before major versions, so deprecated symbols in
+ * SDL3 will remain available until SDL4, where it would be expected an app
  * would have to take steps to migrate anyhow.
  *
  * On compilers without a deprecation mechanism, this is defined to nothing,
