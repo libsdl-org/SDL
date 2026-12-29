@@ -1522,6 +1522,9 @@ static int hidapi_initialize_device(hid_device *dev, const struct libusb_interfa
 		res = libusb_detach_kernel_driver(dev->device_handle, intf_desc->bInterfaceNumber);
 		if (res < 0) {
 			LOG("Unable to detach Kernel Driver: (%d) %s\n", res, libusb_error_name(res));
+#ifdef HIDAPI_USING_SDL_RUNTIME
+			SDL_SetError("libusb_detach_kernel_driver() failed: %s", libusb_error_name(res));
+#endif
 			return 0;
 		}
 		else {
@@ -1533,6 +1536,9 @@ static int hidapi_initialize_device(hid_device *dev, const struct libusb_interfa
 	res = libusb_claim_interface(dev->device_handle, intf_desc->bInterfaceNumber);
 	if (res < 0) {
 		LOG("can't claim interface %d: (%d) %s\n", intf_desc->bInterfaceNumber, res, libusb_error_name(res));
+#ifdef HIDAPI_USING_SDL_RUNTIME
+		SDL_SetError("libusb_claim_interface() failed: %s", libusb_error_name(res));
+#endif
 
 #ifdef DETACH_KERNEL_DRIVER
 		if (dev->is_driver_detached) {
@@ -1664,6 +1670,9 @@ HID_API_EXPORT hid_device *hid_open_path(const char *path)
 						res = libusb_open(usb_dev, &dev->device_handle);
 						if (res < 0) {
 							LOG("can't open device\n");
+#ifdef HIDAPI_USING_SDL_RUNTIME
+							SDL_SetError("libusb_open() failed: %s", libusb_error_name(res));
+#endif
 							break;
 						}
 						good_open = hidapi_initialize_device(dev, intf_desc, conf_desc);
