@@ -1959,7 +1959,7 @@ static Uint8 VULKAN_INTERNAL_BindResourceMemory(
     VulkanMemoryFreeRegion *selectedRegion;
     VulkanMemoryUsedRegion *usedRegion;
 
-    VkDeviceSize requiredSize, allocationSize;
+    VkDeviceSize requiredSize, allocationSize, alignment;
     VkDeviceSize alignedOffset = 0;
     VkDeviceSize newRegionSize, newRegionOffset;
     Uint8 isHostVisible, smallAllocation, allocationResult;
@@ -1971,6 +1971,18 @@ static Uint8 VULKAN_INTERNAL_BindResourceMemory(
 
     allocator = &renderer->memoryAllocator->subAllocators[memoryTypeIndex];
     requiredSize = memoryRequirements->size;
+    alignment = memoryRequirements->alignment;
+
+    if (!dedicated) {
+        // Buffers and optimal-tiling images share allocations, so neighboring
+        // resources must not share a bufferImageGranularity page.
+        const VkDeviceSize granularity = renderer->physicalDeviceProperties.properties.limits.bufferImageGranularity;
+        if (granularity > 1) {
+            alignment = SDL_max(alignment, granularity);
+            requiredSize = VULKAN_INTERNAL_NextHighestAlignment(requiredSize, granularity);
+        }
+    }
+
     smallAllocation = requiredSize <= SMALL_ALLOCATION_THRESHOLD;
 
     if ((buffer == VK_NULL_HANDLE && image == VK_NULL_HANDLE) ||
@@ -2003,7 +2015,7 @@ static Uint8 VULKAN_INTERNAL_BindResourceMemory(
 
             alignedOffset = VULKAN_INTERNAL_NextHighestAlignment(
                 region->offset,
-                memoryRequirements->alignment);
+                alignment);
 
             if (alignedOffset + requiredSize <= region->offset + region->size) {
                 selectedRegion = region;
@@ -2022,7 +2034,7 @@ static Uint8 VULKAN_INTERNAL_BindResourceMemory(
                 requiredSize + (alignedOffset - region->offset),
                 alignedOffset,
                 resourceSize,
-                memoryRequirements->alignment);
+                alignment);
 
             usedRegion->isBuffer = buffer != VK_NULL_HANDLE;
 
@@ -2112,7 +2124,7 @@ static Uint8 VULKAN_INTERNAL_BindResourceMemory(
         requiredSize,
         0,
         resourceSize,
-        memoryRequirements->alignment);
+        alignment);
 
     usedRegion->isBuffer = buffer != VK_NULL_HANDLE;
 
