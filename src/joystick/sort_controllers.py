@@ -26,6 +26,30 @@ invalid_controllers = (
     ('16c0', '05e1', '0000'), # Xinmotek Controller
 )
 
+# These vendors and products are used by multiple controllers with different mappings,
+# so new entries for them need a CRC to match the right controller. A PID of None
+# matches all products from that vendor. Existing entries that we don't have a CRC
+# for are marked with the NO_CRC_COMMENT comment.
+crc_required_controllers = (
+    ('0079', None),   # DragonRise Inc.
+    ('0e8f', None),   # GreenAsia Inc.
+    ('2563', None),   # ShenZhen ShanWan Technology Co., Ltd.
+    ('054c', '0268'), # Sony PS3 Controller, also used by clones
+    ('0583', 'b031'), # Genius Maxfire Blaze 3, Cideko AK08b
+    ('05ac', '0004'), # Apple MFi controllers without a known VID/PID
+    ('0925', '0005'), # SmartJoy PS2 adapter, PS3 controllers
+    ('0f30', '0110'), # Saitek P480 Rumble Pad, Jess Tech Dual Analog Rumble Pad
+    ('11ff', '3331'), # Oklick W-2, SVEN X-PAD
+    ('1345', '3008'), # Defender Game Racer X7, NYKO CORE
+    ('1949', '0402'), # GameSir T4 Pro, Ipega PG-9023, Ipega PG-9087S, Amazon Fire Game Controller
+    ('20bc', '5500'), # Betop BFM Gamepad, GameSir G3w
+    ('6666', '8804'), # TigerGame PS/PS2 Game Controller Adapter, Super Joy Box 5 Pro
+)
+NO_CRC_COMMENT = "/* No CRC available */"
+
+def crc_required(vid, pid):
+    return (vid, None) in crc_required_controllers or (vid, pid) in crc_required_controllers
+
 # The valid values for the type: and face: fields from SDL_gamepad.c
 gamepad_source = open("SDL_gamepad.c").read()
 type_table = gamepad_source[gamepad_source.index("map_StringForGamepadType[]"):]
@@ -89,6 +113,9 @@ def save_controller(line):
         if (vid_value, pid_value, crc_value) in invalid_controllers:
             print("Controller '%s' not unique, skipping" % name)
             return
+
+        if crc_value == "0000" and crc_required(vid_value, pid_value) and NO_CRC_COMMENT not in match.group(5):
+            print("Controller '%s' (%s:%s) needs a CRC, this VID/PID is used by multiple controllers" % (name, vid_value, pid_value))
 
     pos = find_element("face", bindings)
     if pos >= 0:
