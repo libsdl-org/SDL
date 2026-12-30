@@ -353,6 +353,39 @@ SDL_Window *SDL_GetKeyboardFocus(void)
     return keyboard->focus;
 }
 
+SDL_Window *SDL_GetKeyboardEventTarget(SDL_Window *window)
+{
+    if (window) {
+        return window->keyboard_event_target ? window->keyboard_event_target : window;
+    }
+
+    return NULL;
+}
+
+bool SDL_UpdateToplevelKeyboardFocus(SDL_Window *window, bool set_active_focus)
+{
+    if (window) {
+        if (!SDL_ObjectValid(window, SDL_OBJECT_TYPE_WINDOW) || window->is_destroying) {
+            return SDL_SetError("Invalid window");
+        }
+    }
+
+    SDL_Window *toplevel = window;
+
+    // Find the toplevel parent
+    while (SDL_WINDOW_IS_POPUP(toplevel)) {
+        toplevel = toplevel->parent;
+    }
+
+    toplevel->keyboard_event_target = window;
+
+    if (set_active_focus && !window->is_hiding && !window->is_destroying) {
+        SDL_SetKeyboardFocus(window);
+    }
+
+    return true;
+}
+
 bool SDL_SetKeyboardFocus(SDL_Window *window)
 {
 #if !defined(SDL_PLATFORM_IOS) && !defined(SDL_PLATFORM_ANDROID) && !defined(SDL_PLATFORM_OPENHARMONY)

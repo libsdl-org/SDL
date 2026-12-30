@@ -54,6 +54,12 @@ extern SDL_Keymap *SDL_GetCurrentKeymap(bool ignore_options);
 // Set the keyboard focus window
 extern bool SDL_SetKeyboardFocus(SDL_Window *window);
 
+// Update the toplevel parent with the new keyboard focus, which may be a child window.
+extern bool SDL_UpdateToplevelKeyboardFocus(SDL_Window *window, bool set_active_focus);
+
+// Returns the target child window for keyboard events, if they are being rerouted.
+extern SDL_Window *SDL_GetKeyboardEventTarget(SDL_Window *window);
+
 /* Send a character from an on-screen keyboard as scancode and modifier key events,
    currently assuming ASCII characters on a US keyboard layout
  */

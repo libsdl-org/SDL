@@ -739,16 +739,6 @@ static SDL_Window *GetParentToplevelWindow(SDL_Window *window)
     return toplevel;
 }
 
-static void Cocoa_SetKeyboardFocus(SDL_Window *window, bool set_active_focus)
-{
-    SDL_Window *toplevel = GetParentToplevelWindow(window);
-    toplevel->keyboard_focus = window;
-
-    if (set_active_focus && !window->is_hiding && !window->is_destroying) {
-        SDL_SetKeyboardFocus(window);
-    }
-}
-
 static void Cocoa_SendExposedEventIfVisible(SDL_Window *window)
 {
     NSWindow *nswindow = ((__bridge SDL_CocoaWindowData *)window->internal).nswindow;
@@ -1422,7 +1412,7 @@ NSRect GetWindowedFrameForExitingFullScreen(SDL_Window *window)
 
     // We're going to get keyboard events, since we're key.
     // This needs to be done before restoring the relative mouse mode.
-    Cocoa_SetKeyboardFocus(window->keyboard_focus ? window->keyboard_focus : window, true);
+    SDL_UpdateToplevelKeyboardFocus(SDL_GetKeyboardEventTarget(window), true);
 
     // If we just gained focus we need the updated mouse position
     if (!(window->flags & SDL_WINDOW_MOUSE_RELATIVE_MODE)) {
@@ -2541,7 +2531,7 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, NSWindow
         if (!SDL_WINDOW_IS_POPUP(window)) {
             if ([nswindow isKeyWindow]) {
                 window->flags |= SDL_WINDOW_INPUT_FOCUS;
-                Cocoa_SetKeyboardFocus(data.window, true);
+                SDL_UpdateToplevelKeyboardFocus(data.window, true);
             }
         } else {
             if (window->flags & SDL_WINDOW_TOOLTIP) {
@@ -2549,7 +2539,7 @@ static bool SetupWindowData(SDL_VideoDevice *_this, SDL_Window *window, NSWindow
                 [nswindow setAcceptsMouseMovedEvents:NO];
             } else if ((window->flags & SDL_WINDOW_POPUP_MENU) && !(window->flags & SDL_WINDOW_HIDDEN)) {
                 if (!(window->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
-                	Cocoa_SetKeyboardFocus(window, true);
+                    SDL_UpdateToplevelKeyboardFocus(window, true);
                 }
                 Cocoa_UpdateMouseFocus();
             }
@@ -2957,7 +2947,7 @@ void Cocoa_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
                 }
             } else if (window->flags & SDL_WINDOW_POPUP_MENU) {
                 if (!(window->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
-                	Cocoa_SetKeyboardFocus(window, true);
+                    SDL_UpdateToplevelKeyboardFocus(window, true);
                 }
                 Cocoa_UpdateMouseFocus();
             }
@@ -2995,7 +2985,7 @@ void Cocoa_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
         if ((window->flags & SDL_WINDOW_POPUP_MENU) && !(window->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
             SDL_Window *new_focus;
             const bool set_focus = SDL_ShouldRelinquishPopupFocus(window, &new_focus);
-            Cocoa_SetKeyboardFocus(new_focus, set_focus);
+            SDL_UpdateToplevelKeyboardFocus(new_focus, set_focus);
             Cocoa_UpdateMouseFocus();
         } else if (window->parent && waskey) {
             /* Key status is not automatically set on the parent when a child is hidden. Check if the
@@ -3424,13 +3414,13 @@ void Cocoa_DestroyWindow(SDL_VideoDevice *_this, SDL_Window *window)
              * keyboard focus, this ensures that an inactive window with this window set as input focus
              * does not try to reference it the next time it gains focus.
              */
-            if (topmost->keyboard_focus == window) {
+            if (topmost->keyboard_event_target == window) {
                 SDL_Window *new_focus = window;
                 while (SDL_WINDOW_IS_POPUP(new_focus) && (new_focus->is_hiding || new_focus->is_destroying)) {
                     new_focus = new_focus->parent;
                 }
 
-                topmost->keyboard_focus = new_focus;
+                topmost->keyboard_event_target = new_focus;
             }
 
             if ([data.listener isInFullscreenSpace]) {
@@ -3600,10 +3590,10 @@ bool Cocoa_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool f
             if (!focusable && (window->flags & SDL_WINDOW_INPUT_FOCUS)) {
                 SDL_Window *new_focus;
             	const bool set_focus = SDL_ShouldRelinquishPopupFocus(window, &new_focus);
-            	Cocoa_SetKeyboardFocus(new_focus, set_focus);
+                SDL_UpdateToplevelKeyboardFocus(new_focus, set_focus);
             } else if (focusable) {
                 if (SDL_ShouldFocusPopup(window)) {
-                    Cocoa_SetKeyboardFocus(window, true);
+                    SDL_UpdateToplevelKeyboardFocus(window, true);
                 }
             }
         }

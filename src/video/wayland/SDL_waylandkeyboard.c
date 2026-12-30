@@ -55,6 +55,9 @@ void Wayland_UpdateTextInput(Wayland_Seat *seat)
 {
     if (seat->text_input.zwp_text_input) {
         SDL_WindowData *focus = seat->keyboard.focus;
+        if (focus) {
+            focus = SDL_GetKeyboardEventTarget(focus->sdlwindow)->internal;
+        }
 
         if (focus && focus->text_input_props.active) {
             SDL_Window *window = focus->sdlwindow;

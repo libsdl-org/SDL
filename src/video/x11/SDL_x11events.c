@@ -601,7 +601,7 @@ static void X11_DispatchFocusIn(SDL_VideoDevice *_this, SDL_WindowData *data)
 #ifdef DEBUG_XEVENTS
     SDL_Log("window 0x%lx: Dispatching FocusIn", data->xwindow);
 #endif
-    SDL_SetKeyboardFocus(data->window);
+    SDL_SetKeyboardFocus(SDL_GetKeyboardEventTarget(data->window));
     X11_ReconcileKeyboardState(_this);
 #ifdef X_HAVE_UTF8_STRING
     if (data->ic) {
@@ -1119,7 +1119,7 @@ void X11_HandleKeyEvent(SDL_VideoDevice *_this, SDL_WindowData *windowdata, SDL_
         videodata->keyboard.locked_modifiers = xevent->xkey.state & (LockMask | videodata->keyboard.numlock_mask | videodata->keyboard.scrolllock_mask);
     }
 
-    if (SDL_TextInputActive(windowdata->window)) {
+    if (SDL_TextInputActive(SDL_GetKeyboardEventTarget(windowdata->window))) {
         // filter events catches XIM events and sends them to the correct handler
         if (X11_XFilterEvent(xevent, None)) {
 #ifdef DEBUG_XEVENTS

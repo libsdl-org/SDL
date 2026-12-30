@@ -268,22 +268,6 @@ static void X11_ConstrainPopup(SDL_Window *window, bool output_to_pending)
     }
 }
 
-static void X11_SetKeyboardFocus(SDL_Window *window, bool set_active_focus)
-{
-    SDL_Window *toplevel = window;
-
-    // Find the toplevel parent
-    while (SDL_WINDOW_IS_POPUP(toplevel)) {
-        toplevel = toplevel->parent;
-    }
-
-    toplevel->keyboard_focus = window;
-
-    if (set_active_focus && !window->is_hiding && !window->is_destroying) {
-        SDL_SetKeyboardFocus(window);
-    }
-}
-
 SDL_WindowFlags X11_GetNetWMState(SDL_VideoDevice *_this, SDL_Window *window, Window xwindow)
 {
     SDL_VideoData *videodata = _this->internal;
@@ -1590,7 +1574,7 @@ void X11_ShowWindow(SDL_VideoDevice *_this, SDL_Window *window)
 
     // Grabbing popup menus get keyboard focus.
     if ((window->flags & SDL_WINDOW_POPUP_MENU) && !(window->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
-        X11_SetKeyboardFocus(window, true);
+        SDL_UpdateToplevelKeyboardFocus(window, true);
     }
 
     // Get some valid border values, if we haven't received them yet
@@ -1665,7 +1649,7 @@ void X11_HideWindow(SDL_VideoDevice *_this, SDL_Window *window)
     if ((window->flags & SDL_WINDOW_POPUP_MENU) && !(window->flags & SDL_WINDOW_NOT_FOCUSABLE)) {
         SDL_Window *new_focus;
         const bool set_focus = SDL_ShouldRelinquishPopupFocus(window, &new_focus);
-        X11_SetKeyboardFocus(new_focus, set_focus);
+        SDL_UpdateToplevelKeyboardFocus(new_focus, set_focus);
     }
 
     X11_XSync(display, False);
@@ -2521,10 +2505,10 @@ bool X11_SetWindowFocusable(SDL_VideoDevice *_this, SDL_Window *window, bool foc
             if (!focusable && (window->flags & SDL_WINDOW_INPUT_FOCUS)) {
                 SDL_Window *new_focus;
                 const bool set_focus = SDL_ShouldRelinquishPopupFocus(window, &new_focus);
-                X11_SetKeyboardFocus(new_focus, set_focus);
+                SDL_UpdateToplevelKeyboardFocus(new_focus, set_focus);
             } else if (focusable) {
                 if (SDL_ShouldFocusPopup(window)) {
-                    X11_SetKeyboardFocus(window, true);
+                    SDL_UpdateToplevelKeyboardFocus(window, true);
                 }
             }
         }

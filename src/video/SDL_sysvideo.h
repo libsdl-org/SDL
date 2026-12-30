@@ -146,7 +146,7 @@ struct SDL_Window
     SDL_WindowData *internal;
 
     // If a toplevel window, holds the current keyboard focus for grabbing popups.
-    SDL_Window *keyboard_focus;
+    SDL_Window *keyboard_event_target;
 
     SDL_Window *prev;
     SDL_Window *next;

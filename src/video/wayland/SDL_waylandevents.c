@@ -2173,7 +2173,7 @@ static void keyboard_handle_enter(void *data, struct wl_keyboard *keyboard,
     seat->keyboard.focus = window;
 
     // Restore the keyboard focus to the child popup that was holding it
-    SDL_SetKeyboardFocus(window->sdlwindow->keyboard_focus ? window->sdlwindow->keyboard_focus : window->sdlwindow);
+    SDL_SetKeyboardFocus(SDL_GetKeyboardEventTarget(window->sdlwindow));
 
     // Update the keyboard grab and any relative pointer grabs related to this keyboard focus.
     UpdateKeyboardGrab(seat);
@@ -3440,10 +3440,7 @@ static void UpdateRelativePointer(Wayland_Seat *seat)
                 if (seat->keyboard.wl_keyboard) {
                     SDL_WindowData *kb_focus = seat->keyboard.focus;
                     if (kb_focus) {
-                        SDL_Window *sdl_focus = kb_focus->sdlwindow;
-                        if (sdl_focus->keyboard_focus) {
-                            kb_focus = sdl_focus->keyboard_focus->internal;
-                        }
+                        kb_focus = SDL_GetKeyboardEventTarget(kb_focus->sdlwindow)->internal;
                     }
                     relative_focus = kb_focus == seat->pointer.focus;
                 } else {

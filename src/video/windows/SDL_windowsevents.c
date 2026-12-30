@@ -407,7 +407,7 @@ static void WIN_UpdateFocus(SDL_Window *window, bool expect_focus, bool force_fo
             }
         }
 
-        SDL_SetKeyboardFocus(window->keyboard_focus ? window->keyboard_focus : window);
+        SDL_SetKeyboardFocus(SDL_GetKeyboardEventTarget(window));
 
         // In relative mode we are guaranteed to have mouse focus if we have keyboard focus
         if (!SDL_GetMouse()->relative_mode) {
@@ -1824,7 +1824,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         if (wParam == UNICODE_NOCHAR) {
             returnCode = 1;
         } else {
-            if (SDL_TextInputActive(data->window)) {
+            if (SDL_TextInputActive(SDL_GetKeyboardEventTarget(data->window))) {
                 char text[5];
                 char *end = SDL_UCS4ToUTF8((Uint32)wParam, text);
                 *end = '\0';
@@ -1835,7 +1835,7 @@ LRESULT CALLBACK WIN_WindowProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lPara
         break;
 
     case WM_CHAR:
-        if (SDL_TextInputActive(data->window)) {
+        if (SDL_TextInputActive(SDL_GetKeyboardEventTarget(data->window))) {
             /* Characters outside Unicode Basic Multilingual Plane (BMP)
              * are coded as so called "surrogate pair" in two separate UTF-16 character events.
              * Cache high surrogate until next character event. */
