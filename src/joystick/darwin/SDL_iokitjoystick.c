@@ -25,6 +25,7 @@
 #include "../SDL_sysjoystick.h"
 #include "../SDL_joystick_c.h"
 #include "SDL_iokitjoystick_c.h"
+#include "SDL_iokitjoystick_mfi.h"
 #include "../hidapi/SDL_hidapijoystick_c.h"
 #include "../../haptic/darwin/SDL_syshaptic_c.h" // For haptic hot plugging
 #include "../usb_ids.h"
@@ -32,6 +33,10 @@
 #include "../../core/macos/SDL_ioreg.h"
 #include <IOKit/IOKitLib.h>
 #include <mach/mach.h>
+
+#ifdef SDL_JOYSTICK_MFI
+extern bool GCController_SupportsHIDDevice(IOHIDDeviceRef device);
+#endif
 
 #define CONVERT_MAGNITUDE(x) (((x)*10000) / 0x7FFF)
 
@@ -45,18 +50,23 @@ static io_iterator_t gRemovedIterator = IO_OBJECT_NULL;
 
 // Linked list of all available devices
 static recDevice *gpDeviceList = NULL;
+static bool gDevicesUpdated = false; // True if devices were updated this update cycle
 
-// Hashtable of devices seen by IOKit, indexed by product string, used to identify MFi controllers
-typedef struct
+// List of devices seen by IOKit, used to identify MFi controllers
+typedef struct KnownDevice
 {
     Uint64 entry_id;
     Uint16 bus;
     Uint16 vendor_id;
     Uint16 product_id;
+    char *product_string;
     char *name;
+    const void *owner; // The GCController using this device information, if any
+    bool prefer_MFI;   // The MFi driver handles this controller instead of IOKit
+    struct KnownDevice *next;
 } KnownDevice;
 
-static SDL_HashTable *gKnownDevices = NULL;
+static KnownDevice *gKnownDevices = NULL;
 
 static Sint32 GetDeviceNumberProperty(IOHIDDeviceRef hidDevice, CFStringRef key)
 {
@@ -87,19 +97,31 @@ static Uint16 GetDeviceBus(IOHIDDeviceRef hidDevice)
     return SDL_HARDWARE_BUS_USB;
 }
 
-static void SDLCALL DARWIN_DestroyKnownDevice(void *unused, const void *key, const void *value)
+static void DARWIN_FreeKnownDevice(KnownDevice *entry)
 {
-    KnownDevice *entry = (KnownDevice *)value;
-
-    SDL_free((void *)key);
+    SDL_free(entry->product_string);
     SDL_free(entry->name);
     SDL_free(entry);
+}
+
+static KnownDevice *DARWIN_FindKnownDeviceByID(Uint64 entry_id)
+{
+    for (KnownDevice *entry = gKnownDevices; entry; entry = entry->next) {
+        if (entry->entry_id == entry_id) {
+            return entry;
+        }
+    }
+    return NULL;
 }
 
 static void DARWIN_AddKnownDevice(IOHIDDeviceRef hidDevice, Uint64 entry_id)
 {
     char manufacturer_string[256];
     char product_string[256];
+
+    if (DARWIN_FindKnownDeviceByID(entry_id)) {
+        return;
+    }
 
     Uint16 vendor = (Uint16)GetDeviceNumberProperty(hidDevice, CFSTR(kIOHIDVendorIDKey));
     Uint16 product = (Uint16)GetDeviceNumberProperty(hidDevice, CFSTR(kIOHIDProductIDKey));
@@ -113,124 +135,219 @@ static void DARWIN_AddKnownDevice(IOHIDDeviceRef hidDevice, Uint64 entry_id)
     }
     GetDeviceStringProperty(hidDevice, CFSTR(kIOHIDManufacturerKey), manufacturer_string, sizeof(manufacturer_string));
 
-    if (!gKnownDevices) {
-        gKnownDevices = SDL_CreateHashTable(0, false, SDL_HashString, SDL_KeyMatchString, DARWIN_DestroyKnownDevice, NULL);
-        if (!gKnownDevices) {
-            return;
-        }
-    }
-
-    char *name = SDL_CreateJoystickName(vendor, product, manufacturer_string, product_string);
-    char *key = SDL_strdup(product_string);
-    KnownDevice *value = (KnownDevice *)SDL_calloc(1, sizeof(*value));
-    if (!name || !key || !value) {
-        SDL_free(name);
-        SDL_free(key);
-        SDL_free(value);
+    KnownDevice *entry = (KnownDevice *)SDL_calloc(1, sizeof(*entry));
+    if (!entry) {
         return;
     }
-    value->entry_id = entry_id;
-    value->bus = GetDeviceBus(hidDevice);
-    value->vendor_id = vendor;
-    value->product_id = product;
-    value->name = name;
-    SDL_InsertIntoHashTable(gKnownDevices, key, value, true);
-}
-
-typedef struct
-{
-    Uint64 entry_id;
-    const char *key;
-} KnownDeviceSearch;
-
-static bool SDLCALL DARWIN_FindKnownDevice(void *userdata, const SDL_HashTable *table, const void *key, const void *value)
-{
-    KnownDeviceSearch *search = (KnownDeviceSearch *)userdata;
-    const KnownDevice *entry = (const KnownDevice *)value;
-
-    if (entry->entry_id == search->entry_id) {
-        search->key = (const char *)key;
-        return false;
+    entry->entry_id = entry_id;
+    entry->bus = GetDeviceBus(hidDevice);
+    entry->vendor_id = vendor;
+    entry->product_id = product;
+    entry->product_string = SDL_strdup(product_string);
+    entry->name = SDL_CreateJoystickName(vendor, product, manufacturer_string, product_string);
+    if (!entry->product_string || !entry->name) {
+        DARWIN_FreeKnownDevice(entry);
+        return;
     }
-    return true;
+    entry->next = gKnownDevices;
+    gKnownDevices = entry;
 }
 
 static void DARWIN_RemoveKnownDevice(Uint64 entry_id)
 {
-    if (!gKnownDevices) {
-        return;
-    }
-
-    // If another device with the same product string replaced this entry, it won't be found and is left alone
-    KnownDeviceSearch search = { entry_id, NULL };
-    SDL_IterateHashTable(gKnownDevices, DARWIN_FindKnownDevice, &search);
-    if (search.key) {
-        SDL_RemoveFromHashTable(gKnownDevices, search.key);
-    }
-}
-
-typedef struct
-{
-    const char *name;
-    size_t length;
-    const KnownDevice *entry;
-} KnownDevicePrefixSearch;
-
-static bool SDLCALL DARWIN_FindKnownDeviceByPrefix(void *userdata, const SDL_HashTable *table, const void *key, const void *value)
-{
-    KnownDevicePrefixSearch *search = (KnownDevicePrefixSearch *)userdata;
-    const char *product_string = (const char *)key;
-
-    if (SDL_strncmp(product_string, search->name, search->length) == 0 &&
-        product_string[search->length] == ' ') {
-        search->entry = (const KnownDevice *)value;
-        return false;
-    }
-    return true;
-}
-
-// Returns the bus, VID/PID and a copy of the joystick name, which should be freed with SDL_free()
-bool DARWIN_GetKnownDevice(const char *product_string, Uint16 *bus, Uint16 *vendor_id, Uint16 *product_id, char **name)
-{
-    const KnownDevice *entry;
-    const void *value;
-
-    if (!gKnownDevices || !*product_string) {
-        return false;
-    }
-
-    if (SDL_FindInHashTable(gKnownDevices, product_string, &value)) {
-        entry = (const KnownDevice *)value;
-    } else {
-        // GameController may drop a trailing word from the HID product string,
-        // e.g. "8BitDo M30" for "8BitDo M30 gamepad", so allow a prefix match.
-        KnownDevicePrefixSearch search;
-        SDL_zero(search);
-        search.name = product_string;
-        search.length = SDL_strlen(product_string);
-        SDL_IterateHashTable(gKnownDevices, DARWIN_FindKnownDeviceByPrefix, &search);
-        if (search.entry) {
-            entry = search.entry;
-        } else {
-            return false;
+    KnownDevice *prev = NULL;
+    for (KnownDevice *entry = gKnownDevices; entry; prev = entry, entry = entry->next) {
+        if (entry->entry_id == entry_id) {
+            if (prev) {
+                prev->next = entry->next;
+            } else {
+                gKnownDevices = entry->next;
+            }
+            DARWIN_FreeKnownDevice(entry);
+            return;
         }
     }
-
-    *name = SDL_strdup(entry->name);
-    if (!*name) {
-        return false;
-    }
-    *bus = entry->bus;
-    *vendor_id = entry->vendor_id;
-    *product_id = entry->product_id;
-    return true;
 }
 
 static void DARWIN_DestroyKnownDevices(void)
 {
-    if (gKnownDevices) {
-        SDL_DestroyHashTable(gKnownDevices);
-        gKnownDevices = NULL;
+    while (gKnownDevices) {
+        KnownDevice *next = gKnownDevices->next;
+        DARWIN_FreeKnownDevice(gKnownDevices);
+        gKnownDevices = next;
+    }
+}
+
+// Returns true if the MFi driver hasn't matched a controller to this device yet
+static bool DARWIN_KnownDeviceUnclaimed(Uint64 entry_id)
+{
+    const KnownDevice *entry = DARWIN_FindKnownDeviceByID(entry_id);
+    return entry && !entry->owner;
+}
+
+// Returns true if the MFi driver handles controllers with this VID/PID
+static bool DARWIN_PrefersMFi(Uint16 vendor_id, Uint16 product_id)
+{
+    for (const KnownDevice *entry = gKnownDevices; entry; entry = entry->next) {
+        if (entry->prefer_MFI && entry->vendor_id == vendor_id && entry->product_id == product_id) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Returns the first joystick IOKit opened for this IORegistry entry, if any
+static recDevice *DARWIN_FindOpenedDevice(Uint64 entry_id)
+{
+    for (recDevice *device = gpDeviceList; device; device = device->pNext) {
+        if (!device->removed && device->entry_id == entry_id) {
+            return device;
+        }
+    }
+    return NULL;
+}
+
+typedef bool (*KnownDeviceMatchFunc)(const KnownDevice *entry, const void *data);
+
+static bool DARWIN_MatchName(const KnownDevice *entry, const void *data)
+{
+    return SDL_strcmp(entry->product_string, (const char *)data) == 0;
+}
+
+static bool DARWIN_MatchNamePrefix(const KnownDevice *entry, const void *data)
+{
+    // GameController may drop a trailing word from the HID product string,
+    // e.g. "8BitDo M30" for "8BitDo M30 gamepad", so allow a prefix match.
+    const char *name = (const char *)data;
+    const size_t length = SDL_strlen(name);
+    return SDL_strncmp(entry->product_string, name, length) == 0 && entry->product_string[length] == ' ';
+}
+
+typedef struct
+{
+    Uint16 vendor_id;
+    Uint16 product_id;
+} KnownDeviceVIDPID;
+
+static bool DARWIN_MatchVIDPID(const KnownDevice *entry, const void *data)
+{
+    const KnownDeviceVIDPID *vidpid = (const KnownDeviceVIDPID *)data;
+    if (vidpid->vendor_id && entry->vendor_id != vidpid->vendor_id) {
+        return false;
+    }
+    if (vidpid->product_id && entry->product_id != vidpid->product_id) {
+        return false;
+    }
+    return true;
+}
+
+static KnownDevice *DARWIN_GuessKnownDevice(const void *owner, KnownDeviceMatchFunc match, const void *data)
+{
+    KnownDevice *guess = NULL;
+    bool ambiguous = false;
+    for (KnownDevice *entry = gKnownDevices; entry; entry = entry->next) {
+        recDevice *device = DARWIN_FindOpenedDevice(entry->entry_id);
+        if (!device) {
+            continue;
+        }
+        if (entry->owner == owner) {
+            return entry;
+        }
+        if (entry->owner) {
+            continue;
+        }
+        if (!match(entry, data)) {
+            continue;
+        }
+#ifdef SDL_JOYSTICK_MFI
+        if (!GCController_SupportsHIDDevice(device->deviceRef)) {
+            continue;
+        }
+#endif
+        if (!guess) {
+            guess = entry;
+        } else if (entry->vendor_id != guess->vendor_id ||
+                   entry->product_id != guess->product_id) {
+            ambiguous = true;
+        }
+    }
+    if (!ambiguous) {
+        return guess;
+    }
+    return NULL;
+}
+
+void DARWIN_BeginClaims(const void **owners, int num_owners)
+{
+    for (KnownDevice *entry = gKnownDevices; entry; entry = entry->next) {
+        if (entry->owner) {
+            bool connected = false;
+            for (int i = 0; i < num_owners; ++i) {
+                if (owners[i] == entry->owner) {
+                    connected = true;
+                    break;
+                }
+            }
+            if (!connected) {
+                entry->owner = NULL;
+            }
+        }
+        entry->prefer_MFI = false;
+    }
+}
+
+bool DARWIN_ClaimKnownDevice(const void *owner, const char *product_string, Uint16 vendor_id, Uint16 product_id, DARWIN_KnownDeviceInfo *info)
+{
+    KnownDevice *entry = NULL;
+
+    if (product_string && *product_string) {
+        entry = DARWIN_GuessKnownDevice(owner, DARWIN_MatchName, product_string);
+        if (!entry) {
+            entry = DARWIN_GuessKnownDevice(owner, DARWIN_MatchNamePrefix, product_string);
+        }
+    }
+
+    if (!entry) {
+        const KnownDeviceVIDPID vidpid = { vendor_id, product_id };
+        entry = DARWIN_GuessKnownDevice(owner, DARWIN_MatchVIDPID, &vidpid);
+    }
+
+    if (!entry) {
+        return false;
+    }
+
+    SDL_zerop(info);
+    info->name = SDL_strdup(entry->name);
+    if (!info->name) {
+        return false;
+    }
+    info->bus = entry->bus;
+    info->vendor_id = entry->vendor_id;
+    info->product_id = entry->product_id;
+
+    recDevice *device = DARWIN_FindOpenedDevice(entry->entry_id);
+    if (device) {
+        info->opened = true;
+        info->guid = device->guid;
+    }
+
+    // Each controller uses a single device
+    for (KnownDevice *other = gKnownDevices; other; other = other->next) {
+        if (other != entry && other->owner == owner) {
+            other->owner = NULL;
+        }
+    }
+    entry->owner = owner;
+    return true;
+}
+
+void DARWIN_SetPreferMFi(const void *owner, bool prefer_MFI)
+{
+    for (KnownDevice *entry = gKnownDevices; entry; entry = entry->next) {
+        if (entry->owner == owner) {
+            entry->prefer_MFI = prefer_MFI;
+            return;
+        }
     }
 }
 
@@ -820,24 +937,18 @@ static bool GetDeviceInfo(IOHIDDeviceRef hidDevice, recDevice *pDevice, int coll
     return true;
 }
 
-static bool JoystickHandledByMFi(IOHIDDeviceRef ioHIDDeviceObject)
+static bool WillBeHandledByMFi(IOHIDDeviceRef ioHIDDeviceObject)
 {
 #ifdef SDL_JOYSTICK_MFI
-    extern bool GCController_SupportedHIDDevice(IOHIDDeviceRef device);
-
-#ifdef SDL_PLATFORM_MACOS
-    // If the main loop isn't being pumped then GCControllers won't be handled
+    // If the main loop isn't being pumped then GCControllers won't be reported
     if (!SDL_WasInit(SDL_INIT_VIDEO) ||
         SDL_strcmp(SDL_GetCurrentVideoDriver(), "cocoa") != 0) {
         return false;
     }
-#endif
-    if (!IsControlledBy360ControllerDriver(ioHIDDeviceObject) &&
-        GCController_SupportedHIDDevice(ioHIDDeviceObject)) {
-        return true;
-    }
-#endif
+    return GCController_SupportsHIDDevice(ioHIDDeviceObject);
+#else
     return false;
+#endif
 }
 
 static void AddJoystickDevice(IOHIDDeviceRef ioHIDDeviceObject, Uint64 entry_id, int collection)
@@ -859,6 +970,20 @@ static void AddJoystickDevice(IOHIDDeviceRef ioHIDDeviceObject, Uint64 entry_id,
         return;
     }
     device->opened = true;
+
+    if (WillBeHandledByMFi(ioHIDDeviceObject)) {
+        // GameController usually reports controllers within a few hundred milliseconds
+        const Uint64 MFI_DECISION_TIMEOUT_MS = 1000;
+        device->mfi_timeout = SDL_GetTicks() + MFI_DECISION_TIMEOUT_MS;
+
+        if (__builtin_available(macOS 27.4, *)) {
+            // This controller will definitely be handled by MFi on macOS 27.4
+            device->mfi_supported = true;
+        } else {
+            // The MFi check is unreliable, so let's assume maybe it won't be handled
+            device->mfi_supported = false;
+        }
+    }
 
     // We have to do some storage of the io_service_t for SDL_OpenHapticFromJoystick
     if (collection <= 0) {
@@ -884,7 +1009,6 @@ static void AddJoystickDevice(IOHIDDeviceRef ioHIDDeviceObject, Uint64 entry_id,
 
 static void JoystickDeviceWasAdded(io_service_t service)
 {
-    recDevice *device;
     IOHIDDeviceRef ioHIDDeviceObject;
     Uint64 entry_id = GetServiceEntryID(service);
 
@@ -893,10 +1017,8 @@ static void JoystickDeviceWasAdded(io_service_t service)
     }
 
     // A device that matches more than one usage is reported once per matching notification
-    for (device = gpDeviceList; device; device = device->pNext) {
-        if (!device->removed && device->entry_id == entry_id) {
-            return;
-        }
+    if (DARWIN_FindOpenedDevice(entry_id)) {
+        return;
     }
 
     ioHIDDeviceObject = IOHIDDeviceCreate(kCFAllocatorDefault, service);
@@ -905,11 +1027,6 @@ static void JoystickDeviceWasAdded(io_service_t service)
     }
 
     DARWIN_AddKnownDevice(ioHIDDeviceObject, entry_id);
-
-    if (JoystickHandledByMFi(ioHIDDeviceObject)) {
-        CFRelease(ioHIDDeviceObject);
-        return;
-    }
 
     const int num_collections = GetControllerCollectionCount(ioHIDDeviceObject);
     if (num_collections > 1) {
@@ -1021,6 +1138,11 @@ static bool DARWIN_JoystickInit(void)
 
 static SDL_JoystickDevice *DARWIN_CreateJoystickDevice(recDevice *data)
 {
+    if (DARWIN_PrefersMFi(data->vendor_id, data->product_id)) {
+        // The MFi driver handles this controller
+        return NULL;
+    }
+
     SDL_JoystickDevice *device = SDL_CreateJoystickDevice(&SDL_DARWIN_JoystickDriver, 0);
     if (!device) {
         return NULL;
@@ -1038,6 +1160,24 @@ static SDL_JoystickDevice *DARWIN_CreateJoystickDevice(recDevice *data)
     }
     device->guid = data->guid;
     device->steam_virtual_gamepad_slot = data->steam_virtual_gamepad_slot;
+
+    if (data->mfi_timeout) {
+        if (DARWIN_KnownDeviceUnclaimed(data->entry_id)) {
+            if (SDL_GetTicks() < data->mfi_timeout) {
+                // Don't report this device until the MFI driver decides whether to handle it
+                device->initializing = true;
+                SDL_RequestJoystickDeviceUpdate(false);
+            } else if (data->mfi_supported) {
+                // The MFi driver couldn't match its controller to this device, so let it handle the device
+                SDL_DestroyJoystickDevice(device);
+                return NULL;
+            } else {
+                data->mfi_timeout = 0;
+            }
+        } else {
+            data->mfi_timeout = 0;
+        }
+    }
 
     SDL_AddJoystickDeviceMatchVIDPID(device, data->vendor_id, data->product_id);
 
@@ -1058,11 +1198,14 @@ static void FreeRemovedDevices(void)
     }
 }
 
-static SDL_JoystickDevice *DARWIN_JoystickQueryDevices(void)
+// Handles device notifications, once per device query
+// This is called by the MFI driver, which is queried first, so it can identify controllers that were just connected
+void DARWIN_UpdateDevices(void)
 {
-    SDL_JoystickDevice *devices = NULL;
-    SDL_JoystickDevice *tail = NULL;
-    recDevice *entry;
+    if (gDevicesUpdated) {
+        return;
+    }
+    gDevicesUpdated = true;
 
     FreeRemovedDevices();
 
@@ -1084,6 +1227,16 @@ static SDL_JoystickDevice *DARWIN_JoystickQueryDevices(void)
             JoystickDevicesWereAdded(NULL, gAddedIterators[i]);
         }
     }
+}
+
+static SDL_JoystickDevice *DARWIN_JoystickQueryDevices(void)
+{
+    SDL_JoystickDevice *devices = NULL;
+    SDL_JoystickDevice *tail = NULL;
+    recDevice *entry;
+
+    DARWIN_UpdateDevices();
+    gDevicesUpdated = false;
 
     for (entry = gpDeviceList; entry; entry = entry->pNext) {
         if (!entry->removed) {

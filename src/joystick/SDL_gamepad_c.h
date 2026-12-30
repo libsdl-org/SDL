@@ -40,6 +40,9 @@ extern void SDL_GamepadEventWatcher(SDL_Event *event);
 // Function to return whether a joystick name and GUID is a gamepad
 extern bool SDL_IsGamepadNameAndGUID(const char *name, SDL_GUID guid);
 
+// Function to return whether there's a mapping for a joystick GUID
+extern bool SDL_HasGamepadMappingForGUID(SDL_GUID guid);
+
 // Function to return whether a gamepad should be ignored
 extern bool SDL_ShouldIgnoreGamepad(Uint16 vendor_id, Uint16 product_id, Uint16 version, const char *name);
 

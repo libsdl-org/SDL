@@ -77,11 +77,11 @@ struct joystick_hwdata
     Uint16 product_id;
     SDL_GUID guid;
     int steam_virtual_gamepad_slot;
+    Uint64 mfi_timeout;
+    bool mfi_supported;
 
     struct joystick_hwdata *pNext; // next device
 };
 typedef struct joystick_hwdata recDevice;
-
-extern bool DARWIN_GetKnownDevice(const char *product_string, Uint16 *bus, Uint16 *vendor_id, Uint16 *product_id, char **name);
 
 #endif // SDL_JOYSTICK_IOKIT_H

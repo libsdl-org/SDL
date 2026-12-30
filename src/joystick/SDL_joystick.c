@@ -70,11 +70,11 @@ static SDL_JoystickDriver *SDL_joystick_drivers[] = {
 #ifdef SDL_JOYSTICK_LINUX
     &SDL_LINUX_JoystickDriver,
 #endif
-#if (defined(SDL_PLATFORM_MACOS) || defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_TVOS)) && !defined(SDL_JOYSTICK_DISABLED)
-    &SDL_IOS_JoystickDriver,
-#endif
 #ifdef SDL_JOYSTICK_IOKIT
     &SDL_DARWIN_JoystickDriver,
+#endif
+#if (defined(SDL_PLATFORM_MACOS) || defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_TVOS)) && !defined(SDL_JOYSTICK_DISABLED)
+    &SDL_IOS_JoystickDriver,
 #endif
 #ifdef SDL_JOYSTICK_ANDROID
     &SDL_ANDROID_JoystickDriver,
@@ -1071,9 +1071,8 @@ static SDL_JoystickDevice *SDL_RemoveHiddenDevices(SDL_JoystickDevice *devices)
         SDL_JoystickDevice *next = device->next;
         SDL_JoystickDevice *hiding = SDL_DeviceHidden(device, devices);
         if (hiding) {
-#if defined(SDL_JOYSTICK_HIDAPI) && defined(SDL_JOYSTICK_MFI)
-            if (hiding->driver == &SDL_HIDAPI_JoystickDriver &&
-                device->driver == &SDL_IOS_JoystickDriver) {
+#ifdef SDL_JOYSTICK_MFI
+            if (device->driver == &SDL_IOS_JoystickDriver) {
                 // The existing device hid a GCController and the system is managing the guide button
                 hiding->system_guide_button = SDL_GAMEPAD_BUTTON_GUIDE;
             }

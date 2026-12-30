@@ -22,10 +22,14 @@
 
 // This is the iOS implementation of the SDL joystick API
 #include "../SDL_sysjoystick.h"
+#include "../SDL_gamepad_c.h"
 #include "../SDL_joystick_c.h"
 #include "../hidapi/SDL_hidapijoystick_c.h"
 #include "../usb_ids.h"
 #include "../../events/SDL_events_c.h"
+#ifdef SDL_JOYSTICK_IOKIT
+#include "../darwin/SDL_iokitjoystick_mfi.h"
+#endif
 
 #ifdef SDL_VIDEO_DRIVER_UIKIT
 #include "../../video/uikit/SDL_uikitvideo.h"
@@ -105,6 +109,16 @@ int SDL_AppleTVRemoteOpenedAsJoystick = 0;
 
 
 #ifdef SDL_JOYSTICK_MFI
+static void IOS_AppendJoystickDevice(SDL_JoystickDevice **devices, SDL_JoystickDevice **tail, SDL_JoystickDevice *device)
+{
+    if (*tail) {
+        (*tail)->next = device;
+    } else {
+        *devices = device;
+    }
+    *tail = device;
+}
+
 static bool IsControllerPS4(GCController *controller)
 {
     if (@available(macOS 10.15, iOS 13.0, tvOS 13.0, *)) {
@@ -376,7 +390,30 @@ static void IOS_FreeJoystickDevice(SDL_JoystickDevice *device)
     SDL_free(data->name);
 }
 
-static SDL_JoystickDevice *IOS_CreateJoystickDevice(GCController *controller)
+#ifdef SDL_JOYSTICK_IOKIT
+// Returns true if GameController supports features that IOKit doesn't for this controller
+static bool IOS_GCControllerIsBetter(GCController *controller, SDL_JoystickDeviceItem *data)
+{
+    if (data->has_dualshock_touchpad) {
+        return true;
+    }
+
+    if (@available(macOS 11.0, iOS 14.0, tvOS 14.0, *)) {
+        if (controller.motion && controller.motion.hasRotationRate) {
+            return true;
+        }
+        if (controller.light) {
+            return true;
+        }
+        if (controller.haptics) {
+            return true;
+        }
+    }
+    return false;
+}
+#endif // SDL_JOYSTICK_IOKIT
+
+static SDL_JoystickDevice *IOS_CreateJoystickDevice(GCController *controller, bool allow_guess)
 {
     SDL_JoystickDevice *device;
     SDL_JoystickDeviceItem *data;
@@ -547,12 +584,32 @@ static SDL_JoystickDevice *IOS_CreateJoystickDevice(GCController *controller)
     }
 
 #ifdef SDL_JOYSTICK_IOKIT
-    extern bool DARWIN_GetKnownDevice(const char *product_string, Uint16 *bus, Uint16 *vendor_id, Uint16 *product_id, char **name);
-
     // Use the actual device information if IOKit has seen this controller
-    if (controller.vendorName &&
-        DARWIN_GetKnownDevice(controller.vendorName.UTF8String, &bus, &vendor, &product, &temp_name)) {
-        name = temp_name;
+    const void *owner = (__bridge const void *)controller;
+    DARWIN_KnownDeviceInfo info;
+    bool matched = DARWIN_ClaimKnownDevice(owner, controller.vendorName.UTF8String, vendor, product, &info);
+    if (!matched) {
+        // Try again without matching the product, since we might have guessed the product wrong above
+        matched = DARWIN_ClaimKnownDevice(owner, controller.vendorName.UTF8String, vendor, 0, &info);
+    }
+    if (!matched && allow_guess) {
+        // Try again, but this time try to guess if there's just one controller connected
+        matched = DARWIN_ClaimKnownDevice(owner, controller.vendorName.UTF8String, 0, 0, &info);
+    }
+    if (matched) {
+        bus = info.bus;
+        vendor = info.vendor_id;
+        product = info.product_id;
+        name = temp_name = info.name;
+
+        if (info.opened && SDL_HasGamepadMappingForGUID(info.guid) &&
+            !IOS_GCControllerIsBetter(controller, data)) {
+            // Prefer the IOKit driver, since its mappings are more reliable
+            DARWIN_SetPreferMFi(owner, false);
+        } else {
+            // Prefer the MFI driver since it has enhanced functionality
+            DARWIN_SetPreferMFi(owner, true);
+        }
     }
 #endif
 
@@ -850,19 +907,55 @@ static SDL_JoystickDevice *IOS_JoystickQueryDevices(void)
         controllers = [SDL_controllers copy];
         SDL_UnlockSpinlock(&SDL_controllers_lock);
 
-        for (GCController *controller in controllers) {
-            SDL_JoystickDevice *device = IOS_CreateJoystickDevice(controller);
-            if (device) {
-                if (tail) {
-                    tail->next = device;
-                } else {
-                    devices = device;
+#ifdef SDL_JOYSTICK_IOKIT
+        // Make sure IOKit has seen any controllers that were just connected
+        DARWIN_UpdateDevices();
+
+        if (controllers.count > 0) {
+            const int num_owners = (int)controllers.count;
+            const void **owners = SDL_stack_alloc(const void *, num_owners);
+            if (owners) {
+                int i = 0;
+                for (GCController *controller in controllers) {
+                    owners[i++] = (__bridge const void *)controller;
                 }
-                tail = device;
+                DARWIN_BeginClaims(owners, num_owners);
+                SDL_stack_free(owners);
             }
+        } else {
+            // Release any previously claimed controllers
+            DARWIN_BeginClaims(NULL, 0);
+        }
+#endif
+
+        NSMutableArray<GCController *> *unidentified = [NSMutableArray array];
+        for (GCController *controller in controllers) {
+            SDL_JoystickDevice *device = IOS_CreateJoystickDevice(controller, false);
+            if (!device) {
+                continue;
+            }
+
+#ifdef SDL_JOYSTICK_IOKIT
+            SDL_JoystickDeviceItem *data = (SDL_JoystickDeviceItem *)device->internal;
+            if (data && data->vendor == USB_VENDOR_APPLE && !data->is_siri_remote) {
+                // We couldn't identify this controller, try again after other controllers have been claimed
+                SDL_DestroyJoystickDevice(device);
+                [unidentified addObject:controller];
+                continue;
+            }
+#endif
+            IOS_AppendJoystickDevice(&devices, &tail, device);
+        }
+        for (GCController *controller in unidentified) {
+            SDL_JoystickDevice *device = IOS_CreateJoystickDevice(controller, true);
+            if (!device) {
+                continue;
+            }
+            IOS_AppendJoystickDevice(&devices, &tail, device);
         }
     }
 #endif // SDL_JOYSTICK_MFI
+
     return devices;
 }
 
@@ -1734,7 +1827,7 @@ static bool IOS_JoystickGetGamepadMapping(SDL_JoystickDevice *device, SDL_Gamepa
 }
 
 #if defined(SDL_JOYSTICK_MFI) && defined(SDL_PLATFORM_MACOS)
-bool GCController_SupportedHIDDevice(IOHIDDeviceRef device)
+bool GCController_SupportsHIDDevice(IOHIDDeviceRef device)
 {
     if (!SDL_GetHintBoolean(SDL_HINT_JOYSTICK_MFI, true)) {
         return false;
@@ -1745,10 +1838,14 @@ bool GCController_SupportedHIDDevice(IOHIDDeviceRef device)
         return false;
     }
 
-    if (@available(macOS 27.4, *)) {
-        return [GCController supportsHIDDevice:device];
+    if (@available(macOS 11.0, *)) {
+        if (![GCController supportsHIDDevice:device]) {
+            return false;
+        }
     }
-    return false;
+
+    // We're not sure, so let's say that it does
+    return true;
 }
 #endif
 

@@ -3470,6 +3470,23 @@ bool SDL_IsGamepadNameAndGUID(const char *name, SDL_GUID guid)
     return result;
 }
 
+bool SDL_HasGamepadMappingForGUID(SDL_GUID guid)
+{
+    bool result;
+
+    SDL_LockJoysticks();
+    {
+        if (SDL_PrivateGetGamepadMappingForGUID(guid, false)) {
+            result = true;
+        } else {
+            result = false;
+        }
+    }
+    SDL_UnlockJoysticks();
+
+    return result;
+}
+
 /*
  * Return true if the joystick at this device index is a supported gamepad
  */
