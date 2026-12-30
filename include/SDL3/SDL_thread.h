@@ -215,7 +215,7 @@ typedef int (SDLCALL *SDL_ThreadFunction) (void *data);
  * \sa SDL_CreateThreadWithProperties
  * \sa SDL_WaitThread
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThread(SDL_ThreadFunction fn, const char *name, void *data);
+extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThread(SDL_ThreadFunction fn, const char *name, void *data);
 
 /**
  * Create a new thread with with the specified properties.
@@ -283,7 +283,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThread(SDL_Thre
  * \sa SDL_CreateThread
  * \sa SDL_WaitThread
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThreadWithProperties(SDL_PropertiesID props);
+extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThreadWithProperties(SDL_PropertiesID props);
 
 #define SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER                  "SDL.thread.create.entry_function"
 #define SDL_PROP_THREAD_CREATE_NAME_STRING                             "SDL.thread.create.name"
@@ -337,7 +337,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThreadWithPrope
  *
  * \since This function is available since SDL 3.2.0.
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThreadRuntime(SDL_ThreadFunction fn, const char *name, void *data, SDL_FunctionPointer pfnBeginThread, SDL_FunctionPointer pfnEndThread);
+extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThreadRuntime(SDL_ThreadFunction fn, const char *name, void *data, SDL_FunctionPointer pfnBeginThread, SDL_FunctionPointer pfnEndThread);
 
 /**
  * The actual entry point for SDL_CreateThreadWithProperties.
@@ -353,7 +353,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThreadRuntime(S
  *
  * \since This function is available since SDL 3.2.0.
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThreadWithPropertiesRuntime(SDL_PropertiesID props, SDL_FunctionPointer pfnBeginThread, SDL_FunctionPointer pfnEndThread);
+extern SDL_DECLSPEC SDL_Thread * SDLCALL SDL_CreateThreadWithPropertiesRuntime(SDL_PropertiesID props, SDL_FunctionPointer pfnBeginThread, SDL_FunctionPointer pfnEndThread);
 
 #define SDL_CreateThread(fn, name, data) SDL_CreateThreadRuntime((fn), (name), (data), (SDL_FunctionPointer) (SDL_BeginThreadFunction), (SDL_FunctionPointer) (SDL_EndThreadFunction))
 #define SDL_CreateThreadWithProperties(props) SDL_CreateThreadWithPropertiesRuntime((props), (SDL_FunctionPointer) (SDL_BeginThreadFunction), (SDL_FunctionPointer) (SDL_EndThreadFunction))

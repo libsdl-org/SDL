@@ -279,7 +279,7 @@ typedef struct SDL_IOStream SDL_IOStream;
  * \sa SDL_TellIO
  * \sa SDL_WriteIO
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromFile(const char *file, const char *mode);
+extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromFile(const char *file, const char *mode);
 
 #define SDL_PROP_IOSTREAM_WINDOWS_HANDLE_POINTER        "SDL.iostream.windows.handle"
 #define SDL_PROP_IOSTREAM_STDIO_FILE_POINTER            "SDL.iostream.stdio.file"
@@ -332,7 +332,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromFile(const ch
  * \sa SDL_TellIO
  * \sa SDL_WriteIO
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromMem(void *mem, size_t size);
+extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromMem(void *mem, size_t size);
 
 #define SDL_PROP_IOSTREAM_MEMORY_POINTER "SDL.iostream.memory.base"
 #define SDL_PROP_IOSTREAM_MEMORY_SIZE_NUMBER  "SDL.iostream.memory.size"
@@ -383,7 +383,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromMem(void *mem
  * \sa SDL_SeekIO
  * \sa SDL_TellIO
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromConstMem(const void *mem, size_t size);
+extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromConstMem(const void *mem, size_t size);
 
 /**
  * Use this function to create an SDL_IOStream that is backed by dynamically
@@ -413,7 +413,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromConstMem(cons
  * \sa SDL_TellIO
  * \sa SDL_WriteIO
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromDynamicMem(void);
+extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromDynamicMem(void);
 
 #define SDL_PROP_IOSTREAM_DYNAMIC_MEMORY_POINTER    "SDL.iostream.dynamic.memory"
 #define SDL_PROP_IOSTREAM_DYNAMIC_CHUNKSIZE_NUMBER  "SDL.iostream.dynamic.chunksize"
@@ -448,7 +448,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_IOFromDynamicMem(vo
  * \sa SDL_IOFromFile
  * \sa SDL_IOFromMem
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_OpenIO(const SDL_IOStreamInterface *iface, void *userdata);
+extern SDL_DECLSPEC SDL_IOStream * SDLCALL SDL_OpenIO(const SDL_IOStreamInterface *iface, void *userdata);
 
 /**
  * Close and free an allocated SDL_IOStream structure.
@@ -729,7 +729,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_FlushIO(SDL_IOStream *context);
  * \sa SDL_LoadFile
  * \sa SDL_SaveFile_IO
  */
-SDL_NODISCARD extern SDL_DECLSPEC void * SDLCALL SDL_LoadFile_IO(SDL_IOStream *src, size_t *datasize, bool closeio);
+extern SDL_DECLSPEC void * SDLCALL SDL_LoadFile_IO(SDL_IOStream *src, size_t *datasize, bool closeio);
 
 /**
  * Load all the data from a file path.
@@ -752,7 +752,7 @@ SDL_NODISCARD extern SDL_DECLSPEC void * SDLCALL SDL_LoadFile_IO(SDL_IOStream *s
  * \sa SDL_LoadFile_IO
  * \sa SDL_SaveFile
  */
-SDL_NODISCARD extern SDL_DECLSPEC void * SDLCALL SDL_LoadFile(const char *file, size_t *datasize);
+extern SDL_DECLSPEC void * SDLCALL SDL_LoadFile(const char *file, size_t *datasize);
 
 /**
  * Save all the data into an SDL data stream.

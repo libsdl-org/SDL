@@ -177,7 +177,7 @@ typedef struct SDL_Surface SDL_Surface;
  * \sa SDL_CreateSurfaceFrom
  * \sa SDL_DestroySurface
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurface(int width, int height, SDL_PixelFormat format);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurface(int width, int height, SDL_PixelFormat format);
 
 /**
  * Allocate a new surface with a specific pixel format and existing pixel
@@ -210,7 +210,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurface(int wi
  * \sa SDL_CreateSurface
  * \sa SDL_DestroySurface
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurfaceFrom(int width, int height, SDL_PixelFormat format, void *pixels, int pitch);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_CreateSurfaceFrom(int width, int height, SDL_PixelFormat format, void *pixels, int pitch);
 
 /**
  * Free a surface.
@@ -455,7 +455,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SurfaceHasAlternateImages(SDL_Surface *surf
  * \sa SDL_RemoveSurfaceAlternateImages
  * \sa SDL_SurfaceHasAlternateImages
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface ** SDLCALL SDL_GetSurfaceImages(SDL_Surface *surface, int *count);
+extern SDL_DECLSPEC SDL_Surface ** SDLCALL SDL_GetSurfaceImages(SDL_Surface *surface, int *count);
 
 /**
  * Remove all alternate versions of a surface.
@@ -543,7 +543,7 @@ extern SDL_DECLSPEC void SDLCALL SDL_UnlockSurface(SDL_Surface *surface);
  * \sa SDL_DestroySurface
  * \sa SDL_LoadSurface
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface_IO(SDL_IOStream *src, bool closeio);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface_IO(SDL_IOStream *src, bool closeio);
 
 /**
  * Load a BMP, PNG or JPEG image from a file.
@@ -567,7 +567,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface_IO(SDL_I
  * \sa SDL_DestroySurface
  * \sa SDL_LoadSurface_IO
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface(const char *file);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface(const char *file);
 
 /**
  * Load a BMP image from a seekable SDL data stream.
@@ -594,7 +594,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadSurface(const ch
  * \sa SDL_LoadBMP
  * \sa SDL_SaveBMP_IO
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP_IO(SDL_IOStream *src, bool closeio);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP_IO(SDL_IOStream *src, bool closeio);
 
 /**
  * Load a BMP image from a file.
@@ -619,7 +619,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP_IO(SDL_IOStr
  * \sa SDL_LoadBMP_IO
  * \sa SDL_SaveBMP
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP(const char *file);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadBMP(const char *file);
 
 /**
  * Save a surface to a seekable SDL data stream in BMP format.
@@ -696,7 +696,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SaveBMP(SDL_Surface *surface, const char *f
  * \sa SDL_LoadPNG
  * \sa SDL_SavePNG_IO
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG_IO(SDL_IOStream *src, bool closeio);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG_IO(SDL_IOStream *src, bool closeio);
 
 /**
  * Load a PNG image from a file.
@@ -721,7 +721,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG_IO(SDL_IOStr
  * \sa SDL_LoadPNG_IO
  * \sa SDL_SavePNG
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG(const char *file);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadPNG(const char *file);
 
 /**
  * Save a surface to a seekable SDL data stream in PNG format.
@@ -786,7 +786,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SavePNG(SDL_Surface *surface, const char *f
  * \sa SDL_DestroySurface
  * \sa SDL_LoadJPG
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG_IO(SDL_IOStream *src, bool closeio);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG_IO(SDL_IOStream *src, bool closeio);
 
 /**
  * Load a JPEG image from a file.
@@ -811,7 +811,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG_IO(SDL_IOStr
  * \sa SDL_DestroySurface
  * \sa SDL_LoadJPG_IO
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG(const char *file);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_LoadJPG(const char *file);
 
 /**
  * Set the RLE acceleration hint for a surface.
@@ -1150,7 +1150,7 @@ extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_RotateSurface(SDL_Surface *surface
  *
  * \sa SDL_DestroySurface
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_DuplicateSurface(SDL_Surface *surface);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_DuplicateSurface(SDL_Surface *surface);
 
 /**
  * Creates a new surface identical to the existing surface, scaled to the
@@ -1172,7 +1172,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_DuplicateSurface(SDL
  *
  * \sa SDL_DestroySurface
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ScaleSurface(SDL_Surface *surface, int width, int height, SDL_ScaleMode scaleMode);
 
 /**
  * Copy an existing surface to a new surface of the specified format.
@@ -1201,7 +1201,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ScaleSurface(SDL_Sur
  * \sa SDL_ConvertSurfaceAndColorspace
  * \sa SDL_DestroySurface
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurface(SDL_Surface *surface, SDL_PixelFormat format);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurface(SDL_Surface *surface, SDL_PixelFormat format);
 
 /**
  * Copy an existing surface to a new surface of the specified format and
@@ -1230,7 +1230,7 @@ SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurface(SDL_S
  * \sa SDL_ConvertSurface
  * \sa SDL_DestroySurface
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurfaceAndColorspace(SDL_Surface *surface, SDL_PixelFormat format, SDL_Palette *palette, SDL_Colorspace colorspace, SDL_PropertiesID props);
+extern SDL_DECLSPEC SDL_Surface * SDLCALL SDL_ConvertSurfaceAndColorspace(SDL_Surface *surface, SDL_PixelFormat format, SDL_Palette *palette, SDL_Colorspace colorspace, SDL_PropertiesID props);
 
 /**
  * Copy a block of pixels of one format to another format.

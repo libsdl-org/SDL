@@ -161,7 +161,7 @@ extern SDL_DECLSPEC const char * SDLCALL SDL_GetBasePath(void);
  *
  * \sa SDL_GetBasePath
  */
-SDL_NODISCARD extern SDL_DECLSPEC char * SDLCALL SDL_GetPrefPath(const char *org, const char *app);
+extern SDL_DECLSPEC char * SDLCALL SDL_GetPrefPath(const char *org, const char *app);
 
 /**
  * Get the user-and-app-specific path where cache files can be written.
@@ -231,7 +231,7 @@ SDL_NODISCARD extern SDL_DECLSPEC char * SDLCALL SDL_GetPrefPath(const char *org
  * \sa SDL_GetPrefPath
  * \sa SDL_GetBasePath
  */
-SDL_NODISCARD extern SDL_DECLSPEC char * SDLCALL SDL_GetCachePath(const char *org, const char *app);
+extern SDL_DECLSPEC char * SDLCALL SDL_GetCachePath(const char *org, const char *app);
 
 
 /**
@@ -575,7 +575,7 @@ extern SDL_DECLSPEC bool SDLCALL SDL_GetPathInfo(const char *path, SDL_PathInfo 
  *
  * \since This function is available since SDL 3.2.0.
  */
-SDL_NODISCARD extern SDL_DECLSPEC char ** SDLCALL SDL_GlobDirectory(const char *path, const char *pattern, SDL_GlobFlags flags, int *count);
+extern SDL_DECLSPEC char ** SDLCALL SDL_GlobDirectory(const char *path, const char *pattern, SDL_GlobFlags flags, int *count);
 
 /**
  * Get what the system believes is the "current working directory."
@@ -598,7 +598,7 @@ SDL_NODISCARD extern SDL_DECLSPEC char ** SDLCALL SDL_GlobDirectory(const char *
  *
  * \since This function is available since SDL 3.2.0.
  */
-SDL_NODISCARD extern SDL_DECLSPEC char * SDLCALL SDL_GetCurrentDirectory(void);
+extern SDL_DECLSPEC char * SDLCALL SDL_GetCurrentDirectory(void);
 
 /* Ends C function definitions when using C++ */
 #ifdef __cplusplus

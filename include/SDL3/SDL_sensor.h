@@ -156,7 +156,7 @@ typedef enum SDL_SensorType
  *
  * \since This function is available since SDL 3.2.0.
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_SensorID * SDLCALL SDL_GetSensors(int *count);
+extern SDL_DECLSPEC SDL_SensorID * SDLCALL SDL_GetSensors(int *count);
 
 /**
  * Get the implementation dependent name of a sensor.

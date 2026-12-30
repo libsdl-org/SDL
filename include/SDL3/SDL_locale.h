@@ -133,7 +133,7 @@ typedef struct SDL_Locale
  *
  * \since This function is available since SDL 3.2.0.
  */
-SDL_NODISCARD extern SDL_DECLSPEC SDL_Locale ** SDLCALL SDL_GetPreferredLocales(int *count);
+extern SDL_DECLSPEC SDL_Locale ** SDLCALL SDL_GetPreferredLocales(int *count);
 
 /* Ends C function definitions when using C++ */
 #ifdef __cplusplus
