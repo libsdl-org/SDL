@@ -27,6 +27,7 @@ static SDL_AppIterate_func SDL_main_iteration_callback;
 static SDL_AppQuit_func SDL_main_quit_callback;
 static SDL_AtomicInt apprc;  // use an atomic, since events might land from any thread and we don't want to wrap this all in a mutex. A CAS makes sure we only move from zero once.
 static void *SDL_main_appstate = NULL;
+static bool SDL_main_iteration_ready = false;
 static SDL_MainCallbackRate SDL_main_callback_rate;
 static bool SDL_main_callback_rate_changed;
 static Uint64 SDL_main_last_iteration;
@@ -205,6 +206,7 @@ SDL_AppResult SDL_InitMainCallbacks(int argc, char *argv[], SDL_AppInit_func app
             return SDL_APP_FAILURE;
         }
         SDL_AddHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, SDL_MainCallbackRateHintChanged, NULL);
+        SDL_main_iteration_ready = true;
     }
 
     return (SDL_AppResult)SDL_GetAtomicInt(&apprc);
@@ -212,6 +214,10 @@ SDL_AppResult SDL_InitMainCallbacks(int argc, char *argv[], SDL_AppInit_func app
 
 SDL_AppResult SDL_IterateMainCallbacks(bool pump_events)
 {
+    if (!SDL_main_iteration_ready) {
+        return SDL_APP_CONTINUE;
+    }
+
     // Don't let SDL_AppIterate recurse; if the platform decides to Iterate again while the current Iterate
     //  hasn't returned, drop out immediately. This can happen if event loops are reentered, for modal
     //  dialog boxes, window drags, etc, on some platforms.
@@ -243,6 +249,7 @@ SDL_AppResult SDL_IterateMainCallbacks(bool pump_events)
 
 void SDL_QuitMainCallbacks(SDL_AppResult result)
 {
+    SDL_main_iteration_ready = false;
     SDL_RemoveHintCallback(SDL_HINT_MAIN_CALLBACK_RATE, SDL_MainCallbackRateHintChanged, NULL);
     SDL_RemoveEventWatch(SDL_MainCallbackEventWatcher, NULL);
     SDL_main_quit_callback(SDL_main_appstate, result);
