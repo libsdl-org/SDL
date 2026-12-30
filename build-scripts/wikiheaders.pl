@@ -40,6 +40,7 @@ my $versionmicroregex = '\A\#define\s+SDL_MICRO_VERSION\s+(\d+)\Z';
 my $wikidocsectionsym = 'SDL_WIKI_DOCUMENTATION_SECTION';
 my $forceinlinesym = 'SDL_FORCE_INLINE';
 my $deprecatedsym = 'SDL_DEPRECATED';
+my $nodiscardsym = 'SDL_NODISCARD';
 my $declspecsym = '(?:SDLMAIN_|SDL_)?DECLSPEC';
 my $callconvsym = 'SDLCALL';
 my $mainincludefname = 'SDL.h';
@@ -158,6 +159,7 @@ if (defined $optionsfname) {
             $wikidocsectionsym = $val, next if $key eq 'wikidocsectionsym';
             $forceinlinesym = $val, next if $key eq 'forceinlinesym';
             $deprecatedsym = $val, next if $key eq 'deprecatedsym';
+            $nodiscardsym = $val, next if $key eq 'nodiscardsym';
             $declspecsym = $val, next if $key eq 'declspecsym';
             $callconvsym = $val, next if $key eq 'callconvsym';
 
@@ -1190,7 +1192,7 @@ foreach (sort(readdir(DH))) {
             #print("CATEGORY FOR '$dent' CHANGED TO " . (defined($current_wiki_category) ? "'$current_wiki_category'" : '(undef)') . "\n");
             push @contents, $_;
             next;
-        } elsif (/\A\s*extern\s+(?:$deprecatedsym\s+|)$declspecsym/) {  # a function declaration without a doxygen comment?
+        } elsif (/\A\s*(?:$nodiscardsym\s+|)extern\s+(?:$deprecatedsym\s+|)$declspecsym/) {  # a function declaration without a doxygen comment?
             $symtype = 1;   # function declaration
             @templines = ();
             $decl = $_;
@@ -1263,7 +1265,7 @@ foreach (sort(readdir(DH))) {
                 $lineno++ if defined $decl;
                 $decl = '' if not defined $decl;
                 chomp($decl);
-                if ($decl =~ /\A\s*extern\s+(?:$deprecatedsym\s+|)$declspecsym/) {
+                if ($decl =~ /\A\s*(?:$nodiscardsym\s+|)extern\s+(?:$deprecatedsym\s+|)$declspecsym/) {
                     $symtype = 1;   # function declaration
                 } elsif ($decl =~ /\A\s*$forceinlinesym/) {
                     $symtype = 1;   # (forced-inline) function declaration
@@ -1339,7 +1341,7 @@ foreach (sort(readdir(DH))) {
 
             my $paramsstr = undef;
 
-            if (!$is_forced_inline && $decl =~ /\A\s*extern\s+(?:$deprecatedsym\s+|)$declspecsym\w*\s+(const\s+|)(unsigned\s+|)(.*?)([\*\s]+)(\*?)\s*$callconvsym\s+(.*?)\s*\((.*?)\);/) {
+            if (!$is_forced_inline && $decl =~ /\A\s*(?:$nodiscardsym\s+|)extern\s+(?:$deprecatedsym\s+|)$declspecsym\w*\s+(const\s+|)(unsigned\s+|)(.*?)([\*\s]+)(\*?)\s*$callconvsym\s+(.*?)\s*\((.*?)\);/) {
                 $sym = $6;
                 $rettype = "$1$2$3$4$5";
                 $paramsstr = $7;
@@ -1412,7 +1414,7 @@ foreach (sort(readdir(DH))) {
 
                         $decl = $_;
                         $temp = $decl;
-                        $temp =~ s/\Aextern\s+(?:$deprecatedsym\s+|)$declspecsym\w*\s+(.*?)\s+(\*?)$callconvsym\s+/$1$2 /;
+                        $temp =~ s/\A(?:$nodiscardsym\s+|)extern\s+(?:$deprecatedsym\s+|)$declspecsym\w*\s+(.*?)\s+(\*?)$callconvsym\s+/$1$2 /;
                         $shrink_length = length($decl) - length($temp);
                         $decl = $temp;
                     } else {
