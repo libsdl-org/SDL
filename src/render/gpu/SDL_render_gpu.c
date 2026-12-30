@@ -661,7 +661,7 @@ static bool GPU_UpdateTexturePlanes(SDL_Renderer *renderer, SDL_Texture *texture
     GPU_RenderData *renderdata = (GPU_RenderData *)renderer->internal;
     GPU_TextureData *data = (GPU_TextureData *)texture->internal;
     GPU_UploadPlane planes[3];
-    SDL_GPUTransferBuffer *tbuf;
+    SDL_GPUTransferBuffer *tbuf = NULL;
     Uint64 size;
     bool cycle;
 
