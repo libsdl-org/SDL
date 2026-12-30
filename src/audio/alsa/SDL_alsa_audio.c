@@ -385,39 +385,70 @@ static int RecoverALSADevice(snd_pcm_t *pcm, int errnum)
 }
 
 
-// This function waits until it is possible to write a full sound buffer
+static snd_pcm_sframes_t GetAvailableFrames(snd_pcm_t *pcm)
+{
+#ifdef SDL_PLATFORM_QNXNTO
+    snd_pcm_sframes_t avail_frames = 0;
+    snd_pcm_sframes_t delay_frames = 0;
+    const int rc = ALSA_snd_pcm_avail_delay(pcm, &avail_frames, &delay_frames);
+    return (rc < 0) ? rc : avail_frames;
+#else
+    return ALSA_snd_pcm_avail(pcm);
+#endif
+}
+
+// This function waits until it is possible to write (or read) a full period
 static bool ALSA_WaitDevice(SDL_AudioDevice *device)
 {
+    snd_pcm_t *pcm = device->hidden->pcm;
     const int sample_frames = device->sample_frames;
-    const int fulldelay = (int) ((((Uint64) sample_frames) * 1000) / device->spec.freq);
-    const int delay = SDL_clamp(fulldelay, 1, 5);
+    const int freq = device->spec.freq;
+    const int period_ms = (int) ((((Uint64) sample_frames) * 1000) / freq);
+
+    // avail_min is one period, so snd_pcm_wait() normally wakes us at the period boundary.
+    // The timeout only bounds how long we go between shutdown checks if the device stalls.
+    const int timeout = SDL_max(period_ms * 2, 10);
+    bool woke_ready = false;
 
     while (!SDL_GetAtomicInt(&device->shutdown)) {
-#ifdef SDL_PLATFORM_QNXNTO
-        snd_pcm_sframes_t avail_frames;
-        snd_pcm_sframes_t delay_frames;
-        const int rc = ALSA_snd_pcm_avail_delay(device->hidden->pcm, &avail_frames, &delay_frames);
-#else
-        const int rc = ALSA_snd_pcm_avail(device->hidden->pcm);
-#endif
-        if (rc < 0) {
-            const int status = RecoverALSADevice(device->hidden->pcm, rc);
-            if (status < 0) {
-                // Hmm, not much we can do - abort
-                SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "ALSA wait failed (unrecoverable): %s", ALSA_snd_strerror(rc));
-                return false;
-            }
-        }
-#ifdef SDL_PLATFORM_QNXNTO
-        if (avail_frames >= sample_frames) {
-            break;
-        }
-#else
+        int rc = (int) GetAvailableFrames(pcm);
         if (rc >= sample_frames) {
             break;
         }
-#endif
-        SDL_Delay(delay);
+
+        if (rc >= 0) {
+            if (woke_ready) {
+                // snd_pcm_wait() said we're ready but a full period isn't available.
+                // Some plugins do this, so sleep for the remaining time instead of polling again and spinning.
+                const int remaining_ms = (int) ((((Uint64) (sample_frames - rc)) * 1000) / freq);
+                const int min_delay = 1;
+                const int max_delay = SDL_max(period_ms, 1);
+                const int delay = SDL_clamp(remaining_ms, min_delay, max_delay);
+                SDL_Delay(delay);
+                woke_ready = false;
+                continue;
+            }
+
+            rc = ALSA_snd_pcm_wait(pcm, timeout);
+            if (rc >= 0 || rc == -EAGAIN) {
+                // Ready or timed out, either way check availability again.
+                // snd_pcm_recover() doesn't handle -EAGAIN, so treat it like waking early.
+                if (rc > 0 || rc == -EAGAIN) {
+                    woke_ready = true;
+                }
+                continue;
+            }
+        }
+
+        woke_ready = false;
+        if (RecoverALSADevice(pcm, rc) < 0) {
+            // Hmm, not much we can do - abort
+            SDL_LogError(SDL_LOG_CATEGORY_AUDIO, "ALSA wait failed (unrecoverable): %s", ALSA_snd_strerror(rc));
+            return false;
+        }
+
+        // A device that keeps failing can look ready again right after recovery, so don't spin on it.
+        SDL_Delay(1);
     }
     return true;
 }
