@@ -129,7 +129,7 @@ bool SDL_ConvertPixels_STB(int width, int height,
         ) {
             size_t temp_size = 0;
             size_t temp_pitch = 0;
-            if (!SDL_CalculateYUVSize(dst_format, width, height, &temp_size, &temp_pitch)) {
+            if (!SDL_CalculateYUVSize(SDL_PIXELFORMAT_NV12, width, height, &temp_size, &temp_pitch)) {
                 return false;
             }
             void *temp_pixels = SDL_malloc(temp_size);
