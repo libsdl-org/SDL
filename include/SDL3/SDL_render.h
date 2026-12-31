@@ -3329,6 +3329,7 @@ typedef struct SDL_GPURenderStateCreateInfo
  * \sa SDL_CreateGPURenderState
  * \sa SDL_SetGPURenderStateFragmentUniforms
  * \sa SDL_SetGPURenderState
+ * \sa SDL_GetGPURenderState
  * \sa SDL_DestroyGPURenderState
  */
 typedef struct SDL_GPURenderState SDL_GPURenderState;
@@ -3445,8 +3446,25 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetGPURenderStateFragmentUniforms(SDL_GPURe
  *               renderer.
  *
  * \since This function is available since SDL 3.4.0.
+ *
+ * \sa SDL_GetGPURenderState
  */
 extern SDL_DECLSPEC bool SDLCALL SDL_SetGPURenderState(SDL_Renderer *renderer, SDL_GPURenderState *state);
+
+/**
+ * Get the current custom GPU render state.
+ *
+ * \param renderer the renderer to query.
+ * \returns the current custom GPU render state, or NULL if there is no current custom state.
+ *
+ * \threadsafety This function should be called on the thread that created the
+ *               renderer.
+ *
+ * \since This function is available since SDL 3.6.0.
+ *
+ * \sa SDL_SetGPURenderState
+ */
+extern SDL_DECLSPEC SDL_GPURenderState * SDLCALL SDL_GetGPURenderState(SDL_Renderer *renderer);
 
 /**
  * Destroy custom GPU render state.

@@ -27,6 +27,7 @@ General:
   - SDL_PIXELFORMAT_I444 (YUV 4:4:4 8-bit planar mode)
   - SDL_PIXELFORMAT_I0FL (YUV 4:2:0 16-bit planar mode)
   - SDL_PIXELFORMAT_I4FL (YUV 4:4:4 16-bit planar mode)
+* Added SDL_GetGPURenderState() to get any current custom state for the GPU renderer
 * Added SDL_SetRenderLogicalPresentationRect() to set a specific rectangle for logical presentation
 * Added SDL_SetRenderViewportFloat() to set the 2D rendering viewport using float coordinates
 * Added SDL_GetRenderViewportFloat() to get the 2D rendering viewport as float coordinates

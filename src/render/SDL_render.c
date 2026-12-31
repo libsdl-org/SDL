@@ -6598,6 +6598,13 @@ bool SDL_SetGPURenderState(SDL_Renderer *renderer, SDL_GPURenderState *state)
     return true;
 }
 
+SDL_GPURenderState *SDL_GetGPURenderState(SDL_Renderer *renderer)
+{
+    CHECK_RENDERER_MAGIC(renderer, NULL);
+
+    return renderer->gpu_render_state;
+}
+
 void SDL_DestroyGPURenderState(SDL_GPURenderState *state)
 {
     if (!state) {
