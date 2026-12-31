@@ -22,6 +22,7 @@
 
 #ifdef SDL_VIDEO_DRIVER_X11
 
+#include <fcntl.h>
 #include <unistd.h> // For getpid() and readlink()
 
 #include "../../core/linux/SDL_system_theme.h"
@@ -74,16 +75,36 @@ static void X11_DeleteDevice(SDL_VideoDevice *device)
     if (data->display) {
         X11_XCloseDisplay(data->display);
     }
-    if (data->request_display) {
-        X11_XCloseDisplay(data->request_display);
-    }
     X11_XSetErrorHandler(prev_handler);
+
+    if (data->wakeup_pipe[0] >= 0) {
+        close(data->wakeup_pipe[0]);
+    }
+    if (data->wakeup_pipe[1] >= 0) {
+        close(data->wakeup_pipe[1]);
+    }
 
     SDL_free(data->windowlist);
     SDL_free(device->internal);
     SDL_free(device);
 
     SDL_X11_UnloadSymbols();
+}
+
+static bool X11_CreateWakeupPipe(int fds[2])
+{
+    int i;
+
+    if (pipe(fds) < 0) {
+        fds[0] = fds[1] = -1;
+        return false;
+    }
+
+    for (i = 0; i < 2; ++i) {
+        fcntl(fds[i], F_SETFD, fcntl(fds[i], F_GETFD) | FD_CLOEXEC);
+        fcntl(fds[i], F_SETFL, fcntl(fds[i], F_GETFL) | O_NONBLOCK);
+    }
+    return true;
 }
 
 static bool X11_IsXWayland(Display *d)
@@ -152,8 +173,7 @@ static SDL_VideoDevice *X11_CreateDevice(void)
 #endif // SDL_VIDEO_DRIVER_X11_XFIXES
 
     data->display = x11_display;
-    data->request_display = X11_XOpenDisplay(display);
-    if (!data->request_display) {
+    if (!X11_CreateWakeupPipe(data->wakeup_pipe)) {
         X11_XCloseDisplay(data->display);
         SDL_free(device->internal);
         SDL_free(device);
@@ -433,7 +453,6 @@ static bool X11_VideoInit(SDL_VideoDevice *_this)
     GET_ATOM(_NET_WM_USER_TIME);
     GET_ATOM(_NET_ACTIVE_WINDOW);
     GET_ATOM(_NET_FRAME_EXTENTS);
-    GET_ATOM(_SDL_WAKEUP);
     GET_ATOM(UTF8_STRING);
     GET_ATOM(PRIMARY);
     GET_ATOM(CLIPBOARD);

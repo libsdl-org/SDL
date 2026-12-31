@@ -2372,21 +2372,19 @@ static bool X11_PollEvent(Display *display, XEvent *event)
 void X11_SendWakeupEvent(SDL_VideoDevice *_this, SDL_Window *window)
 {
     SDL_VideoData *data = _this->internal;
-    Display *req_display = data->request_display;
-    Window xwindow = window->internal->xwindow;
-    XClientMessageEvent event;
+    const char byte = 0;
 
-    SDL_zero(event);
-    event.type = ClientMessage;
-    event.display = req_display;
-    event.send_event = True;
-    event.message_type = data->atoms._SDL_WAKEUP;
-    event.format = 8;
+    if (write(data->wakeup_pipe[1], &byte, 1) < 0) {
+        // The pipe is full, so a wakeup is already pending
+    }
+}
 
-    X11_XSendEvent(req_display, xwindow, False, NoEventMask, (XEvent *)&event);
-    /* XSendEvent returns a status and it could be BadValue or BadWindow. If an
-      error happens it is an SDL's internal error and there is nothing we can do here. */
-    X11_XFlush(req_display);
+static void X11_DrainWakeupPipe(SDL_VideoData *data)
+{
+    char buf[64];
+
+    while (read(data->wakeup_pipe[0], buf, sizeof(buf)) > 0) {
+    }
 }
 
 int X11_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS)
@@ -2406,11 +2404,13 @@ int X11_WaitEventTimeout(SDL_VideoDevice *_this, Sint64 timeoutNS)
         return 0;
     } else {
         // Use SDL_IOR_NO_RETRY to ensure SIGINT will break us out of our wait
-        int err = SDL_IOReady(ConnectionNumber(display), SDL_IOR_READ | SDL_IOR_NO_RETRY, timeoutNS);
+        const int fds[2] = { ConnectionNumber(display), videodata->wakeup_pipe[0] };
+        int err = SDL_IOReadyMultiple(fds, SDL_arraysize(fds), SDL_IOR_READ | SDL_IOR_NO_RETRY, timeoutNS);
         if (err > 0) {
+            X11_DrainWakeupPipe(videodata);
             if (!X11_PollEvent(display, &xevent)) {
-                /* Someone may have beat us to reading the fd. Return 1 here to
-                 * trigger the normal spurious wakeup logic in the event core. */
+                /* Someone may have beat us to reading the fd, or this is a wakeup.
+                 * Return 1 here to trigger the normal spurious wakeup logic in the event core. */
                 return 1;
             }
         } else if (err == 0) {

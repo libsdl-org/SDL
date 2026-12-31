@@ -30,25 +30,29 @@
 #include <time.h>
 #endif
 
-int SDL_IOReady(int fd, int flags, Sint64 timeoutNS)
+int SDL_IOReadyMultiple(const int *fds, int numfds, int flags, Sint64 timeoutNS)
 {
+    struct pollfd info[2];
     int result;
+    int i;
 
     SDL_assert(flags & (SDL_IOR_READ | SDL_IOR_WRITE));
+    SDL_assert(numfds > 0 && numfds <= SDL_arraysize(info));
+
+    for (i = 0; i < numfds; ++i) {
+        info[i].fd = fds[i];
+        info[i].events = 0;
+        info[i].revents = 0;
+        if (flags & SDL_IOR_READ) {
+            info[i].events |= POLLIN | POLLPRI;
+        }
+        if (flags & SDL_IOR_WRITE) {
+            info[i].events |= POLLOUT;
+        }
+    }
 
     // Note: We don't bother to account for elapsed time if we get EINTR
     do {
-        struct pollfd info;
-
-        info.fd = fd;
-        info.events = 0;
-        if (flags & SDL_IOR_READ) {
-            info.events |= POLLIN | POLLPRI;
-        }
-        if (flags & SDL_IOR_WRITE) {
-            info.events |= POLLOUT;
-        }
-
 #ifdef HAVE_PPOLL
         struct timespec *timeout = NULL;
         struct timespec ts;
@@ -59,7 +63,7 @@ int SDL_IOReady(int fd, int flags, Sint64 timeoutNS)
             timeout = &ts;
         }
 
-        result = ppoll(&info, 1, timeout, NULL);
+        result = ppoll(info, numfds, timeout, NULL);
 #else
         int timeoutMS;
 
@@ -70,9 +74,14 @@ int SDL_IOReady(int fd, int flags, Sint64 timeoutNS)
         } else {
             timeoutMS = -1;
         }
-        result = poll(&info, 1, timeoutMS);
+        result = poll(info, numfds, timeoutMS);
 #endif
     } while (result < 0 && errno == EINTR && !(flags & SDL_IOR_NO_RETRY));
 
     return result;
+}
+
+int SDL_IOReady(int fd, int flags, Sint64 timeoutNS)
+{
+    return SDL_IOReadyMultiple(&fd, 1, flags, timeoutNS);
 }
