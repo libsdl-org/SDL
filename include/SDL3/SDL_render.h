@@ -3455,7 +3455,8 @@ extern SDL_DECLSPEC bool SDLCALL SDL_SetGPURenderState(SDL_Renderer *renderer, S
  * Get the current custom GPU render state.
  *
  * \param renderer the renderer to query.
- * \returns the current custom GPU render state, or NULL if there is no current custom state.
+ * \returns the current custom GPU render state, or NULL if there is no
+ *          current custom state.
  *
  * \threadsafety This function should be called on the thread that created the
  *               renderer.
