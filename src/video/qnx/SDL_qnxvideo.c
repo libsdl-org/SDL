@@ -67,16 +67,16 @@ static bool QNX_VideoInit(SDL_VideoDevice *_this)
     }
 
     if (screen_create_context(&context, 0) < 0) {
-        return false;
+        return SDL_SetError("screen_create_context() failed");
     }
 
     if (screen_create_event(&event) < 0) {
-        return false;
+        return SDL_SetError("screen_create_event() failed");
     }
 
     /* start with no displays and increment as attached displays are found */
     if (screen_get_context_property_iv(context, SCREEN_PROPERTY_DISPLAY_COUNT, &display_count) < 0) {
-        return false;
+        return SDL_SetError("screen_get_context_property_iv(SCREEN_PROPERTY_DISPLAY_COUNT) failed");
     }
 
     screen_display = SDL_calloc(display_count, sizeof(screen_display_t));
@@ -85,6 +85,8 @@ static bool QNX_VideoInit(SDL_VideoDevice *_this)
     }
 
     if (screen_get_context_property_pv(context, SCREEN_PROPERTY_DISPLAYS, (void **)screen_display) < 0) {
+        SDL_SetError("screen_get_context_property_pv(SCREEN_PROPERTY_DISPLAYS) failed");
+        SDL_free(screen_display);
         return false;
     }
 
@@ -92,6 +94,7 @@ static bool QNX_VideoInit(SDL_VideoDevice *_this)
     for (index = 0; index < display_count; index++) {
         active = 0;
         if (screen_get_display_property_iv(screen_display[index], SCREEN_PROPERTY_ATTACHED, &active) < 0) {
+            SDL_SetError("screen_get_display_property_iv(SCREEN_PROPERTY_ATTACHED) failed");
             SDL_free(screen_display);
             return false;
         }
@@ -105,6 +108,7 @@ static bool QNX_VideoInit(SDL_VideoDevice *_this)
             SDL_zerop(display_data);
 
             if (screen_get_display_property_iv(screen_display[index], SCREEN_PROPERTY_SIZE, size) < 0) {
+                SDL_SetError("screen_get_display_property_iv(SCREEN_PROPERTY_SIZE) failed");
                 SDL_free(screen_display);
                 SDL_free(display_data);
                 return false;
@@ -202,6 +206,7 @@ static bool QNX_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Pro
 
     // Create a native window.
     if (screen_create_window(&impl->window, context) < 0) {
+        SDL_SetError("screen_create_window() failed");
         goto fail;
     }
 
@@ -212,14 +217,17 @@ static bool QNX_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Pro
     position[1] = window->y;
 
     if (screen_set_window_property_iv(impl->window, SCREEN_PROPERTY_SIZE, size) < 0) {
+        SDL_SetError("screen_set_window_property_iv(SCREEN_PROPERTY_SIZE) failed");
         goto fail;
     }
 
     if (screen_set_window_property_iv(impl->window, SCREEN_PROPERTY_SOURCE_SIZE, size) < 0) {
+        SDL_SetError("screen_set_window_property_iv(SCREEN_PROPERTY_SOURCE_SIZE) failed");
         goto fail;
     }
 
     if (screen_set_window_property_iv(impl->window, SCREEN_PROPERTY_POSITION, position) < 0) {
+        SDL_SetError("screen_set_window_property_iv(SCREEN_PROPERTY_POSITION) failed");
         goto fail;
     }
 
@@ -234,6 +242,7 @@ static bool QNX_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Pro
 
         usage = SCREEN_USAGE_OPENGL_ES2 | SCREEN_USAGE_OPENGL_ES3;
         if (screen_set_window_property_iv(impl->window, SCREEN_PROPERTY_USAGE, &usage) < 0) {
+            SDL_SetError("screen_set_window_property_iv(SCREEN_PROPERTY_USAGE) failed");
             goto fail;
         }
     } else {
@@ -242,6 +251,7 @@ static bool QNX_CreateWindow(SDL_VideoDevice *_this, SDL_Window *window, SDL_Pro
 
     // Create buffer(s).
     if (screen_create_window_buffers(impl->window, numbufs>0?numbufs:1) < 0) {
+        SDL_SetError("screen_create_window_buffers() failed");
         goto fail;
     }
 
@@ -305,43 +315,43 @@ static bool QNX_CreateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window * win
     SDL_WindowData   *impl = (SDL_WindowData *)window->internal;
     screen_buffer_t  *buffer = NULL;
     SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
+    bool result = false;
 
     if (screen_get_window_property_iv(impl->window, SCREEN_PROPERTY_BUFFER_COUNT, &buffer_count) < 0) {
-        SDL_SetError("Failed to get buffer count");
-        goto fail;
+        SDL_SetError("screen_get_window_property_iv(SCREEN_PROPERTY_BUFFER_COUNT) failed");
+        goto done;
     }
 
     // TODO: Can this be cached?
     buffer = SDL_calloc(buffer_count, sizeof(screen_buffer_t));
     if (!buffer) {
-        goto fail;
+        goto done;
     }
 
     // Get a pointer to the buffer's memory.
     if (screen_get_window_property_pv(impl->window, SCREEN_PROPERTY_BUFFERS, (void **)buffer) < 0) {
-        SDL_SetError("Failed to get buffer information");
-        goto fail;
+        SDL_SetError("screen_get_window_property_pv(SCREEN_PROPERTY_BUFFERS) failed");
+        goto done;
     }
 
     if (screen_get_buffer_property_pv(*buffer, SCREEN_PROPERTY_POINTER, pixels) < 0) {
-        SDL_SetError("Failed to get buffer pointer");
-        goto fail;
+        SDL_SetError("screen_get_buffer_property_pv(SCREEN_PROPERTY_POINTER) failed");
+        goto done;
     }
 
     // Set format and pitch.
     if (screen_get_buffer_property_iv(*buffer, SCREEN_PROPERTY_STRIDE, pitch) < 0) {
-        SDL_SetError("Failed to get buffer pitch");
-        goto fail;
+        SDL_SetError("screen_get_buffer_property_iv(SCREEN_PROPERTY_STRIDE) failed");
+        goto done;
     }
 
     *format = display->desktop_mode.format;
 
-    SDL_free(buffer);
-    return true;
+    result = true;
 
-fail:
+done:
     SDL_free(buffer);
-    return false;
+    return result;
 }
 
 /**
@@ -353,53 +363,52 @@ static bool QNX_UpdateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *wind
     int buffer_count, *rects_int = NULL;
     SDL_WindowData   *impl = (SDL_WindowData *)window->internal;
     screen_buffer_t *buffer = NULL;
+    bool result = false;
 
     if (screen_get_window_property_iv(impl->window, SCREEN_PROPERTY_BUFFER_COUNT, &buffer_count) < 0) {
-        SDL_SetError("Failed to get buffer count");
-        goto fail;
+        SDL_SetError("screen_get_window_property_iv(SCREEN_PROPERTY_BUFFER_COUNT) failed");
+        goto done;
     }
 
     buffer = SDL_calloc(buffer_count, sizeof(screen_buffer_t));
     if (!buffer) {
-        goto fail;
+        goto done;
     }
 
     if (screen_get_window_property_pv(impl->window, SCREEN_PROPERTY_BUFFERS, (void **)buffer) < 0) {
-        SDL_SetError("Failed to get buffer information");
-        goto fail;
+        SDL_SetError("screen_get_window_property_pv(SCREEN_PROPERTY_BUFFERS) failed");
+        goto done;
     }
 
-    if(numrects>0){
+    if (numrects > 0) {
         rects_int = SDL_calloc(4*numrects, sizeof(int));
         if (!rects_int) {
-            goto fail;
+            goto done;
         }
 
-        for(int i = 0; i < numrects; i++){
+        for (int i = 0; i < numrects; i++) {
             rects_int[4*i]   = rects[i].x;
             rects_int[4*i+1] = rects[i].y;
             rects_int[4*i+2] = rects[i].w;
             rects_int[4*i+3] = rects[i].h;
         }
 
-        if(screen_post_window(impl->window, buffer[0], numrects, rects_int, 0)) {
-            SDL_SetError("Failed to update screen");
-            goto fail;
+        if (screen_post_window(impl->window, buffer[0], numrects, rects_int, 0)) {
+            SDL_SetError("screen_post_window() failed");
+            goto done;
         }
-        if(screen_flush_context(context, 0)) {
-            SDL_SetError("Failed to flush screen context");
-            goto fail;
+        if (screen_flush_context(context, 0)) {
+            SDL_SetError("screen_flush_context() failed");
+            goto done;
         }
     }
 
-    SDL_free(rects_int);
-    SDL_free(buffer);
-    return true;
+    result = true;
 
-fail:
+done:
     SDL_free(rects_int);
     SDL_free(buffer);
-    return false;
+    return result;
 }
 
 static SDL_FullscreenResult QNX_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen)
@@ -430,14 +439,17 @@ static SDL_FullscreenResult QNX_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_
     }
 
     if (screen_set_window_property_iv(window_data->window, SCREEN_PROPERTY_SIZE, size) < 0) {
+        SDL_SetError("screen_set_window_property_iv(SCREEN_PROPERTY_SIZE) failed");
         return SDL_FULLSCREEN_FAILED;
     }
 
     if (screen_set_window_property_iv(window_data->window, SCREEN_PROPERTY_SOURCE_SIZE, size) < 0) {
+        SDL_SetError("screen_set_window_property_iv(SCREEN_PROPERTY_SOURCE_SIZE) failed");
         return SDL_FULLSCREEN_FAILED;
     }
 
     if (screen_set_window_property_iv(window_data->window, SCREEN_PROPERTY_POSITION, position) < 0) {
+        SDL_SetError("screen_set_window_property_iv(SCREEN_PROPERTY_POSITION) failed");
         return SDL_FULLSCREEN_FAILED;
     }
 
