@@ -160,8 +160,9 @@ void DOSVESA_InvalidateCachedFramebuffer(void)
     fb_state.vram_ptr = NULL;
     fb_state.vram_phys = 0;
     fb_state.use_dosmemput = false;
-    // Clear the LFB surface pointer so UpdateWindowFramebuffer won't try
-    // to blit into VRAM after the DPMI mapping has been freed.
+    // Free the LFB surface so UpdateWindowFramebuffer won't try to blit into
+    // VRAM after the DPMI mapping has been freed.
+    SDL_DestroySurface(fb_state.lfb_surface);
     fb_state.lfb_surface = NULL;
 }
 
@@ -335,7 +336,8 @@ bool DOSVESA_CreateWindowFramebuffer(SDL_VideoDevice *device, SDL_Window *window
                 fb_state.banked_multibank = false;
             } else {
                 // No usable VRAM path. Shouldn't happen, but bail out.
-                SDL_DestroySurface(surface);
+                // The window property owns the surface, so clear it rather than destroying it directly.
+                SDL_ClearProperty(SDL_GetWindowProperties(window), DOS_SURFACE);
                 return CreateNormalFramebuffer(device, window, format, pixels, pitch);
             }
             *format = surface_format;
@@ -968,6 +970,7 @@ void DOSVESA_DestroyWindowFramebuffer(SDL_VideoDevice *device, SDL_Window *windo
     // setting a new mode, and the LFB surface's pixels pointer may be stale
     // if the DPMI mapping was freed before this function is called.
     (void)device;
+    SDL_DestroySurface(fb_state.lfb_surface);
     SDL_zero(fb_state);
     SDL_ClearProperty(SDL_GetWindowProperties(window), DOS_SURFACE);
 }
