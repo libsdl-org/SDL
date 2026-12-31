@@ -154,6 +154,8 @@ XR_ENUM_STR(XrResult);
     _(XR_ERROR_RENDER_MODEL_ASSET_UNAVAILABLE_EXT, -1000300001) \
     _(XR_ERROR_RENDER_MODEL_GLTF_EXTENSION_REQUIRED_EXT, -1000300002) \
     _(XR_ERROR_NOT_INTERACTION_RENDER_MODEL_EXT, -1000301000) \
+    _(XR_ERROR_IMAGE_TARGET_TRACKING_MODE_UNSUPPORTED_QCOM, -1000303000) \
+    _(XR_ERROR_IMAGE_TARGET_FORMAT_UNSUPPORTED_QCOM, -1000303001) \
     _(XR_ERROR_HINT_ALREADY_SET_QCOM, -1000306000) \
     _(XR_ERROR_NOT_AN_ANCHOR_HTC, -1000319000) \
     _(XR_ERROR_SPATIAL_ENTITY_ID_INVALID_BD, -1000389000) \
@@ -197,6 +199,9 @@ XR_ENUM_STR(XrResult);
     _(XR_ERROR_SPATIAL_COMPONENT_UNSUPPORTED_FOR_CAPABILITY_EXT, -1000740004) \
     _(XR_ERROR_SPATIAL_CAPABILITY_CONFIGURATION_INVALID_EXT, -1000740005) \
     _(XR_ERROR_SPATIAL_COMPONENT_NOT_ENABLED_EXT, -1000740006) \
+    _(XR_ERROR_PLATFORM_ACCOUNT_NOT_SIGNED_IN_BD, -1000750000) \
+    _(XR_ERROR_PLATFORM_AUTHORIZATION_REQUIRED_BD, -1000750001) \
+    _(XR_ERROR_PLATFORM_IDENTITY_INVALIDATED_BD, -1000750002) \
     _(XR_ERROR_CAMERA_UNAVAILABLE_BD, -1000755000) \
     _(XR_ERROR_CAMERA_OCCUPIED_BD, -1000755001) \
     _(XR_ERROR_CAMERA_CAPTURE_SESSION_CAPTURING_BD, -1000755002) \
@@ -590,6 +595,12 @@ XR_ENUM_STR(XrResult);
     _(XR_TYPE_FACE_TRACKER_CREATE_INFO2_FB, 1000287014) \
     _(XR_TYPE_FACE_EXPRESSION_INFO2_FB, 1000287015) \
     _(XR_TYPE_FACE_EXPRESSION_WEIGHTS2_FB, 1000287016) \
+    _(XR_TYPE_DYNAMIC_OBJECT_TRACKER_CREATE_INFO_META, 1000288001) \
+    _(XR_TYPE_DYNAMIC_OBJECT_TRACKED_CLASSES_SET_INFO_META, 1000288002) \
+    _(XR_TYPE_DYNAMIC_OBJECT_DATA_META, 1000288003) \
+    _(XR_TYPE_EVENT_DATA_DYNAMIC_OBJECT_TRACKER_CREATE_RESULT_META, 1000288004) \
+    _(XR_TYPE_EVENT_DATA_DYNAMIC_OBJECT_SET_TRACKED_CLASSES_RESULT_META, 1000288005) \
+    _(XR_TYPE_SYSTEM_DYNAMIC_OBJECT_TRACKER_PROPERTIES_META, 1000288006) \
     _(XR_TYPE_SYSTEM_SPATIAL_ENTITY_SHARING_PROPERTIES_META, 1000290000) \
     _(XR_TYPE_SHARE_SPACES_INFO_META, 1000290001) \
     _(XR_TYPE_EVENT_DATA_SHARE_SPACES_COMPLETE_META, 1000290002) \
@@ -617,6 +628,13 @@ XR_ENUM_STR(XrResult);
     _(XR_TYPE_INTERACTION_RENDER_MODEL_SUBACTION_PATH_INFO_EXT, 1000301001) \
     _(XR_TYPE_EVENT_DATA_INTERACTION_RENDER_MODELS_CHANGED_EXT, 1000301002) \
     _(XR_TYPE_INTERACTION_RENDER_MODEL_TOP_LEVEL_USER_PATH_GET_INFO_EXT, 1000301003) \
+    _(XR_TYPE_SYSTEM_IMAGE_TRACKING_PROPERTIES_QCOM, 1000303000) \
+    _(XR_TYPE_IMAGE_TARGET_DESCRIPTOR_QCOM, 1000303003) \
+    _(XR_TYPE_IMAGE_TRACKER_CREATE_INFO_QCOM, 1000303004) \
+    _(XR_TYPE_TRACKED_IMAGES_LOCATE_INFO_QCOM, 1000303006) \
+    _(XR_TYPE_TRACKED_IMAGE_LOCATIONS_QCOM, 1000303009) \
+    _(XR_TYPE_TRACKED_IMAGE_VELOCITIES_QCOM, 1000303010) \
+    _(XR_TYPE_IMAGE_TARGET_TRACKING_MODE_INFO_QCOM, 1000303011) \
     _(XR_TYPE_PASSTHROUGH_CREATE_INFO_HTC, 1000317001) \
     _(XR_TYPE_PASSTHROUGH_COLOR_HTC, 1000317002) \
     _(XR_TYPE_PASSTHROUGH_MESH_TRANSFORM_INFO_HTC, 1000317003) \
@@ -793,6 +811,7 @@ XR_ENUM_STR(XrResult);
     _(XR_TYPE_SHARE_SPACES_RECIPIENT_GROUPS_META, 1000572000) \
     _(XR_TYPE_SPACE_GROUP_UUID_FILTER_INFO_META, 1000572001) \
     _(XR_TYPE_SYSTEM_SPATIAL_ENTITY_GROUP_SHARING_PROPERTIES_META, 1000572100) \
+    _(XR_TYPE_SYSTEM_DYNAMIC_OBJECT_KEYBOARD_PROPERTIES_META, 1000587001) \
     _(XR_TYPE_SYSTEM_ENVIRONMENT_RAYCAST_PROPERTIES_META, 1000592000) \
     _(XR_TYPE_ENVIRONMENT_RAYCASTER_CREATE_INFO_META, 1000592001) \
     _(XR_TYPE_ENVIRONMENT_RAYCASTER_CREATE_COMPLETION_META, 1000592002) \
@@ -813,6 +832,8 @@ XR_ENUM_STR(XrResult);
     _(XR_TYPE_ANCHOR_SHARING_INFO_ANDROID, 1000701000) \
     _(XR_TYPE_ANCHOR_SHARING_TOKEN_ANDROID, 1000701001) \
     _(XR_TYPE_SYSTEM_ANCHOR_SHARING_EXPORT_PROPERTIES_ANDROID, 1000701002) \
+    _(XR_TYPE_FACE_TRACKING_DATA_SOURCE_INFO_ANDROID, 1000706000) \
+    _(XR_TYPE_FACE_TRACKING_DATA_SOURCE_STATE_ANDROID, 1000706001) \
     _(XR_TYPE_SYSTEM_MARKER_TRACKING_PROPERTIES_ANDROID, 1000707000) \
     _(XR_TYPE_TRACKABLE_MARKER_CONFIGURATION_ANDROID, 1000707001) \
     _(XR_TYPE_TRACKABLE_MARKER_ANDROID, 1000707002) \
@@ -832,6 +853,9 @@ XR_ENUM_STR(XrResult);
     _(XR_TYPE_SCENE_MESH_SNAPSHOT_CREATION_RESULT_ANDROID, 1000718003) \
     _(XR_TYPE_SCENE_SUBMESH_STATE_ANDROID, 1000718004) \
     _(XR_TYPE_SCENE_SUBMESH_DATA_ANDROID, 1000718005) \
+    _(XR_TYPE_SYSTEM_CUBEMAP_LIGHT_ESTIMATION_PROPERTIES_ANDROID, 1000721000) \
+    _(XR_TYPE_CUBEMAP_LIGHT_ESTIMATOR_CREATE_INFO_ANDROID, 1000721001) \
+    _(XR_TYPE_CUBEMAP_LIGHTING_DATA_ANDROID, 1000721002) \
     _(XR_TYPE_SPATIAL_CAPABILITY_COMPONENT_TYPES_EXT, 1000740000) \
     _(XR_TYPE_SPATIAL_CONTEXT_CREATE_INFO_EXT, 1000740001) \
     _(XR_TYPE_CREATE_SPATIAL_CONTEXT_COMPLETION_EXT, 1000740002) \
@@ -875,6 +899,11 @@ XR_ENUM_STR(XrResult);
     _(XR_TYPE_SENSE_DATA_FILTER_DYNAMIC_OBJECT_TYPE_BD, 1000746004) \
     _(XR_TYPE_SYSTEM_DYNAMIC_OBJECT_KEYBOARD_PROPERTIES_BD, 1000747000) \
     _(XR_TYPE_SYSTEM_DYNAMIC_OBJECT_MOUSE_PROPERTIES_BD, 1000748000) \
+    _(XR_TYPE_PLATFORM_IDENTITY_REQUEST_INFO_BD, 1000750000) \
+    _(XR_TYPE_PLATFORM_AUTHORIZATION_REQUEST_INFO_BD, 1000750001) \
+    _(XR_TYPE_PLATFORM_AUTHORIZATION_REQUEST_COMPLETION_BD, 1000750004) \
+    _(XR_TYPE_EVENT_DATA_PLATFORM_AUTHORIZATION_STATE_BD, 1000750002) \
+    _(XR_TYPE_EVENT_DATA_PLATFORM_IDENTITY_INVALIDATED_BD, 1000750003) \
     _(XR_TYPE_AVAILABLE_CAMERAS_ENUMERATE_INFO_BD, 1000755000) \
     _(XR_TYPE_CAMERA_PROPERTIES_GET_INFO_BD, 1000755001) \
     _(XR_TYPE_CAMERA_PROPERTIES_BD, 1000755002) \
@@ -961,11 +990,15 @@ XR_ENUM_STR(XrResult);
     _(XR_TYPE_SPATIAL_DISCOVERY_UNIQUE_ENTITIES_FILTER_ANDROID, 1000791001) \
     _(XR_TYPE_SPATIAL_COMPONENT_SUBSUMED_BY_LIST_ANDROID, 1000791002) \
     _(XR_TYPE_SPATIAL_ANCHOR_SPACE_FROM_ID_CREATE_INFO_ANDROID, 1000795000) \
+    _(XR_TYPE_SYSTEM_GLOBAL_DIMMING_PROPERTIES_ANDROID, 1000796000) \
+    _(XR_TYPE_EVENT_DATA_GLOBAL_DIMMING_LEVEL_CHANGED_ANDROID, 1000796001) \
+    _(XR_TYPE_GLOBAL_DIMMING_FRAME_END_INFO_ANDROID, 1000796002) \
     _(XR_TYPE_GEOSPATIAL_ANCHOR_CREATE_INFO_ANDROID, 1000797000) \
     _(XR_TYPE_SURFACE_ANCHOR_CREATE_INFO_ANDROID, 1000797001) \
     _(XR_TYPE_SURFACE_ANCHOR_CREATE_COMPLETION_ANDROID, 1000797002) \
     _(XR_TYPE_SYSTEM_GEOSPATIAL_ANCHOR_PROPERTIES_ANDROID, 1000797003) \
     _(XR_TYPE_GEOSPATIAL_TRACKER_ANCHOR_TRACKING_INFO_ANDROID, 1000797004) \
+    _(XR_TYPE_VIEWPORT_FEATHERING_CONFIG_VIEW_ANDROID, 1000806000) \
     _(XR_TYPE_SPATIAL_CONTAINER_CREATE_INFO_EXT, 1000810000) \
     _(XR_TYPE_SPATIAL_CONTAINER_SPACE_CREATE_INFO_EXT, 1000810001) \
     _(XR_TYPE_EVENT_DATA_SPATIAL_CONTAINER_CLOSED_EXT, 1000810003) \
@@ -1092,10 +1125,12 @@ XR_ENUM_STR(XrResult);
     _(XR_OBJECT_TYPE_SPACE_USER_FB, 1000241000) \
     _(XR_OBJECT_TYPE_PASSTHROUGH_COLOR_LUT_META, 1000266000) \
     _(XR_OBJECT_TYPE_FACE_TRACKER2_FB, 1000287012) \
+    _(XR_OBJECT_TYPE_DYNAMIC_OBJECT_TRACKER_META, 1000288000) \
     _(XR_OBJECT_TYPE_ENVIRONMENT_DEPTH_PROVIDER_META, 1000291000) \
     _(XR_OBJECT_TYPE_ENVIRONMENT_DEPTH_SWAPCHAIN_META, 1000291001) \
     _(XR_OBJECT_TYPE_RENDER_MODEL_EXT, 1000300000) \
     _(XR_OBJECT_TYPE_RENDER_MODEL_ASSET_EXT, 1000300001) \
+    _(XR_OBJECT_TYPE_IMAGE_TRACKER_QCOM, 1000303000) \
     _(XR_OBJECT_TYPE_PASSTHROUGH_HTC, 1000317000) \
     _(XR_OBJECT_TYPE_BODY_TRACKER_HTC, 1000320000) \
     _(XR_OBJECT_TYPE_BODY_TRACKER_BD, 1000385000) \
@@ -1124,6 +1159,7 @@ XR_ENUM_STR(XrResult);
     _(XR_OBJECT_TYPE_SPATIAL_ENTITY_EXT, 1000740000) \
     _(XR_OBJECT_TYPE_SPATIAL_CONTEXT_EXT, 1000740001) \
     _(XR_OBJECT_TYPE_SPATIAL_SNAPSHOT_EXT, 1000740002) \
+    _(XR_OBJECT_TYPE_PLATFORM_IDENTITY_BD, 1000750000) \
     _(XR_OBJECT_TYPE_CAMERA_DEVICE_BD, 1000755000) \
     _(XR_OBJECT_TYPE_CAMERA_CAPTURE_SESSION_BD, 1000755001) \
     _(XR_OBJECT_TYPE_SPATIAL_PERSISTENCE_CONTEXT_EXT, 1000763000) \
@@ -1467,6 +1503,7 @@ XR_ENUM_STR(XrResult);
     _(XR_SPACE_COMPONENT_TYPE_ROOM_LAYOUT_FB, 6) \
     _(XR_SPACE_COMPONENT_TYPE_SPACE_CONTAINER_FB, 7) \
     _(XR_SPACE_COMPONENT_TYPE_TRIANGLE_MESH_META, 1000269000) \
+    _(XR_SPACE_COMPONENT_TYPE_DYNAMIC_OBJECT_DATA_META, 1000288007) \
     _(XR_SPACE_COMPONENT_TYPE_ROOM_MESH_META, 1000553000) \
     _(XR_SPACE_COMPONENT_TYPE_MAX_ENUM_FB, 0x7FFFFFFF)
 
@@ -1609,7 +1646,7 @@ XR_ENUM_STR(XrResult);
 #define XR_LIST_ENUM_XrSceneMarkerQRCodeSymbolTypeMSFT(_) \
     _(XR_SCENE_MARKER_QR_CODE_SYMBOL_TYPE_QR_CODE_MSFT, 1) \
     _(XR_SCENE_MARKER_QR_CODE_SYMBOL_TYPE_MICRO_QR_CODE_MSFT, 2) \
-    _(XR_SCENE_MARKER_QRCODE_SYMBOL_TYPE_MAX_ENUM_MSFT, 0x7FFFFFFF)
+    _(XR_SCENE_MARKER_QR_CODE_SYMBOL_TYPE_MAX_ENUM_MSFT, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrHandForearmJointULTRALEAP(_) \
     _(XR_HAND_FOREARM_JOINT_PALM_ULTRALEAP, 0) \
@@ -1748,7 +1785,7 @@ XR_ENUM_STR(XrResult);
     _(XR_COMPARE_OP_NOT_EQUAL_FB, 5) \
     _(XR_COMPARE_OP_GREATER_OR_EQUAL_FB, 6) \
     _(XR_COMPARE_OP_ALWAYS_FB, 7) \
-    _(XR_COMPARE_OPFB_MAX_ENUM_FB, 0x7FFFFFFF)
+    _(XR_COMPARE_OP_MAX_ENUM_FB, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrLocalDimmingModeMETA(_) \
     _(XR_LOCAL_DIMMING_MODE_OFF_META, 0) \
@@ -1777,7 +1814,7 @@ XR_ENUM_STR(XrResult);
     _(XR_EXTERNAL_CAMERA_ATTACHED_TO_DEVICE_HMD_OCULUS, 1) \
     _(XR_EXTERNAL_CAMERA_ATTACHED_TO_DEVICE_LTOUCH_OCULUS, 2) \
     _(XR_EXTERNAL_CAMERA_ATTACHED_TO_DEVICE_RTOUCH_OCULUS, 3) \
-    _(XR_EXTERNAL_CAMERA_ATTACHED_TODEVICE_MAX_ENUM_OCULUS, 0x7FFFFFFF)
+    _(XR_EXTERNAL_CAMERA_ATTACHED_TO_DEVICE_MAX_ENUM_OCULUS, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrPerformanceMetricsCounterUnitMETA(_) \
     _(XR_PERFORMANCE_METRICS_COUNTER_UNIT_GENERIC_META, 0) \
@@ -1964,25 +2001,42 @@ XR_ENUM_STR(XrResult);
     _(XR_FACE_EXPRESSION2_TONGUE_OUT_FB, 68) \
     _(XR_FACE_EXPRESSION2_TONGUE_RETREAT_FB, 69) \
     _(XR_FACE_EXPRESSION2_COUNT_FB, 70) \
-    _(XR_FACE_EXPRESSION_2FB_MAX_ENUM_FB, 0x7FFFFFFF)
+    _(XR_FACE_EXPRESSION2_MAX_ENUM_FB, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrFaceExpressionSet2FB(_) \
     _(XR_FACE_EXPRESSION_SET2_DEFAULT_FB, 0) \
-    _(XR_FACE_EXPRESSION_SET_2FB_MAX_ENUM_FB, 0x7FFFFFFF)
+    _(XR_FACE_EXPRESSION_SET2_MAX_ENUM_FB, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrFaceTrackingDataSource2FB(_) \
     _(XR_FACE_TRACKING_DATA_SOURCE2_VISUAL_FB, 0) \
     _(XR_FACE_TRACKING_DATA_SOURCE2_AUDIO_FB, 1) \
-    _(XR_FACE_TRACKING_DATA_SOURCE_2FB_MAX_ENUM_FB, 0x7FFFFFFF)
+    _(XR_FACE_TRACKING_DATA_SOURCE2_MAX_ENUM_FB, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrFaceConfidence2FB(_) \
     _(XR_FACE_CONFIDENCE2_LOWER_FACE_FB, 0) \
     _(XR_FACE_CONFIDENCE2_UPPER_FACE_FB, 1) \
     _(XR_FACE_CONFIDENCE2_COUNT_FB, 2) \
-    _(XR_FACE_CONFIDENCE_2FB_MAX_ENUM_FB, 0x7FFFFFFF)
+    _(XR_FACE_CONFIDENCE2_MAX_ENUM_FB, 0x7FFFFFFF)
+
+#define XR_LIST_ENUM_XrDynamicObjectClassMETA(_) \
+    _(XR_DYNAMIC_OBJECT_CLASS_KEYBOARD_META, 1000587000) \
+    _(XR_DYNAMIC_OBJECT_CLASS_MAX_ENUM_META, 0x7FFFFFFF)
+
+#define XR_LIST_ENUM_XrImageTargetFormatQCOM(_) \
+    _(XR_IMAGE_TARGET_FORMAT_PNG_QCOM, 0) \
+    _(XR_IMAGE_TARGET_FORMAT_JPEG_QCOM, 1) \
+    _(XR_IMAGE_TARGET_FORMAT_MAX_ENUM_QCOM, 0x7FFFFFFF)
+
+#define XR_LIST_ENUM_XrImageTargetTrackingModeQCOM(_) \
+    _(XR_IMAGE_TARGET_TRACKING_MODE_DYNAMIC_QCOM, 0) \
+    _(XR_IMAGE_TARGET_TRACKING_MODE_STATIC_QCOM, 1) \
+    _(XR_IMAGE_TARGET_TRACKING_MODE_ADAPTIVE_QCOM, 2) \
+    _(XR_IMAGE_TARGET_TRACKING_MODE_DISABLED_QCOM, 3) \
+    _(XR_IMAGE_TARGET_TRACKING_MODE_MAX_ENUM_QCOM, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrTrackingOptimizationSettingsDomainQCOM(_) \
     _(XR_TRACKING_OPTIMIZATION_SETTINGS_DOMAIN_ALL_QCOM, 1) \
+    _(XR_TRACKING_OPTIMIZATION_SETTINGS_DOMAIN_IMAGE_TRACKING_QCOM, 1000303000) \
     _(XR_TRACKING_OPTIMIZATION_SETTINGS_DOMAIN_MAX_ENUM_QCOM, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrTrackingOptimizationSettingsHintQCOM(_) \
@@ -2752,6 +2806,12 @@ XR_ENUM_STR(XrResult);
     _(XR_SPHERICAL_HARMONICS_KIND_AMBIENT_ANDROID, 1) \
     _(XR_SPHERICAL_HARMONICS_KIND_MAX_ENUM_ANDROID, 0x7FFFFFFF)
 
+#define XR_LIST_ENUM_XrFaceTrackingDataSourceANDROID(_) \
+    _(XR_FACE_TRACKING_DATA_SOURCE_IMAGE_ANDROID, 1) \
+    _(XR_FACE_TRACKING_DATA_SOURCE_AUDIO_ANDROID, 2) \
+    _(XR_FACE_TRACKING_DATA_SOURCE_MULTIMODAL_ANDROID, 3) \
+    _(XR_FACE_TRACKING_DATA_SOURCE_MAX_ENUM_ANDROID, 0x7FFFFFFF)
+
 #define XR_LIST_ENUM_XrTrackableMarkerTrackingModeANDROID(_) \
     _(XR_TRACKABLE_MARKER_TRACKING_MODE_DYNAMIC_ANDROID, 0) \
     _(XR_TRACKABLE_MARKER_TRACKING_MODE_STATIC_ANDROID, 1) \
@@ -2783,7 +2843,7 @@ XR_ENUM_STR(XrResult);
 #define XR_LIST_ENUM_XrQrCodeTrackingModeANDROID(_) \
     _(XR_QR_CODE_TRACKING_MODE_DYNAMIC_ANDROID, 0) \
     _(XR_QR_CODE_TRACKING_MODE_STATIC_ANDROID, 1) \
-    _(XR_QRCODE_TRACKING_MODE_MAX_ENUM_ANDROID, 0x7FFFFFFF)
+    _(XR_QR_CODE_TRACKING_MODE_MAX_ENUM_ANDROID, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrTrackableImageTrackingModeANDROID(_) \
     _(XR_TRACKABLE_IMAGE_TRACKING_MODE_DYNAMIC_ANDROID, 1) \
@@ -2813,6 +2873,12 @@ XR_ENUM_STR(XrResult);
     _(XR_SCENE_MESH_SEMANTIC_LABEL_WALL_ANDROID, 3) \
     _(XR_SCENE_MESH_SEMANTIC_LABEL_TABLE_ANDROID, 4) \
     _(XR_SCENE_MESH_SEMANTIC_LABEL_MAX_ENUM_ANDROID, 0x7FFFFFFF)
+
+#define XR_LIST_ENUM_XrCubemapLightingColorFormatANDROID(_) \
+    _(XR_CUBEMAP_LIGHTING_COLOR_FORMAT_R32G32B32_SFLOAT_ANDROID, 1) \
+    _(XR_CUBEMAP_LIGHTING_COLOR_FORMAT_R32G32B32A32_SFLOAT_ANDROID, 2) \
+    _(XR_CUBEMAP_LIGHTING_COLOR_FORMAT_R16G16B16A16_SFLOAT_ANDROID, 3) \
+    _(XR_CUBEMAP_LIGHTING_COLOR_FORMAT_MAX_ENUM_ANDROID, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrSpatialCapabilityEXT(_) \
     _(XR_SPATIAL_CAPABILITY_PLANE_TRACKING_EXT, 1000741000) \
@@ -2954,6 +3020,19 @@ XR_ENUM_STR(XrResult);
     _(XR_DYNAMIC_OBJECT_TYPE_MOUSE_BD, 1000748000) \
     _(XR_DYNAMIC_OBJECT_TYPE_MAX_ENUM_BD, 0x7FFFFFFF)
 
+#define XR_LIST_ENUM_XrPlatformAuthorizationStateBD(_) \
+    _(XR_PLATFORM_AUTHORIZATION_STATE_NOT_AUTHORIZED_BD, 0) \
+    _(XR_PLATFORM_AUTHORIZATION_STATE_AUTHORIZED_BD, 1) \
+    _(XR_PLATFORM_AUTHORIZATION_STATE_MAX_ENUM_BD, 0x7FFFFFFF)
+
+#define XR_LIST_ENUM_XrPlatformIdentityInvalidationReasonBD(_) \
+    _(XR_PLATFORM_IDENTITY_INVALIDATION_REASON_UNKNOWN_BD, 0) \
+    _(XR_PLATFORM_IDENTITY_INVALIDATION_REASON_SIGNED_OUT_BD, 1) \
+    _(XR_PLATFORM_IDENTITY_INVALIDATION_REASON_ACCOUNT_CHANGED_BD, 2) \
+    _(XR_PLATFORM_IDENTITY_INVALIDATION_REASON_REAUTH_REQUIRED_BD, 3) \
+    _(XR_PLATFORM_IDENTITY_INVALIDATION_REASON_PLATFORM_POLICY_BD, 4) \
+    _(XR_PLATFORM_IDENTITY_INVALIDATION_REASON_MAX_ENUM_BD, 0x7FFFFFFF)
+
 #define XR_LIST_ENUM_XrCameraPropertyTypeBD(_) \
     _(XR_CAMERA_PROPERTY_TYPE_FACING_BD, 1) \
     _(XR_CAMERA_PROPERTY_TYPE_POSITION_BD, 2) \
@@ -3070,7 +3149,7 @@ XR_ENUM_STR(XrResult);
 #define XR_LIST_ENUM_XrVPSAvailabilityANDROID(_) \
     _(XR_VPS_AVAILABILITY_UNAVAILABLE_ANDROID, 1) \
     _(XR_VPS_AVAILABILITY_AVAILABLE_ANDROID, 2) \
-    _(XR_VPSAVAILABILITY_MAX_ENUM_ANDROID, 0x7FFFFFFF)
+    _(XR_VPS_AVAILABILITY_MAX_ENUM_ANDROID, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrSurfaceAnchorTypeANDROID(_) \
     _(XR_SURFACE_ANCHOR_TYPE_TERRAIN_ANDROID, 1) \
@@ -3099,7 +3178,7 @@ XR_ENUM_STR(XrResult);
     _(XR_SPATIAL_PLANE_SEMANTIC_LABEL2_TABLE_EXT, 5) \
     _(XR_SPATIAL_PLANE_SEMANTIC_LABEL2_DOOR_EXT, 6) \
     _(XR_SPATIAL_PLANE_SEMANTIC_LABEL2_WINDOW_EXT, 7) \
-    _(XR_SPATIAL_PLANE_SEMANTIC_LABEL_2EXT_MAX_ENUM_EXT, 0x7FFFFFFF)
+    _(XR_SPATIAL_PLANE_SEMANTIC_LABEL2_MAX_ENUM_EXT, 0x7FFFFFFF)
 
 #define XR_LIST_ENUM_XrAppConsumedSwapchainKindEXT(_) \
     _(XR_APP_CONSUMED_SWAPCHAIN_KIND_MAX_ENUM_EXT, 0x7FFFFFFF)
@@ -6496,6 +6575,44 @@ XR_ENUM_STR(XrResult);
     _(dataSource) \
     _(time) \
 
+/// Calls your macro with the name of each member of XrSystemDynamicObjectTrackerPropertiesMETA, in order.
+#define XR_LIST_STRUCT_XrSystemDynamicObjectTrackerPropertiesMETA(_) \
+    _(type) \
+    _(next) \
+    _(supportsDynamicObjectTracker) \
+
+/// Calls your macro with the name of each member of XrDynamicObjectTrackerCreateInfoMETA, in order.
+#define XR_LIST_STRUCT_XrDynamicObjectTrackerCreateInfoMETA(_) \
+    _(type) \
+    _(next) \
+
+/// Calls your macro with the name of each member of XrDynamicObjectTrackedClassesSetInfoMETA, in order.
+#define XR_LIST_STRUCT_XrDynamicObjectTrackedClassesSetInfoMETA(_) \
+    _(type) \
+    _(next) \
+    _(classCount) \
+    _(classes) \
+
+/// Calls your macro with the name of each member of XrEventDataDynamicObjectTrackerCreateResultMETA, in order.
+#define XR_LIST_STRUCT_XrEventDataDynamicObjectTrackerCreateResultMETA(_) \
+    _(type) \
+    _(next) \
+    _(handle) \
+    _(result) \
+
+/// Calls your macro with the name of each member of XrEventDataDynamicObjectSetTrackedClassesResultMETA, in order.
+#define XR_LIST_STRUCT_XrEventDataDynamicObjectSetTrackedClassesResultMETA(_) \
+    _(type) \
+    _(next) \
+    _(handle) \
+    _(result) \
+
+/// Calls your macro with the name of each member of XrDynamicObjectDataMETA, in order.
+#define XR_LIST_STRUCT_XrDynamicObjectDataMETA(_) \
+    _(type) \
+    _(next) \
+    _(classType) \
+
 /// Calls your macro with the name of each member of XrSystemSpatialEntitySharingPropertiesMETA, in order.
 #define XR_LIST_STRUCT_XrSystemSpatialEntitySharingPropertiesMETA(_) \
     _(type) \
@@ -6683,6 +6800,74 @@ XR_ENUM_STR(XrResult);
 #define XR_LIST_STRUCT_XrEventDataInteractionRenderModelsChangedEXT(_) \
     _(type) \
     _(next) \
+
+/// Calls your macro with the name of each member of XrSystemImageTrackingPropertiesQCOM, in order.
+#define XR_LIST_STRUCT_XrSystemImageTrackingPropertiesQCOM(_) \
+    _(type) \
+    _(next) \
+    _(supportsImageTracking) \
+    _(defaultTrackingMode) \
+
+/// Calls your macro with the name of each member of XrImageTargetDescriptorQCOM, in order.
+#define XR_LIST_STRUCT_XrImageTargetDescriptorQCOM(_) \
+    _(type) \
+    _(next) \
+    _(height) \
+    _(pixelDimensions) \
+    _(format) \
+    _(bufferSize) \
+    _(buffer) \
+
+/// Calls your macro with the name of each member of XrImageTrackerCreateInfoQCOM, in order.
+#define XR_LIST_STRUCT_XrImageTrackerCreateInfoQCOM(_) \
+    _(type) \
+    _(next) \
+    _(imageTargetDescriptorCount) \
+    _(imageTargetDescriptors) \
+    _(maxTrackedImages) \
+    _(imageTargets) \
+
+/// Calls your macro with the name of each member of XrImageTargetTrackingModeInfoQCOM, in order.
+#define XR_LIST_STRUCT_XrImageTargetTrackingModeInfoQCOM(_) \
+    _(type) \
+    _(next) \
+    _(trackingMode) \
+
+/// Calls your macro with the name of each member of XrTrackedImagesLocateInfoQCOM, in order.
+#define XR_LIST_STRUCT_XrTrackedImagesLocateInfoQCOM(_) \
+    _(type) \
+    _(next) \
+    _(baseSpace) \
+    _(time) \
+
+/// Calls your macro with the name of each member of XrTrackedImageLocationQCOM, in order.
+#define XR_LIST_STRUCT_XrTrackedImageLocationQCOM(_) \
+    _(locationFlags) \
+    _(pose) \
+    _(trackedImage) \
+
+/// Calls your macro with the name of each member of XrTrackedImageVelocityQCOM, in order.
+#define XR_LIST_STRUCT_XrTrackedImageVelocityQCOM(_) \
+    _(velocityFlags) \
+    _(linearVelocity) \
+    _(angularVelocity) \
+    _(trackedImage) \
+
+/// Calls your macro with the name of each member of XrTrackedImageLocationsQCOM, in order.
+#define XR_LIST_STRUCT_XrTrackedImageLocationsQCOM(_) \
+    _(type) \
+    _(next) \
+    _(trackedImageLocationCapacityInput) \
+    _(trackedImageLocationCountOutput) \
+    _(trackedImageLocations) \
+
+/// Calls your macro with the name of each member of XrTrackedImageVelocitiesQCOM, in order.
+#define XR_LIST_STRUCT_XrTrackedImageVelocitiesQCOM(_) \
+    _(type) \
+    _(next) \
+    _(trackedImageVelocityCapacityInput) \
+    _(trackedImageVelocityCountOutput) \
+    _(trackedImageVelocities) \
 
 /// Calls your macro with the name of each member of XrHandGestureQCOM, in order.
 #define XR_LIST_STRUCT_XrHandGestureQCOM(_) \
@@ -8072,6 +8257,12 @@ XR_ENUM_STR(XrResult);
     _(next) \
     _(groupUuid) \
 
+/// Calls your macro with the name of each member of XrSystemDynamicObjectKeyboardPropertiesMETA, in order.
+#define XR_LIST_STRUCT_XrSystemDynamicObjectKeyboardPropertiesMETA(_) \
+    _(type) \
+    _(next) \
+    _(supportsDynamicObjectKeyboard) \
+
 /// Calls your macro with the name of each member of XrSystemEnvironmentRaycastPropertiesMETA, in order.
 #define XR_LIST_STRUCT_XrSystemEnvironmentRaycastPropertiesMETA(_) \
     _(type) \
@@ -8217,6 +8408,19 @@ XR_ENUM_STR(XrResult);
     _(type) \
     _(next) \
     _(supportsAnchorSharingExport) \
+
+/// Calls your macro with the name of each member of XrFaceTrackingDataSourceInfoANDROID, in order.
+#define XR_LIST_STRUCT_XrFaceTrackingDataSourceInfoANDROID(_) \
+    _(type) \
+    _(next) \
+    _(requestedDataSourceCount) \
+    _(requestedDataSources) \
+
+/// Calls your macro with the name of each member of XrFaceTrackingDataSourceStateANDROID, in order.
+#define XR_LIST_STRUCT_XrFaceTrackingDataSourceStateANDROID(_) \
+    _(type) \
+    _(next) \
+    _(dataSource) \
 
 /// Calls your macro with the name of each member of XrSystemMarkerTrackingPropertiesANDROID, in order.
 #define XR_LIST_STRUCT_XrSystemMarkerTrackingPropertiesANDROID(_) \
@@ -8392,6 +8596,35 @@ XR_ENUM_STR(XrResult);
     _(indexCapacityInput) \
     _(indexCountOutput) \
     _(indices) \
+
+/// Calls your macro with the name of each member of XrSystemCubemapLightEstimationPropertiesANDROID, in order.
+#define XR_LIST_STRUCT_XrSystemCubemapLightEstimationPropertiesANDROID(_) \
+    _(type) \
+    _(next) \
+    _(supportsCubemapLightEstimation) \
+
+/// Calls your macro with the name of each member of XrCubemapLightEstimatorCreateInfoANDROID, in order.
+#define XR_LIST_STRUCT_XrCubemapLightEstimatorCreateInfoANDROID(_) \
+    _(type) \
+    _(next) \
+    _(cubemapResolution) \
+    _(colorFormat) \
+    _(reproject) \
+
+/// Calls your macro with the name of each member of XrCubemapLightingDataANDROID, in order.
+#define XR_LIST_STRUCT_XrCubemapLightingDataANDROID(_) \
+    _(type) \
+    _(next) \
+    _(state) \
+    _(imageBufferSize) \
+    _(imageBufferRight) \
+    _(imageBufferLeft) \
+    _(imageBufferTop) \
+    _(imageBufferBottom) \
+    _(imageBufferFront) \
+    _(imageBufferBack) \
+    _(rotation) \
+    _(centerExposureTime) \
 
 /// Calls your macro with the name of each member of XrSpatialCapabilityComponentTypesEXT, in order.
 #define XR_LIST_STRUCT_XrSpatialCapabilityComponentTypesEXT(_) \
@@ -8732,6 +8965,37 @@ XR_ENUM_STR(XrResult);
     _(type) \
     _(next) \
     _(supportsDynamicObjectMouse) \
+
+/// Calls your macro with the name of each member of XrPlatformIdentityRequestInfoBD, in order.
+#define XR_LIST_STRUCT_XrPlatformIdentityRequestInfoBD(_) \
+    _(type) \
+    _(next) \
+
+/// Calls your macro with the name of each member of XrPlatformAuthorizationRequestInfoBD, in order.
+#define XR_LIST_STRUCT_XrPlatformAuthorizationRequestInfoBD(_) \
+    _(type) \
+    _(next) \
+
+/// Calls your macro with the name of each member of XrPlatformAuthorizationRequestCompletionBD, in order.
+#define XR_LIST_STRUCT_XrPlatformAuthorizationRequestCompletionBD(_) \
+    _(type) \
+    _(next) \
+    _(futureResult) \
+    _(state) \
+
+/// Calls your macro with the name of each member of XrEventDataPlatformAuthorizationStateBD, in order.
+#define XR_LIST_STRUCT_XrEventDataPlatformAuthorizationStateBD(_) \
+    _(type) \
+    _(next) \
+    _(identity) \
+    _(state) \
+
+/// Calls your macro with the name of each member of XrEventDataPlatformIdentityInvalidatedBD, in order.
+#define XR_LIST_STRUCT_XrEventDataPlatformIdentityInvalidatedBD(_) \
+    _(type) \
+    _(next) \
+    _(identity) \
+    _(reason) \
 
 /// Calls your macro with the name of each member of XrCameraPropertyBaseHeaderBD, in order.
 #define XR_LIST_STRUCT_XrCameraPropertyBaseHeaderBD(_) \
@@ -9432,6 +9696,24 @@ XR_ENUM_STR(XrResult);
     _(next) \
     _(anchorEntityId) \
 
+/// Calls your macro with the name of each member of XrSystemGlobalDimmingPropertiesANDROID, in order.
+#define XR_LIST_STRUCT_XrSystemGlobalDimmingPropertiesANDROID(_) \
+    _(type) \
+    _(next) \
+    _(supportsGlobalDimming) \
+
+/// Calls your macro with the name of each member of XrEventDataGlobalDimmingLevelChangedANDROID, in order.
+#define XR_LIST_STRUCT_XrEventDataGlobalDimmingLevelChangedANDROID(_) \
+    _(type) \
+    _(next) \
+    _(session) \
+
+/// Calls your macro with the name of each member of XrGlobalDimmingFrameEndInfoANDROID, in order.
+#define XR_LIST_STRUCT_XrGlobalDimmingFrameEndInfoANDROID(_) \
+    _(type) \
+    _(next) \
+    _(globalDimmingLevel) \
+
 /// Calls your macro with the name of each member of XrSystemGeospatialAnchorPropertiesANDROID, in order.
 #define XR_LIST_STRUCT_XrSystemGeospatialAnchorPropertiesANDROID(_) \
     _(type) \
@@ -9468,6 +9750,15 @@ XR_ENUM_STR(XrResult);
     _(next) \
     _(futureResult) \
     _(anchorEntityId) \
+
+/// Calls your macro with the name of each member of XrViewportFeatheringConfigViewANDROID, in order.
+#define XR_LIST_STRUCT_XrViewportFeatheringConfigViewANDROID(_) \
+    _(type) \
+    _(next) \
+    _(insetLeft) \
+    _(insetRight) \
+    _(insetTop) \
+    _(insetBottom) \
 
 /// Calls your macro with the name of each member of XrSessionCreateInfoSpatialContainersEXT, in order.
 #define XR_LIST_STRUCT_XrSessionCreateInfoSpatialContainersEXT(_) \
@@ -10072,6 +10363,12 @@ XR_ENUM_STR(XrResult);
     _(XrFaceTrackerCreateInfo2FB, XR_TYPE_FACE_TRACKER_CREATE_INFO2_FB) \
     _(XrFaceExpressionInfo2FB, XR_TYPE_FACE_EXPRESSION_INFO2_FB) \
     _(XrFaceExpressionWeights2FB, XR_TYPE_FACE_EXPRESSION_WEIGHTS2_FB) \
+    _(XrSystemDynamicObjectTrackerPropertiesMETA, XR_TYPE_SYSTEM_DYNAMIC_OBJECT_TRACKER_PROPERTIES_META) \
+    _(XrDynamicObjectTrackerCreateInfoMETA, XR_TYPE_DYNAMIC_OBJECT_TRACKER_CREATE_INFO_META) \
+    _(XrDynamicObjectTrackedClassesSetInfoMETA, XR_TYPE_DYNAMIC_OBJECT_TRACKED_CLASSES_SET_INFO_META) \
+    _(XrEventDataDynamicObjectTrackerCreateResultMETA, XR_TYPE_EVENT_DATA_DYNAMIC_OBJECT_TRACKER_CREATE_RESULT_META) \
+    _(XrEventDataDynamicObjectSetTrackedClassesResultMETA, XR_TYPE_EVENT_DATA_DYNAMIC_OBJECT_SET_TRACKED_CLASSES_RESULT_META) \
+    _(XrDynamicObjectDataMETA, XR_TYPE_DYNAMIC_OBJECT_DATA_META) \
     _(XrSystemSpatialEntitySharingPropertiesMETA, XR_TYPE_SYSTEM_SPATIAL_ENTITY_SHARING_PROPERTIES_META) \
     _(XrShareSpacesInfoMETA, XR_TYPE_SHARE_SPACES_INFO_META) \
     _(XrEventDataShareSpacesCompleteMETA, XR_TYPE_EVENT_DATA_SHARE_SPACES_COMPLETE_META) \
@@ -10099,6 +10396,13 @@ XR_ENUM_STR(XrResult);
     _(XrInteractionRenderModelSubactionPathInfoEXT, XR_TYPE_INTERACTION_RENDER_MODEL_SUBACTION_PATH_INFO_EXT) \
     _(XrInteractionRenderModelTopLevelUserPathGetInfoEXT, XR_TYPE_INTERACTION_RENDER_MODEL_TOP_LEVEL_USER_PATH_GET_INFO_EXT) \
     _(XrEventDataInteractionRenderModelsChangedEXT, XR_TYPE_EVENT_DATA_INTERACTION_RENDER_MODELS_CHANGED_EXT) \
+    _(XrSystemImageTrackingPropertiesQCOM, XR_TYPE_SYSTEM_IMAGE_TRACKING_PROPERTIES_QCOM) \
+    _(XrImageTargetDescriptorQCOM, XR_TYPE_IMAGE_TARGET_DESCRIPTOR_QCOM) \
+    _(XrImageTrackerCreateInfoQCOM, XR_TYPE_IMAGE_TRACKER_CREATE_INFO_QCOM) \
+    _(XrImageTargetTrackingModeInfoQCOM, XR_TYPE_IMAGE_TARGET_TRACKING_MODE_INFO_QCOM) \
+    _(XrTrackedImagesLocateInfoQCOM, XR_TYPE_TRACKED_IMAGES_LOCATE_INFO_QCOM) \
+    _(XrTrackedImageLocationsQCOM, XR_TYPE_TRACKED_IMAGE_LOCATIONS_QCOM) \
+    _(XrTrackedImageVelocitiesQCOM, XR_TYPE_TRACKED_IMAGE_VELOCITIES_QCOM) \
     _(XrPassthroughCreateInfoHTC, XR_TYPE_PASSTHROUGH_CREATE_INFO_HTC) \
     _(XrPassthroughColorHTC, XR_TYPE_PASSTHROUGH_COLOR_HTC) \
     _(XrPassthroughMeshTransformInfoHTC, XR_TYPE_PASSTHROUGH_MESH_TRANSFORM_INFO_HTC) \
@@ -10278,6 +10582,7 @@ XR_ENUM_STR(XrResult);
     _(XrSystemSpatialEntityGroupSharingPropertiesMETA, XR_TYPE_SYSTEM_SPATIAL_ENTITY_GROUP_SHARING_PROPERTIES_META) \
     _(XrShareSpacesRecipientGroupsMETA, XR_TYPE_SHARE_SPACES_RECIPIENT_GROUPS_META) \
     _(XrSpaceGroupUuidFilterInfoMETA, XR_TYPE_SPACE_GROUP_UUID_FILTER_INFO_META) \
+    _(XrSystemDynamicObjectKeyboardPropertiesMETA, XR_TYPE_SYSTEM_DYNAMIC_OBJECT_KEYBOARD_PROPERTIES_META) \
     _(XrSystemEnvironmentRaycastPropertiesMETA, XR_TYPE_SYSTEM_ENVIRONMENT_RAYCAST_PROPERTIES_META) \
     _(XrEnvironmentRaycasterCreateInfoMETA, XR_TYPE_ENVIRONMENT_RAYCASTER_CREATE_INFO_META) \
     _(XrEnvironmentRaycasterCreateCompletionMETA, XR_TYPE_ENVIRONMENT_RAYCASTER_CREATE_COMPLETION_META) \
@@ -10295,6 +10600,8 @@ XR_ENUM_STR(XrResult);
     _(XrDirectionalLightANDROID, XR_TYPE_DIRECTIONAL_LIGHT_ANDROID) \
     _(XrAmbientLightANDROID, XR_TYPE_AMBIENT_LIGHT_ANDROID) \
     _(XrSphericalHarmonicsANDROID, XR_TYPE_SPHERICAL_HARMONICS_ANDROID) \
+    _(XrFaceTrackingDataSourceInfoANDROID, XR_TYPE_FACE_TRACKING_DATA_SOURCE_INFO_ANDROID) \
+    _(XrFaceTrackingDataSourceStateANDROID, XR_TYPE_FACE_TRACKING_DATA_SOURCE_STATE_ANDROID) \
     _(XrSystemMarkerTrackingPropertiesANDROID, XR_TYPE_SYSTEM_MARKER_TRACKING_PROPERTIES_ANDROID) \
     _(XrTrackableMarkerConfigurationANDROID, XR_TYPE_TRACKABLE_MARKER_CONFIGURATION_ANDROID) \
     _(XrTrackableMarkerANDROID, XR_TYPE_TRACKABLE_MARKER_ANDROID) \
@@ -10314,6 +10621,9 @@ XR_ENUM_STR(XrResult);
     _(XrSceneMeshSnapshotCreationResultANDROID, XR_TYPE_SCENE_MESH_SNAPSHOT_CREATION_RESULT_ANDROID) \
     _(XrSceneSubmeshStateANDROID, XR_TYPE_SCENE_SUBMESH_STATE_ANDROID) \
     _(XrSceneSubmeshDataANDROID, XR_TYPE_SCENE_SUBMESH_DATA_ANDROID) \
+    _(XrSystemCubemapLightEstimationPropertiesANDROID, XR_TYPE_SYSTEM_CUBEMAP_LIGHT_ESTIMATION_PROPERTIES_ANDROID) \
+    _(XrCubemapLightEstimatorCreateInfoANDROID, XR_TYPE_CUBEMAP_LIGHT_ESTIMATOR_CREATE_INFO_ANDROID) \
+    _(XrCubemapLightingDataANDROID, XR_TYPE_CUBEMAP_LIGHTING_DATA_ANDROID) \
     _(XrSpatialCapabilityComponentTypesEXT, XR_TYPE_SPATIAL_CAPABILITY_COMPONENT_TYPES_EXT) \
     _(XrSpatialContextCreateInfoEXT, XR_TYPE_SPATIAL_CONTEXT_CREATE_INFO_EXT) \
     _(XrCreateSpatialContextCompletionEXT, XR_TYPE_CREATE_SPATIAL_CONTEXT_COMPLETION_EXT) \
@@ -10357,6 +10667,11 @@ XR_ENUM_STR(XrResult);
     _(XrSenseDataFilterDynamicObjectTypeBD, XR_TYPE_SENSE_DATA_FILTER_DYNAMIC_OBJECT_TYPE_BD) \
     _(XrSystemDynamicObjectKeyboardPropertiesBD, XR_TYPE_SYSTEM_DYNAMIC_OBJECT_KEYBOARD_PROPERTIES_BD) \
     _(XrSystemDynamicObjectMousePropertiesBD, XR_TYPE_SYSTEM_DYNAMIC_OBJECT_MOUSE_PROPERTIES_BD) \
+    _(XrPlatformIdentityRequestInfoBD, XR_TYPE_PLATFORM_IDENTITY_REQUEST_INFO_BD) \
+    _(XrPlatformAuthorizationRequestInfoBD, XR_TYPE_PLATFORM_AUTHORIZATION_REQUEST_INFO_BD) \
+    _(XrPlatformAuthorizationRequestCompletionBD, XR_TYPE_PLATFORM_AUTHORIZATION_REQUEST_COMPLETION_BD) \
+    _(XrEventDataPlatformAuthorizationStateBD, XR_TYPE_EVENT_DATA_PLATFORM_AUTHORIZATION_STATE_BD) \
+    _(XrEventDataPlatformIdentityInvalidatedBD, XR_TYPE_EVENT_DATA_PLATFORM_IDENTITY_INVALIDATED_BD) \
     _(XrCameraPropertiesBD, XR_TYPE_CAMERA_PROPERTIES_BD) \
     _(XrCameraCapabilitiesBD, XR_TYPE_CAMERA_CAPABILITIES_BD) \
     _(XrAvailableCamerasEnumerateInfoBD, XR_TYPE_AVAILABLE_CAMERAS_ENUMERATE_INFO_BD) \
@@ -10443,11 +10758,15 @@ XR_ENUM_STR(XrResult);
     _(XrSpatialDiscoveryUniqueEntitiesFilterANDROID, XR_TYPE_SPATIAL_DISCOVERY_UNIQUE_ENTITIES_FILTER_ANDROID) \
     _(XrSpatialComponentSubsumedByListANDROID, XR_TYPE_SPATIAL_COMPONENT_SUBSUMED_BY_LIST_ANDROID) \
     _(XrSpatialAnchorSpaceFromIdCreateInfoANDROID, XR_TYPE_SPATIAL_ANCHOR_SPACE_FROM_ID_CREATE_INFO_ANDROID) \
+    _(XrSystemGlobalDimmingPropertiesANDROID, XR_TYPE_SYSTEM_GLOBAL_DIMMING_PROPERTIES_ANDROID) \
+    _(XrEventDataGlobalDimmingLevelChangedANDROID, XR_TYPE_EVENT_DATA_GLOBAL_DIMMING_LEVEL_CHANGED_ANDROID) \
+    _(XrGlobalDimmingFrameEndInfoANDROID, XR_TYPE_GLOBAL_DIMMING_FRAME_END_INFO_ANDROID) \
     _(XrSystemGeospatialAnchorPropertiesANDROID, XR_TYPE_SYSTEM_GEOSPATIAL_ANCHOR_PROPERTIES_ANDROID) \
     _(XrGeospatialTrackerAnchorTrackingInfoANDROID, XR_TYPE_GEOSPATIAL_TRACKER_ANCHOR_TRACKING_INFO_ANDROID) \
     _(XrGeospatialAnchorCreateInfoANDROID, XR_TYPE_GEOSPATIAL_ANCHOR_CREATE_INFO_ANDROID) \
     _(XrSurfaceAnchorCreateInfoANDROID, XR_TYPE_SURFACE_ANCHOR_CREATE_INFO_ANDROID) \
     _(XrSurfaceAnchorCreateCompletionANDROID, XR_TYPE_SURFACE_ANCHOR_CREATE_COMPLETION_ANDROID) \
+    _(XrViewportFeatheringConfigViewANDROID, XR_TYPE_VIEWPORT_FEATHERING_CONFIG_VIEW_ANDROID) \
     _(XrSessionCreateInfoSpatialContainersEXT, XR_TYPE_SESSION_CREATE_INFO_SPATIAL_CONTAINERS_EXT) \
     _(XrSpatialContainerCreateInfoEXT, XR_TYPE_SPATIAL_CONTAINER_CREATE_INFO_EXT) \
     _(XrSpatialContainerSpaceCreateInfoEXT, XR_TYPE_SPATIAL_CONTAINER_SPACE_CREATE_INFO_EXT) \
@@ -10814,12 +11133,14 @@ XR_ENUM_STR(XrResult);
     _(XR_META_body_tracking_calibration, 284) \
     _(XR_META_body_tracking_fidelity, 285) \
     _(XR_FB_face_tracking2, 288) \
+    _(XR_META_dynamic_object_tracker, 289) \
     _(XR_META_spatial_entity_sharing, 291) \
     _(XR_META_environment_depth, 292) \
     _(XR_EXT_uuid, 300) \
     _(XR_EXT_render_model, 301) \
     _(XR_EXT_interaction_render_model, 302) \
     _(XR_EXT_hand_interaction, 303) \
+    _(XR_QCOM_image_tracking, 304) \
     _(XR_QCOM_tracking_optimization_settings, 307) \
     _(XR_QCOM_hand_tracking_gesture, 311) \
     _(XR_HTC_passthrough, 318) \
@@ -10874,6 +11195,7 @@ XR_ENUM_STR(XrResult);
     _(XR_EXT_composition_layer_inverted_alpha, 555) \
     _(XR_META_colocation_discovery, 572) \
     _(XR_META_spatial_entity_group_sharing, 573) \
+    _(XR_META_dynamic_object_keyboard, 588) \
     _(XR_META_environment_raycast, 593) \
     _(XR_META_tile_properties_hint, 610) \
     _(XR_META_hand_tracking_unextrapolated_poses, 694) \
@@ -10882,12 +11204,14 @@ XR_ENUM_STR(XrResult);
     _(XR_ANDROID_light_estimation, 701) \
     _(XR_ANDROID_anchor_sharing_export, 702) \
     _(XR_ANDROID_mouse_interaction, 705) \
+    _(XR_ANDROID_face_tracking_data_source, 707) \
     _(XR_ANDROID_trackables_marker, 708) \
     _(XR_ANDROID_trackables_qr_code, 709) \
     _(XR_ANDROID_trackables_image, 710) \
     _(XR_KHR_maintenance1, 711) \
     _(XR_KHR_generic_controller, 712) \
     _(XR_ANDROID_scene_meshing, 719) \
+    _(XR_ANDROID_light_estimation_cubemap, 722) \
     _(XR_EXT_spatial_entity, 741) \
     _(XR_EXT_spatial_plane_tracking, 742) \
     _(XR_EXT_stationary_reference_space, 743) \
@@ -10898,6 +11222,7 @@ XR_ENUM_STR(XrResult);
     _(XR_BD_dynamic_object_keyboard, 748) \
     _(XR_BD_dynamic_object_mouse, 749) \
     _(XR_BD_motion_tracker, 750) \
+    _(XR_BD_platform_identity_auth, 751) \
     _(XR_BD_camera_image, 756) \
     _(XR_ANDROID_spatial_discovery_bounds, 762) \
     _(XR_EXT_spatial_anchor, 763) \
@@ -10915,7 +11240,9 @@ XR_ENUM_STR(XrResult);
     _(XR_ANDROID_spatial_entity_bound_anchor, 791) \
     _(XR_ANDROID_spatial_component_subsumed_by, 792) \
     _(XR_ANDROID_spatial_anchor_space, 796) \
+    _(XR_ANDROID_global_passthrough_dimming, 797) \
     _(XR_ANDROID_geospatial_anchor, 798) \
+    _(XR_ANDROID_viewport_feathering, 807) \
     _(XR_EXT_spatial_container, 811) \
     _(XR_EXT_spatial_container_self_rendering, 814) \
     _(XR_EXT_interaction_profile_battery_state_display, 837) \
@@ -12298,6 +12625,17 @@ XR_ENUM_STR(XrResult);
     _(GetFaceExpressionWeights2FB, FB_face_tracking2) \
 
 
+/// For every function defined by XR_META_dynamic_object_tracker in this version of the spec,
+/// calls your macro with the function name and extension name.
+/// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
+/// because it is easy to add back but impossible to remove with the preprocessor.
+#define XR_LIST_FUNCTIONS_XR_META_dynamic_object_tracker(_) \
+    _(CreateDynamicObjectTrackerMETA, META_dynamic_object_tracker) \
+    _(DestroyDynamicObjectTrackerMETA, META_dynamic_object_tracker) \
+    _(SetDynamicObjectTrackedClassesMETA, META_dynamic_object_tracker) \
+    _(GetSpaceDynamicObjectDataMETA, META_dynamic_object_tracker) \
+
+
 /// For every function defined by XR_META_spatial_entity_sharing in this version of the spec,
 /// calls your macro with the function name and extension name.
 /// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
@@ -12361,6 +12699,21 @@ XR_ENUM_STR(XrResult);
 /// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
 /// because it is easy to add back but impossible to remove with the preprocessor.
 #define XR_LIST_FUNCTIONS_XR_EXT_hand_interaction(_)
+
+
+/// For every function defined by XR_QCOM_image_tracking in this version of the spec,
+/// calls your macro with the function name and extension name.
+/// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
+/// because it is easy to add back but impossible to remove with the preprocessor.
+#define XR_LIST_FUNCTIONS_XR_QCOM_image_tracking(_) \
+    _(EnumerateImageTargetFormatsQCOM, QCOM_image_tracking) \
+    _(EnumerateImageTargetTrackingModesQCOM, QCOM_image_tracking) \
+    _(CreateImageTrackerQCOM, QCOM_image_tracking) \
+    _(DestroyImageTrackerQCOM, QCOM_image_tracking) \
+    _(LocateTrackedImagesQCOM, QCOM_image_tracking) \
+    _(GetImageTargetFromTrackedImageQCOM, QCOM_image_tracking) \
+    _(SetImageTargetTrackingModeQCOM, QCOM_image_tracking) \
+    _(StopTrackingTrackedImageQCOM, QCOM_image_tracking) \
 
 
 /// For every function defined by XR_QCOM_tracking_optimization_settings in this version of the spec,
@@ -12874,6 +13227,13 @@ XR_ENUM_STR(XrResult);
 #define XR_LIST_FUNCTIONS_XR_META_spatial_entity_group_sharing(_)
 
 
+/// For every function defined by XR_META_dynamic_object_keyboard in this version of the spec,
+/// calls your macro with the function name and extension name.
+/// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
+/// because it is easy to add back but impossible to remove with the preprocessor.
+#define XR_LIST_FUNCTIONS_XR_META_dynamic_object_keyboard(_)
+
+
 /// For every function defined by XR_META_environment_raycast in this version of the spec,
 /// calls your macro with the function name and extension name.
 /// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
@@ -12941,6 +13301,14 @@ XR_ENUM_STR(XrResult);
 #define XR_LIST_FUNCTIONS_XR_ANDROID_mouse_interaction(_)
 
 
+/// For every function defined by XR_ANDROID_face_tracking_data_source in this version of the spec,
+/// calls your macro with the function name and extension name.
+/// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
+/// because it is easy to add back but impossible to remove with the preprocessor.
+#define XR_LIST_FUNCTIONS_XR_ANDROID_face_tracking_data_source(_) \
+    _(EnumerateFaceTrackingDataSourcesANDROID, ANDROID_face_tracking_data_source) \
+
+
 /// For every function defined by XR_ANDROID_trackables_marker in this version of the spec,
 /// calls your macro with the function name and extension name.
 /// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
@@ -12982,6 +13350,15 @@ XR_ENUM_STR(XrResult);
     _(DestroySceneMeshSnapshotANDROID, ANDROID_scene_meshing) \
     _(GetAllSubmeshStatesANDROID, ANDROID_scene_meshing) \
     _(GetSubmeshDataANDROID, ANDROID_scene_meshing) \
+
+
+/// For every function defined by XR_ANDROID_light_estimation_cubemap in this version of the spec,
+/// calls your macro with the function name and extension name.
+/// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
+/// because it is easy to add back but impossible to remove with the preprocessor.
+#define XR_LIST_FUNCTIONS_XR_ANDROID_light_estimation_cubemap(_) \
+    _(EnumerateCubemapLightingResolutionsANDROID, ANDROID_light_estimation_cubemap) \
+    _(EnumerateCubemapLightingColorFormatsANDROID, ANDROID_light_estimation_cubemap) \
 
 
 /// For every function defined by XR_EXT_spatial_entity in this version of the spec,
@@ -13073,6 +13450,17 @@ XR_ENUM_STR(XrResult);
 /// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
 /// because it is easy to add back but impossible to remove with the preprocessor.
 #define XR_LIST_FUNCTIONS_XR_BD_motion_tracker(_)
+
+
+/// For every function defined by XR_BD_platform_identity_auth in this version of the spec,
+/// calls your macro with the function name and extension name.
+/// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
+/// because it is easy to add back but impossible to remove with the preprocessor.
+#define XR_LIST_FUNCTIONS_XR_BD_platform_identity_auth(_) \
+    _(CreatePlatformIdentityBD, BD_platform_identity_auth) \
+    _(RequestPlatformAuthorizationAsyncBD, BD_platform_identity_auth) \
+    _(RequestPlatformAuthorizationCompleteBD, BD_platform_identity_auth) \
+    _(DestroyPlatformIdentityBD, BD_platform_identity_auth) \
 
 
 /// For every function defined by XR_BD_camera_image in this version of the spec,
@@ -13238,6 +13626,15 @@ XR_ENUM_STR(XrResult);
     _(CreateSpatialAnchorSpaceFromIdANDROID, ANDROID_spatial_anchor_space) \
 
 
+/// For every function defined by XR_ANDROID_global_passthrough_dimming in this version of the spec,
+/// calls your macro with the function name and extension name.
+/// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
+/// because it is easy to add back but impossible to remove with the preprocessor.
+#define XR_LIST_FUNCTIONS_XR_ANDROID_global_passthrough_dimming(_) \
+    _(GetGlobalDimmingLevelANDROID, ANDROID_global_passthrough_dimming) \
+    _(EnumerateSupportedGlobalDimmingLevelsANDROID, ANDROID_global_passthrough_dimming) \
+
+
 /// For every function defined by XR_ANDROID_geospatial_anchor in this version of the spec,
 /// calls your macro with the function name and extension name.
 /// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
@@ -13246,6 +13643,13 @@ XR_ENUM_STR(XrResult);
     _(CreateGeospatialAnchorANDROID, ANDROID_geospatial_anchor) \
     _(CreateSurfaceAnchorAsyncANDROID, ANDROID_geospatial_anchor) \
     _(CreateSurfaceAnchorCompleteANDROID, ANDROID_geospatial_anchor) \
+
+
+/// For every function defined by XR_ANDROID_viewport_feathering in this version of the spec,
+/// calls your macro with the function name and extension name.
+/// Trims the leading `xr` from the function name and the leading `XR_` from the feature name,
+/// because it is easy to add back but impossible to remove with the preprocessor.
+#define XR_LIST_FUNCTIONS_XR_ANDROID_viewport_feathering(_)
 
 
 /// For every function defined by XR_EXT_spatial_container in this version of the spec,

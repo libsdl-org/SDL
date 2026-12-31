@@ -362,6 +362,12 @@ This file contains expansion macros (X Macros) for OpenXR structures.
     _avail(XrFaceTrackerCreateInfo2FB, XR_TYPE_FACE_TRACKER_CREATE_INFO2_FB) \
     _avail(XrFaceExpressionInfo2FB, XR_TYPE_FACE_EXPRESSION_INFO2_FB) \
     _avail(XrFaceExpressionWeights2FB, XR_TYPE_FACE_EXPRESSION_WEIGHTS2_FB) \
+    _avail(XrSystemDynamicObjectTrackerPropertiesMETA, XR_TYPE_SYSTEM_DYNAMIC_OBJECT_TRACKER_PROPERTIES_META) \
+    _avail(XrDynamicObjectTrackerCreateInfoMETA, XR_TYPE_DYNAMIC_OBJECT_TRACKER_CREATE_INFO_META) \
+    _avail(XrDynamicObjectTrackedClassesSetInfoMETA, XR_TYPE_DYNAMIC_OBJECT_TRACKED_CLASSES_SET_INFO_META) \
+    _avail(XrEventDataDynamicObjectTrackerCreateResultMETA, XR_TYPE_EVENT_DATA_DYNAMIC_OBJECT_TRACKER_CREATE_RESULT_META) \
+    _avail(XrEventDataDynamicObjectSetTrackedClassesResultMETA, XR_TYPE_EVENT_DATA_DYNAMIC_OBJECT_SET_TRACKED_CLASSES_RESULT_META) \
+    _avail(XrDynamicObjectDataMETA, XR_TYPE_DYNAMIC_OBJECT_DATA_META) \
     _avail(XrSystemSpatialEntitySharingPropertiesMETA, XR_TYPE_SYSTEM_SPATIAL_ENTITY_SHARING_PROPERTIES_META) \
     _avail(XrShareSpacesInfoMETA, XR_TYPE_SHARE_SPACES_INFO_META) \
     _avail(XrEventDataShareSpacesCompleteMETA, XR_TYPE_EVENT_DATA_SHARE_SPACES_COMPLETE_META) \
@@ -389,6 +395,13 @@ This file contains expansion macros (X Macros) for OpenXR structures.
     _avail(XrInteractionRenderModelSubactionPathInfoEXT, XR_TYPE_INTERACTION_RENDER_MODEL_SUBACTION_PATH_INFO_EXT) \
     _avail(XrInteractionRenderModelTopLevelUserPathGetInfoEXT, XR_TYPE_INTERACTION_RENDER_MODEL_TOP_LEVEL_USER_PATH_GET_INFO_EXT) \
     _avail(XrEventDataInteractionRenderModelsChangedEXT, XR_TYPE_EVENT_DATA_INTERACTION_RENDER_MODELS_CHANGED_EXT) \
+    _avail(XrSystemImageTrackingPropertiesQCOM, XR_TYPE_SYSTEM_IMAGE_TRACKING_PROPERTIES_QCOM) \
+    _avail(XrImageTargetDescriptorQCOM, XR_TYPE_IMAGE_TARGET_DESCRIPTOR_QCOM) \
+    _avail(XrImageTrackerCreateInfoQCOM, XR_TYPE_IMAGE_TRACKER_CREATE_INFO_QCOM) \
+    _avail(XrImageTargetTrackingModeInfoQCOM, XR_TYPE_IMAGE_TARGET_TRACKING_MODE_INFO_QCOM) \
+    _avail(XrTrackedImagesLocateInfoQCOM, XR_TYPE_TRACKED_IMAGES_LOCATE_INFO_QCOM) \
+    _avail(XrTrackedImageLocationsQCOM, XR_TYPE_TRACKED_IMAGE_LOCATIONS_QCOM) \
+    _avail(XrTrackedImageVelocitiesQCOM, XR_TYPE_TRACKED_IMAGE_VELOCITIES_QCOM) \
     _avail(XrPassthroughCreateInfoHTC, XR_TYPE_PASSTHROUGH_CREATE_INFO_HTC) \
     _avail(XrPassthroughColorHTC, XR_TYPE_PASSTHROUGH_COLOR_HTC) \
     _avail(XrPassthroughMeshTransformInfoHTC, XR_TYPE_PASSTHROUGH_MESH_TRANSFORM_INFO_HTC) \
@@ -568,6 +581,7 @@ This file contains expansion macros (X Macros) for OpenXR structures.
     _avail(XrSystemSpatialEntityGroupSharingPropertiesMETA, XR_TYPE_SYSTEM_SPATIAL_ENTITY_GROUP_SHARING_PROPERTIES_META) \
     _avail(XrShareSpacesRecipientGroupsMETA, XR_TYPE_SHARE_SPACES_RECIPIENT_GROUPS_META) \
     _avail(XrSpaceGroupUuidFilterInfoMETA, XR_TYPE_SPACE_GROUP_UUID_FILTER_INFO_META) \
+    _avail(XrSystemDynamicObjectKeyboardPropertiesMETA, XR_TYPE_SYSTEM_DYNAMIC_OBJECT_KEYBOARD_PROPERTIES_META) \
     _avail(XrSystemEnvironmentRaycastPropertiesMETA, XR_TYPE_SYSTEM_ENVIRONMENT_RAYCAST_PROPERTIES_META) \
     _avail(XrEnvironmentRaycasterCreateInfoMETA, XR_TYPE_ENVIRONMENT_RAYCASTER_CREATE_INFO_META) \
     _avail(XrEnvironmentRaycasterCreateCompletionMETA, XR_TYPE_ENVIRONMENT_RAYCASTER_CREATE_COMPLETION_META) \
@@ -585,6 +599,8 @@ This file contains expansion macros (X Macros) for OpenXR structures.
     _avail(XrDirectionalLightANDROID, XR_TYPE_DIRECTIONAL_LIGHT_ANDROID) \
     _avail(XrAmbientLightANDROID, XR_TYPE_AMBIENT_LIGHT_ANDROID) \
     _avail(XrSphericalHarmonicsANDROID, XR_TYPE_SPHERICAL_HARMONICS_ANDROID) \
+    _avail(XrFaceTrackingDataSourceInfoANDROID, XR_TYPE_FACE_TRACKING_DATA_SOURCE_INFO_ANDROID) \
+    _avail(XrFaceTrackingDataSourceStateANDROID, XR_TYPE_FACE_TRACKING_DATA_SOURCE_STATE_ANDROID) \
     _avail(XrSystemMarkerTrackingPropertiesANDROID, XR_TYPE_SYSTEM_MARKER_TRACKING_PROPERTIES_ANDROID) \
     _avail(XrTrackableMarkerConfigurationANDROID, XR_TYPE_TRACKABLE_MARKER_CONFIGURATION_ANDROID) \
     _avail(XrTrackableMarkerANDROID, XR_TYPE_TRACKABLE_MARKER_ANDROID) \
@@ -604,6 +620,9 @@ This file contains expansion macros (X Macros) for OpenXR structures.
     _avail(XrSceneMeshSnapshotCreationResultANDROID, XR_TYPE_SCENE_MESH_SNAPSHOT_CREATION_RESULT_ANDROID) \
     _avail(XrSceneSubmeshStateANDROID, XR_TYPE_SCENE_SUBMESH_STATE_ANDROID) \
     _avail(XrSceneSubmeshDataANDROID, XR_TYPE_SCENE_SUBMESH_DATA_ANDROID) \
+    _avail(XrSystemCubemapLightEstimationPropertiesANDROID, XR_TYPE_SYSTEM_CUBEMAP_LIGHT_ESTIMATION_PROPERTIES_ANDROID) \
+    _avail(XrCubemapLightEstimatorCreateInfoANDROID, XR_TYPE_CUBEMAP_LIGHT_ESTIMATOR_CREATE_INFO_ANDROID) \
+    _avail(XrCubemapLightingDataANDROID, XR_TYPE_CUBEMAP_LIGHTING_DATA_ANDROID) \
     _avail(XrSpatialCapabilityComponentTypesEXT, XR_TYPE_SPATIAL_CAPABILITY_COMPONENT_TYPES_EXT) \
     _avail(XrSpatialContextCreateInfoEXT, XR_TYPE_SPATIAL_CONTEXT_CREATE_INFO_EXT) \
     _avail(XrCreateSpatialContextCompletionEXT, XR_TYPE_CREATE_SPATIAL_CONTEXT_COMPLETION_EXT) \
@@ -647,6 +666,11 @@ This file contains expansion macros (X Macros) for OpenXR structures.
     _avail(XrSenseDataFilterDynamicObjectTypeBD, XR_TYPE_SENSE_DATA_FILTER_DYNAMIC_OBJECT_TYPE_BD) \
     _avail(XrSystemDynamicObjectKeyboardPropertiesBD, XR_TYPE_SYSTEM_DYNAMIC_OBJECT_KEYBOARD_PROPERTIES_BD) \
     _avail(XrSystemDynamicObjectMousePropertiesBD, XR_TYPE_SYSTEM_DYNAMIC_OBJECT_MOUSE_PROPERTIES_BD) \
+    _avail(XrPlatformIdentityRequestInfoBD, XR_TYPE_PLATFORM_IDENTITY_REQUEST_INFO_BD) \
+    _avail(XrPlatformAuthorizationRequestInfoBD, XR_TYPE_PLATFORM_AUTHORIZATION_REQUEST_INFO_BD) \
+    _avail(XrPlatformAuthorizationRequestCompletionBD, XR_TYPE_PLATFORM_AUTHORIZATION_REQUEST_COMPLETION_BD) \
+    _avail(XrEventDataPlatformAuthorizationStateBD, XR_TYPE_EVENT_DATA_PLATFORM_AUTHORIZATION_STATE_BD) \
+    _avail(XrEventDataPlatformIdentityInvalidatedBD, XR_TYPE_EVENT_DATA_PLATFORM_IDENTITY_INVALIDATED_BD) \
     _avail(XrCameraPropertiesBD, XR_TYPE_CAMERA_PROPERTIES_BD) \
     _avail(XrCameraCapabilitiesBD, XR_TYPE_CAMERA_CAPABILITIES_BD) \
     _avail(XrAvailableCamerasEnumerateInfoBD, XR_TYPE_AVAILABLE_CAMERAS_ENUMERATE_INFO_BD) \
@@ -733,11 +757,15 @@ This file contains expansion macros (X Macros) for OpenXR structures.
     _avail(XrSpatialDiscoveryUniqueEntitiesFilterANDROID, XR_TYPE_SPATIAL_DISCOVERY_UNIQUE_ENTITIES_FILTER_ANDROID) \
     _avail(XrSpatialComponentSubsumedByListANDROID, XR_TYPE_SPATIAL_COMPONENT_SUBSUMED_BY_LIST_ANDROID) \
     _avail(XrSpatialAnchorSpaceFromIdCreateInfoANDROID, XR_TYPE_SPATIAL_ANCHOR_SPACE_FROM_ID_CREATE_INFO_ANDROID) \
+    _avail(XrSystemGlobalDimmingPropertiesANDROID, XR_TYPE_SYSTEM_GLOBAL_DIMMING_PROPERTIES_ANDROID) \
+    _avail(XrEventDataGlobalDimmingLevelChangedANDROID, XR_TYPE_EVENT_DATA_GLOBAL_DIMMING_LEVEL_CHANGED_ANDROID) \
+    _avail(XrGlobalDimmingFrameEndInfoANDROID, XR_TYPE_GLOBAL_DIMMING_FRAME_END_INFO_ANDROID) \
     _avail(XrSystemGeospatialAnchorPropertiesANDROID, XR_TYPE_SYSTEM_GEOSPATIAL_ANCHOR_PROPERTIES_ANDROID) \
     _avail(XrGeospatialTrackerAnchorTrackingInfoANDROID, XR_TYPE_GEOSPATIAL_TRACKER_ANCHOR_TRACKING_INFO_ANDROID) \
     _avail(XrGeospatialAnchorCreateInfoANDROID, XR_TYPE_GEOSPATIAL_ANCHOR_CREATE_INFO_ANDROID) \
     _avail(XrSurfaceAnchorCreateInfoANDROID, XR_TYPE_SURFACE_ANCHOR_CREATE_INFO_ANDROID) \
     _avail(XrSurfaceAnchorCreateCompletionANDROID, XR_TYPE_SURFACE_ANCHOR_CREATE_COMPLETION_ANDROID) \
+    _avail(XrViewportFeatheringConfigViewANDROID, XR_TYPE_VIEWPORT_FEATHERING_CONFIG_VIEW_ANDROID) \
     _avail(XrSessionCreateInfoSpatialContainersEXT, XR_TYPE_SESSION_CREATE_INFO_SPATIAL_CONTAINERS_EXT) \
     _avail(XrSpatialContainerCreateInfoEXT, XR_TYPE_SPATIAL_CONTAINER_CREATE_INFO_EXT) \
     _avail(XrSpatialContainerSpaceCreateInfoEXT, XR_TYPE_SPATIAL_CONTAINER_SPACE_CREATE_INFO_EXT) \

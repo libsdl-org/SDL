@@ -26,7 +26,7 @@ extern "C" {
     ((((major) & 0xffffULL) << 48) | (((minor) & 0xffffULL) << 32) | ((patch) & 0xffffffffULL))
 
 // OpenXR current version number.
-#define XR_CURRENT_API_VERSION XR_MAKE_VERSION(1, 1, 65)
+#define XR_CURRENT_API_VERSION XR_MAKE_VERSION(1, 1, 67)
 
 // OpenXR 1.0 version number
 #define XR_API_VERSION_1_0 XR_MAKE_VERSION(1, 0, XR_VERSION_PATCH(XR_CURRENT_API_VERSION))
@@ -268,6 +268,8 @@ typedef enum XrResult {
     XR_ERROR_RENDER_MODEL_ASSET_UNAVAILABLE_EXT = -1000300001,
     XR_ERROR_RENDER_MODEL_GLTF_EXTENSION_REQUIRED_EXT = -1000300002,
     XR_ERROR_NOT_INTERACTION_RENDER_MODEL_EXT = -1000301000,
+    XR_ERROR_IMAGE_TARGET_TRACKING_MODE_UNSUPPORTED_QCOM = -1000303000,
+    XR_ERROR_IMAGE_TARGET_FORMAT_UNSUPPORTED_QCOM = -1000303001,
     XR_ERROR_HINT_ALREADY_SET_QCOM = -1000306000,
     XR_ERROR_NOT_AN_ANCHOR_HTC = -1000319000,
     XR_ERROR_SPATIAL_ENTITY_ID_INVALID_BD = -1000389000,
@@ -311,6 +313,9 @@ typedef enum XrResult {
     XR_ERROR_SPATIAL_COMPONENT_UNSUPPORTED_FOR_CAPABILITY_EXT = -1000740004,
     XR_ERROR_SPATIAL_CAPABILITY_CONFIGURATION_INVALID_EXT = -1000740005,
     XR_ERROR_SPATIAL_COMPONENT_NOT_ENABLED_EXT = -1000740006,
+    XR_ERROR_PLATFORM_ACCOUNT_NOT_SIGNED_IN_BD = -1000750000,
+    XR_ERROR_PLATFORM_AUTHORIZATION_REQUIRED_BD = -1000750001,
+    XR_ERROR_PLATFORM_IDENTITY_INVALIDATED_BD = -1000750002,
     XR_ERROR_CAMERA_UNAVAILABLE_BD = -1000755000,
     XR_ERROR_CAMERA_OCCUPIED_BD = -1000755001,
     XR_ERROR_CAMERA_CAPTURE_SESSION_CAPTURING_BD = -1000755002,
@@ -707,6 +712,12 @@ typedef enum XrStructureType {
     XR_TYPE_FACE_TRACKER_CREATE_INFO2_FB = 1000287014,
     XR_TYPE_FACE_EXPRESSION_INFO2_FB = 1000287015,
     XR_TYPE_FACE_EXPRESSION_WEIGHTS2_FB = 1000287016,
+    XR_TYPE_DYNAMIC_OBJECT_TRACKER_CREATE_INFO_META = 1000288001,
+    XR_TYPE_DYNAMIC_OBJECT_TRACKED_CLASSES_SET_INFO_META = 1000288002,
+    XR_TYPE_DYNAMIC_OBJECT_DATA_META = 1000288003,
+    XR_TYPE_EVENT_DATA_DYNAMIC_OBJECT_TRACKER_CREATE_RESULT_META = 1000288004,
+    XR_TYPE_EVENT_DATA_DYNAMIC_OBJECT_SET_TRACKED_CLASSES_RESULT_META = 1000288005,
+    XR_TYPE_SYSTEM_DYNAMIC_OBJECT_TRACKER_PROPERTIES_META = 1000288006,
     XR_TYPE_SYSTEM_SPATIAL_ENTITY_SHARING_PROPERTIES_META = 1000290000,
     XR_TYPE_SHARE_SPACES_INFO_META = 1000290001,
     XR_TYPE_EVENT_DATA_SHARE_SPACES_COMPLETE_META = 1000290002,
@@ -734,6 +745,13 @@ typedef enum XrStructureType {
     XR_TYPE_INTERACTION_RENDER_MODEL_SUBACTION_PATH_INFO_EXT = 1000301001,
     XR_TYPE_EVENT_DATA_INTERACTION_RENDER_MODELS_CHANGED_EXT = 1000301002,
     XR_TYPE_INTERACTION_RENDER_MODEL_TOP_LEVEL_USER_PATH_GET_INFO_EXT = 1000301003,
+    XR_TYPE_SYSTEM_IMAGE_TRACKING_PROPERTIES_QCOM = 1000303000,
+    XR_TYPE_IMAGE_TARGET_DESCRIPTOR_QCOM = 1000303003,
+    XR_TYPE_IMAGE_TRACKER_CREATE_INFO_QCOM = 1000303004,
+    XR_TYPE_TRACKED_IMAGES_LOCATE_INFO_QCOM = 1000303006,
+    XR_TYPE_TRACKED_IMAGE_LOCATIONS_QCOM = 1000303009,
+    XR_TYPE_TRACKED_IMAGE_VELOCITIES_QCOM = 1000303010,
+    XR_TYPE_IMAGE_TARGET_TRACKING_MODE_INFO_QCOM = 1000303011,
     XR_TYPE_PASSTHROUGH_CREATE_INFO_HTC = 1000317001,
     XR_TYPE_PASSTHROUGH_COLOR_HTC = 1000317002,
     XR_TYPE_PASSTHROUGH_MESH_TRANSFORM_INFO_HTC = 1000317003,
@@ -910,6 +928,7 @@ typedef enum XrStructureType {
     XR_TYPE_SHARE_SPACES_RECIPIENT_GROUPS_META = 1000572000,
     XR_TYPE_SPACE_GROUP_UUID_FILTER_INFO_META = 1000572001,
     XR_TYPE_SYSTEM_SPATIAL_ENTITY_GROUP_SHARING_PROPERTIES_META = 1000572100,
+    XR_TYPE_SYSTEM_DYNAMIC_OBJECT_KEYBOARD_PROPERTIES_META = 1000587001,
     XR_TYPE_SYSTEM_ENVIRONMENT_RAYCAST_PROPERTIES_META = 1000592000,
     XR_TYPE_ENVIRONMENT_RAYCASTER_CREATE_INFO_META = 1000592001,
     XR_TYPE_ENVIRONMENT_RAYCASTER_CREATE_COMPLETION_META = 1000592002,
@@ -930,6 +949,8 @@ typedef enum XrStructureType {
     XR_TYPE_ANCHOR_SHARING_INFO_ANDROID = 1000701000,
     XR_TYPE_ANCHOR_SHARING_TOKEN_ANDROID = 1000701001,
     XR_TYPE_SYSTEM_ANCHOR_SHARING_EXPORT_PROPERTIES_ANDROID = 1000701002,
+    XR_TYPE_FACE_TRACKING_DATA_SOURCE_INFO_ANDROID = 1000706000,
+    XR_TYPE_FACE_TRACKING_DATA_SOURCE_STATE_ANDROID = 1000706001,
     XR_TYPE_SYSTEM_MARKER_TRACKING_PROPERTIES_ANDROID = 1000707000,
     XR_TYPE_TRACKABLE_MARKER_CONFIGURATION_ANDROID = 1000707001,
     XR_TYPE_TRACKABLE_MARKER_ANDROID = 1000707002,
@@ -949,6 +970,9 @@ typedef enum XrStructureType {
     XR_TYPE_SCENE_MESH_SNAPSHOT_CREATION_RESULT_ANDROID = 1000718003,
     XR_TYPE_SCENE_SUBMESH_STATE_ANDROID = 1000718004,
     XR_TYPE_SCENE_SUBMESH_DATA_ANDROID = 1000718005,
+    XR_TYPE_SYSTEM_CUBEMAP_LIGHT_ESTIMATION_PROPERTIES_ANDROID = 1000721000,
+    XR_TYPE_CUBEMAP_LIGHT_ESTIMATOR_CREATE_INFO_ANDROID = 1000721001,
+    XR_TYPE_CUBEMAP_LIGHTING_DATA_ANDROID = 1000721002,
     XR_TYPE_SPATIAL_CAPABILITY_COMPONENT_TYPES_EXT = 1000740000,
     XR_TYPE_SPATIAL_CONTEXT_CREATE_INFO_EXT = 1000740001,
     XR_TYPE_CREATE_SPATIAL_CONTEXT_COMPLETION_EXT = 1000740002,
@@ -992,6 +1016,11 @@ typedef enum XrStructureType {
     XR_TYPE_SENSE_DATA_FILTER_DYNAMIC_OBJECT_TYPE_BD = 1000746004,
     XR_TYPE_SYSTEM_DYNAMIC_OBJECT_KEYBOARD_PROPERTIES_BD = 1000747000,
     XR_TYPE_SYSTEM_DYNAMIC_OBJECT_MOUSE_PROPERTIES_BD = 1000748000,
+    XR_TYPE_PLATFORM_IDENTITY_REQUEST_INFO_BD = 1000750000,
+    XR_TYPE_PLATFORM_AUTHORIZATION_REQUEST_INFO_BD = 1000750001,
+    XR_TYPE_PLATFORM_AUTHORIZATION_REQUEST_COMPLETION_BD = 1000750004,
+    XR_TYPE_EVENT_DATA_PLATFORM_AUTHORIZATION_STATE_BD = 1000750002,
+    XR_TYPE_EVENT_DATA_PLATFORM_IDENTITY_INVALIDATED_BD = 1000750003,
     XR_TYPE_AVAILABLE_CAMERAS_ENUMERATE_INFO_BD = 1000755000,
     XR_TYPE_CAMERA_PROPERTIES_GET_INFO_BD = 1000755001,
     XR_TYPE_CAMERA_PROPERTIES_BD = 1000755002,
@@ -1078,11 +1107,15 @@ typedef enum XrStructureType {
     XR_TYPE_SPATIAL_DISCOVERY_UNIQUE_ENTITIES_FILTER_ANDROID = 1000791001,
     XR_TYPE_SPATIAL_COMPONENT_SUBSUMED_BY_LIST_ANDROID = 1000791002,
     XR_TYPE_SPATIAL_ANCHOR_SPACE_FROM_ID_CREATE_INFO_ANDROID = 1000795000,
+    XR_TYPE_SYSTEM_GLOBAL_DIMMING_PROPERTIES_ANDROID = 1000796000,
+    XR_TYPE_EVENT_DATA_GLOBAL_DIMMING_LEVEL_CHANGED_ANDROID = 1000796001,
+    XR_TYPE_GLOBAL_DIMMING_FRAME_END_INFO_ANDROID = 1000796002,
     XR_TYPE_GEOSPATIAL_ANCHOR_CREATE_INFO_ANDROID = 1000797000,
     XR_TYPE_SURFACE_ANCHOR_CREATE_INFO_ANDROID = 1000797001,
     XR_TYPE_SURFACE_ANCHOR_CREATE_COMPLETION_ANDROID = 1000797002,
     XR_TYPE_SYSTEM_GEOSPATIAL_ANCHOR_PROPERTIES_ANDROID = 1000797003,
     XR_TYPE_GEOSPATIAL_TRACKER_ANCHOR_TRACKING_INFO_ANDROID = 1000797004,
+    XR_TYPE_VIEWPORT_FEATHERING_CONFIG_VIEW_ANDROID = 1000806000,
     XR_TYPE_SPATIAL_CONTAINER_CREATE_INFO_EXT = 1000810000,
     XR_TYPE_SPATIAL_CONTAINER_SPACE_CREATE_INFO_EXT = 1000810001,
     XR_TYPE_EVENT_DATA_SPATIAL_CONTAINER_CLOSED_EXT = 1000810003,
@@ -1226,10 +1259,12 @@ typedef enum XrObjectType {
     XR_OBJECT_TYPE_SPACE_USER_FB = 1000241000,
     XR_OBJECT_TYPE_PASSTHROUGH_COLOR_LUT_META = 1000266000,
     XR_OBJECT_TYPE_FACE_TRACKER2_FB = 1000287012,
+    XR_OBJECT_TYPE_DYNAMIC_OBJECT_TRACKER_META = 1000288000,
     XR_OBJECT_TYPE_ENVIRONMENT_DEPTH_PROVIDER_META = 1000291000,
     XR_OBJECT_TYPE_ENVIRONMENT_DEPTH_SWAPCHAIN_META = 1000291001,
     XR_OBJECT_TYPE_RENDER_MODEL_EXT = 1000300000,
     XR_OBJECT_TYPE_RENDER_MODEL_ASSET_EXT = 1000300001,
+    XR_OBJECT_TYPE_IMAGE_TRACKER_QCOM = 1000303000,
     XR_OBJECT_TYPE_PASSTHROUGH_HTC = 1000317000,
     XR_OBJECT_TYPE_BODY_TRACKER_HTC = 1000320000,
     XR_OBJECT_TYPE_BODY_TRACKER_BD = 1000385000,
@@ -1258,6 +1293,7 @@ typedef enum XrObjectType {
     XR_OBJECT_TYPE_SPATIAL_ENTITY_EXT = 1000740000,
     XR_OBJECT_TYPE_SPATIAL_CONTEXT_EXT = 1000740001,
     XR_OBJECT_TYPE_SPATIAL_SNAPSHOT_EXT = 1000740002,
+    XR_OBJECT_TYPE_PLATFORM_IDENTITY_BD = 1000750000,
     XR_OBJECT_TYPE_CAMERA_DEVICE_BD = 1000755000,
     XR_OBJECT_TYPE_CAMERA_CAPTURE_SESSION_BD = 1000755001,
     XR_OBJECT_TYPE_SPATIAL_PERSISTENCE_CONTEXT_EXT = 1000763000,
@@ -1793,7 +1829,7 @@ typedef struct XrEventDataInstanceLossPending {
 } XrEventDataInstanceLossPending;
 
 typedef struct XrEventDataSessionStateChanged {
-     XrStructureType            type;
+    XrStructureType             type;
     const void* XR_MAY_ALIAS    next;
     XrSession                   session;
     XrSessionState              state;
@@ -4453,6 +4489,7 @@ typedef enum XrSpaceComponentTypeFB {
     XR_SPACE_COMPONENT_TYPE_ROOM_LAYOUT_FB = 6,
     XR_SPACE_COMPONENT_TYPE_SPACE_CONTAINER_FB = 7,
     XR_SPACE_COMPONENT_TYPE_TRIANGLE_MESH_META = 1000269000,
+    XR_SPACE_COMPONENT_TYPE_DYNAMIC_OBJECT_DATA_META = 1000288007,
     XR_SPACE_COMPONENT_TYPE_ROOM_MESH_META = 1000553000,
     XR_SPACE_COMPONENT_TYPE_MAX_ENUM_FB = 0x7FFFFFFF
 } XrSpaceComponentTypeFB;
@@ -5493,7 +5530,7 @@ typedef struct XrLocalizationMapML {
 } XrLocalizationMapML;
 
 typedef struct XrEventDataLocalizationChangedML {
-     XrStructureType                 type;
+    XrStructureType                  type;
     const void* XR_MAY_ALIAS         next;
     XrSession                        session;
     XrLocalizationMapStateML         state;
@@ -5891,7 +5928,7 @@ typedef enum XrSceneMarkerTypeMSFT {
 typedef enum XrSceneMarkerQRCodeSymbolTypeMSFT {
     XR_SCENE_MARKER_QR_CODE_SYMBOL_TYPE_QR_CODE_MSFT = 1,
     XR_SCENE_MARKER_QR_CODE_SYMBOL_TYPE_MICRO_QR_CODE_MSFT = 2,
-    XR_SCENE_MARKER_QRCODE_SYMBOL_TYPE_MAX_ENUM_MSFT = 0x7FFFFFFF
+    XR_SCENE_MARKER_QR_CODE_SYMBOL_TYPE_MAX_ENUM_MSFT = 0x7FFFFFFF
 } XrSceneMarkerQRCodeSymbolTypeMSFT;
 typedef struct XrSceneMarkerMSFT {
     XrSceneMarkerTypeMSFT    markerType;
@@ -6034,6 +6071,7 @@ typedef struct XrSpaceStorageLocationFilterInfoFB {
     XrSpaceStorageLocationFB    location;
 } XrSpaceStorageLocationFilterInfoFB;
 
+// XrSpaceUuidFilterInfoFB extends XrSpaceGroupUuidFilterInfoMETA
 typedef struct XrSpaceUuidFilterInfoFB {
     XrStructureType             type;
     const void* XR_MAY_ALIAS    next;
@@ -7849,25 +7887,25 @@ typedef enum XrFaceExpression2FB {
     XR_FACE_EXPRESSION2_TONGUE_OUT_FB = 68,
     XR_FACE_EXPRESSION2_TONGUE_RETREAT_FB = 69,
     XR_FACE_EXPRESSION2_COUNT_FB = 70,
-    XR_FACE_EXPRESSION_2FB_MAX_ENUM_FB = 0x7FFFFFFF
+    XR_FACE_EXPRESSION2_MAX_ENUM_FB = 0x7FFFFFFF
 } XrFaceExpression2FB;
 
 typedef enum XrFaceExpressionSet2FB {
     XR_FACE_EXPRESSION_SET2_DEFAULT_FB = 0,
-    XR_FACE_EXPRESSION_SET_2FB_MAX_ENUM_FB = 0x7FFFFFFF
+    XR_FACE_EXPRESSION_SET2_MAX_ENUM_FB = 0x7FFFFFFF
 } XrFaceExpressionSet2FB;
 
 typedef enum XrFaceTrackingDataSource2FB {
     XR_FACE_TRACKING_DATA_SOURCE2_VISUAL_FB = 0,
     XR_FACE_TRACKING_DATA_SOURCE2_AUDIO_FB = 1,
-    XR_FACE_TRACKING_DATA_SOURCE_2FB_MAX_ENUM_FB = 0x7FFFFFFF
+    XR_FACE_TRACKING_DATA_SOURCE2_MAX_ENUM_FB = 0x7FFFFFFF
 } XrFaceTrackingDataSource2FB;
 
 typedef enum XrFaceConfidence2FB {
     XR_FACE_CONFIDENCE2_LOWER_FACE_FB = 0,
     XR_FACE_CONFIDENCE2_UPPER_FACE_FB = 1,
     XR_FACE_CONFIDENCE2_COUNT_FB = 2,
-    XR_FACE_CONFIDENCE_2FB_MAX_ENUM_FB = 0x7FFFFFFF
+    XR_FACE_CONFIDENCE2_MAX_ENUM_FB = 0x7FFFFFFF
 } XrFaceConfidence2FB;
 // XrSystemFaceTrackingProperties2FB extends XrSystemProperties
 typedef struct XrSystemFaceTrackingProperties2FB {
@@ -7922,6 +7960,81 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetFaceExpressionWeights2FB(
     XrFaceTracker2FB                            faceTracker,
     const XrFaceExpressionInfo2FB*              expressionInfo,
     XrFaceExpressionWeights2FB*                 expressionWeights);
+#endif /* XR_EXTENSION_PROTOTYPES */
+#endif /* !XR_NO_PROTOTYPES */
+
+
+// XR_META_dynamic_object_tracker is a preprocessor guard. Do not pass it to API calls.
+#define XR_META_dynamic_object_tracker 1
+XR_DEFINE_HANDLE(XrDynamicObjectTrackerMETA)
+#define XR_META_dynamic_object_tracker_SPEC_VERSION 1
+#define XR_META_DYNAMIC_OBJECT_TRACKER_EXTENSION_NAME "XR_META_dynamic_object_tracker"
+
+typedef enum XrDynamicObjectClassMETA {
+    XR_DYNAMIC_OBJECT_CLASS_KEYBOARD_META = 1000587000,
+    XR_DYNAMIC_OBJECT_CLASS_MAX_ENUM_META = 0x7FFFFFFF
+} XrDynamicObjectClassMETA;
+// XrSystemDynamicObjectTrackerPropertiesMETA extends XrSystemProperties
+typedef struct XrSystemDynamicObjectTrackerPropertiesMETA {
+    XrStructureType       type;
+    void* XR_MAY_ALIAS    next;
+    XrBool32              supportsDynamicObjectTracker;
+} XrSystemDynamicObjectTrackerPropertiesMETA;
+
+typedef struct XrDynamicObjectTrackerCreateInfoMETA {
+    XrStructureType             type;
+    const void* XR_MAY_ALIAS    next;
+} XrDynamicObjectTrackerCreateInfoMETA;
+
+typedef struct XrDynamicObjectTrackedClassesSetInfoMETA {
+    XrStructureType                    type;
+    const void* XR_MAY_ALIAS           next;
+    uint32_t                           classCount;
+    const XrDynamicObjectClassMETA*    classes;
+} XrDynamicObjectTrackedClassesSetInfoMETA;
+
+typedef struct XrEventDataDynamicObjectTrackerCreateResultMETA {
+    XrStructureType               type;
+    const void* XR_MAY_ALIAS      next;
+    XrDynamicObjectTrackerMETA    handle;
+    XrResult                      result;
+} XrEventDataDynamicObjectTrackerCreateResultMETA;
+
+typedef struct XrEventDataDynamicObjectSetTrackedClassesResultMETA {
+    XrStructureType               type;
+    const void* XR_MAY_ALIAS      next;
+    XrDynamicObjectTrackerMETA    handle;
+    XrResult                      result;
+} XrEventDataDynamicObjectSetTrackedClassesResultMETA;
+
+typedef struct XrDynamicObjectDataMETA {
+    XrStructureType             type;
+    void* XR_MAY_ALIAS          next;
+    XrDynamicObjectClassMETA    classType;
+} XrDynamicObjectDataMETA;
+
+typedef XrResult (XRAPI_PTR *PFN_xrCreateDynamicObjectTrackerMETA)(XrSession session, const XrDynamicObjectTrackerCreateInfoMETA* createInfo, XrDynamicObjectTrackerMETA* dynamicObjectTracker);
+typedef XrResult (XRAPI_PTR *PFN_xrDestroyDynamicObjectTrackerMETA)(XrDynamicObjectTrackerMETA dynamicObjectTracker);
+typedef XrResult (XRAPI_PTR *PFN_xrSetDynamicObjectTrackedClassesMETA)(XrDynamicObjectTrackerMETA dynamicObjectTracker, const XrDynamicObjectTrackedClassesSetInfoMETA* setInfo);
+typedef XrResult (XRAPI_PTR *PFN_xrGetSpaceDynamicObjectDataMETA)(XrSpace space, XrDynamicObjectDataMETA* dynamicObjectData);
+
+#ifndef XR_NO_PROTOTYPES
+#ifdef XR_EXTENSION_PROTOTYPES
+XRAPI_ATTR XrResult XRAPI_CALL xrCreateDynamicObjectTrackerMETA(
+    XrSession                                   session,
+    const XrDynamicObjectTrackerCreateInfoMETA* createInfo,
+    XrDynamicObjectTrackerMETA*                 dynamicObjectTracker);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrDestroyDynamicObjectTrackerMETA(
+    XrDynamicObjectTrackerMETA                  dynamicObjectTracker);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrSetDynamicObjectTrackedClassesMETA(
+    XrDynamicObjectTrackerMETA                  dynamicObjectTracker,
+    const XrDynamicObjectTrackedClassesSetInfoMETA* setInfo);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrGetSpaceDynamicObjectDataMETA(
+    XrSpace                                     space,
+    XrDynamicObjectDataMETA*                    dynamicObjectData);
 #endif /* XR_EXTENSION_PROTOTYPES */
 #endif /* !XR_NO_PROTOTYPES */
 
@@ -8315,6 +8428,151 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetRenderModelPoseTopLevelUserPathEXT(
 #define XR_EXT_HAND_INTERACTION_EXTENSION_NAME "XR_EXT_hand_interaction"
 
 
+// XR_QCOM_image_tracking is a preprocessor guard. Do not pass it to API calls.
+#define XR_QCOM_image_tracking 1
+XR_DEFINE_ATOM(XrImageTargetQCOM)
+XR_DEFINE_ATOM(XrTrackedImageQCOM)
+XR_DEFINE_HANDLE(XrImageTrackerQCOM)
+#define XR_QCOM_image_tracking_SPEC_VERSION 1
+#define XR_QCOM_IMAGE_TRACKING_EXTENSION_NAME "XR_QCOM_image_tracking"
+
+typedef enum XrImageTargetFormatQCOM {
+    XR_IMAGE_TARGET_FORMAT_PNG_QCOM = 0,
+    XR_IMAGE_TARGET_FORMAT_JPEG_QCOM = 1,
+    XR_IMAGE_TARGET_FORMAT_MAX_ENUM_QCOM = 0x7FFFFFFF
+} XrImageTargetFormatQCOM;
+
+typedef enum XrImageTargetTrackingModeQCOM {
+    XR_IMAGE_TARGET_TRACKING_MODE_DYNAMIC_QCOM = 0,
+    XR_IMAGE_TARGET_TRACKING_MODE_STATIC_QCOM = 1,
+    XR_IMAGE_TARGET_TRACKING_MODE_ADAPTIVE_QCOM = 2,
+    XR_IMAGE_TARGET_TRACKING_MODE_DISABLED_QCOM = 3,
+    XR_IMAGE_TARGET_TRACKING_MODE_MAX_ENUM_QCOM = 0x7FFFFFFF
+} XrImageTargetTrackingModeQCOM;
+// XrSystemImageTrackingPropertiesQCOM extends XrSystemProperties
+typedef struct XrSystemImageTrackingPropertiesQCOM {
+    XrStructureType                  type;
+    void* XR_MAY_ALIAS               next;
+    XrBool32                         supportsImageTracking;
+    XrImageTargetTrackingModeQCOM    defaultTrackingMode;
+} XrSystemImageTrackingPropertiesQCOM;
+
+typedef struct XrImageTargetDescriptorQCOM {
+    XrStructureType             type;
+    const void* XR_MAY_ALIAS    next;
+    float                       height;
+    XrExtent2Di                 pixelDimensions;
+    XrImageTargetFormatQCOM     format;
+    uint32_t                    bufferSize;
+    const uint8_t*              buffer;
+} XrImageTargetDescriptorQCOM;
+
+typedef struct XrImageTrackerCreateInfoQCOM {
+    XrStructureType                       type;
+    const void* XR_MAY_ALIAS              next;
+    uint32_t                              imageTargetDescriptorCount;
+    const XrImageTargetDescriptorQCOM*    imageTargetDescriptors;
+    uint32_t                              maxTrackedImages;
+    XrImageTargetQCOM*                    imageTargets;
+} XrImageTrackerCreateInfoQCOM;
+
+// XrImageTargetTrackingModeInfoQCOM extends XrImageTargetDescriptorQCOM
+typedef struct XrImageTargetTrackingModeInfoQCOM {
+    XrStructureType                  type;
+    const void* XR_MAY_ALIAS         next;
+    XrImageTargetTrackingModeQCOM    trackingMode;
+} XrImageTargetTrackingModeInfoQCOM;
+
+typedef struct XrTrackedImagesLocateInfoQCOM {
+    XrStructureType             type;
+    const void* XR_MAY_ALIAS    next;
+    XrSpace                     baseSpace;
+    XrTime                      time;
+} XrTrackedImagesLocateInfoQCOM;
+
+typedef struct XrTrackedImageLocationQCOM {
+    XrSpaceLocationFlags    locationFlags;
+    XrPosef                 pose;
+    XrTrackedImageQCOM      trackedImage;
+} XrTrackedImageLocationQCOM;
+
+typedef struct XrTrackedImageVelocityQCOM {
+    XrSpaceVelocityFlags    velocityFlags;
+    XrVector3f              linearVelocity;
+    XrVector3f              angularVelocity;
+    XrTrackedImageQCOM      trackedImage;
+} XrTrackedImageVelocityQCOM;
+
+typedef struct XrTrackedImageLocationsQCOM {
+    XrStructureType                type;
+    void* XR_MAY_ALIAS             next;
+    uint32_t                       trackedImageLocationCapacityInput;
+    uint32_t                       trackedImageLocationCountOutput;
+    XrTrackedImageLocationQCOM*    trackedImageLocations;
+} XrTrackedImageLocationsQCOM;
+
+// XrTrackedImageVelocitiesQCOM extends XrTrackedImageLocationsQCOM
+typedef struct XrTrackedImageVelocitiesQCOM {
+    XrStructureType                type;
+    void* XR_MAY_ALIAS             next;
+    uint32_t                       trackedImageVelocityCapacityInput;
+    uint32_t                       trackedImageVelocityCountOutput;
+    XrTrackedImageVelocityQCOM*    trackedImageVelocities;
+} XrTrackedImageVelocitiesQCOM;
+
+typedef XrResult (XRAPI_PTR *PFN_xrEnumerateImageTargetFormatsQCOM)(XrSession session, uint32_t imageFormatCapacityInput, uint32_t* imageFormatCountOutput, XrImageTargetFormatQCOM* imageFormats);
+typedef XrResult (XRAPI_PTR *PFN_xrEnumerateImageTargetTrackingModesQCOM)(XrSession session, uint32_t trackingModeCapacityInput, uint32_t* trackingModeCountOutput, XrImageTargetTrackingModeQCOM* trackingModes);
+typedef XrResult (XRAPI_PTR *PFN_xrCreateImageTrackerQCOM)(XrSession session, const XrImageTrackerCreateInfoQCOM* createInfo, XrImageTrackerQCOM* imageTracker);
+typedef XrResult (XRAPI_PTR *PFN_xrDestroyImageTrackerQCOM)(XrImageTrackerQCOM imageTracker);
+typedef XrResult (XRAPI_PTR *PFN_xrLocateTrackedImagesQCOM)(XrImageTrackerQCOM imageTracker, const XrTrackedImagesLocateInfoQCOM* locateInfo, XrTrackedImageLocationsQCOM* locations);
+typedef XrResult (XRAPI_PTR *PFN_xrGetImageTargetFromTrackedImageQCOM)(XrImageTrackerQCOM imageTracker, XrTrackedImageQCOM trackedImage, XrImageTargetQCOM* imageTarget);
+typedef XrResult (XRAPI_PTR *PFN_xrSetImageTargetTrackingModeQCOM)(XrImageTrackerQCOM imageTracker, XrImageTargetQCOM imageTarget, XrImageTargetTrackingModeQCOM trackingMode);
+typedef XrResult (XRAPI_PTR *PFN_xrStopTrackingTrackedImageQCOM)(XrImageTrackerQCOM imageTracker, XrTrackedImageQCOM trackedImage);
+
+#ifndef XR_NO_PROTOTYPES
+#ifdef XR_EXTENSION_PROTOTYPES
+XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateImageTargetFormatsQCOM(
+    XrSession                                   session,
+    uint32_t                                    imageFormatCapacityInput,
+    uint32_t*                                   imageFormatCountOutput,
+    XrImageTargetFormatQCOM*                    imageFormats);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateImageTargetTrackingModesQCOM(
+    XrSession                                   session,
+    uint32_t                                    trackingModeCapacityInput,
+    uint32_t*                                   trackingModeCountOutput,
+    XrImageTargetTrackingModeQCOM*              trackingModes);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrCreateImageTrackerQCOM(
+    XrSession                                   session,
+    const XrImageTrackerCreateInfoQCOM*         createInfo,
+    XrImageTrackerQCOM*                         imageTracker);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrDestroyImageTrackerQCOM(
+    XrImageTrackerQCOM                          imageTracker);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrLocateTrackedImagesQCOM(
+    XrImageTrackerQCOM                          imageTracker,
+    const XrTrackedImagesLocateInfoQCOM*        locateInfo,
+    XrTrackedImageLocationsQCOM*                locations);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrGetImageTargetFromTrackedImageQCOM(
+    XrImageTrackerQCOM                          imageTracker,
+    XrTrackedImageQCOM                          trackedImage,
+    XrImageTargetQCOM*                          imageTarget);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrSetImageTargetTrackingModeQCOM(
+    XrImageTrackerQCOM                          imageTracker,
+    XrImageTargetQCOM                           imageTarget,
+    XrImageTargetTrackingModeQCOM               trackingMode);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrStopTrackingTrackedImageQCOM(
+    XrImageTrackerQCOM                          imageTracker,
+    XrTrackedImageQCOM                          trackedImage);
+#endif /* XR_EXTENSION_PROTOTYPES */
+#endif /* !XR_NO_PROTOTYPES */
+
+
 // XR_QCOM_tracking_optimization_settings is a preprocessor guard. Do not pass it to API calls.
 #define XR_QCOM_tracking_optimization_settings 1
 #define XR_QCOM_tracking_optimization_settings_SPEC_VERSION 2
@@ -8322,6 +8580,7 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetRenderModelPoseTopLevelUserPathEXT(
 
 typedef enum XrTrackingOptimizationSettingsDomainQCOM {
     XR_TRACKING_OPTIMIZATION_SETTINGS_DOMAIN_ALL_QCOM = 1,
+    XR_TRACKING_OPTIMIZATION_SETTINGS_DOMAIN_IMAGE_TRACKING_QCOM = 1000303000,
     XR_TRACKING_OPTIMIZATION_SETTINGS_DOMAIN_MAX_ENUM_QCOM = 0x7FFFFFFF
 } XrTrackingOptimizationSettingsDomainQCOM;
 
@@ -9798,7 +10057,7 @@ typedef struct XrLightEstimationDataSphericalHarmonicsBD {
     XrSphericalHarmonicsKindBD    kind;
     uint32_t                      coefficientCapacityInput;
     uint32_t                      coefficientCountOutput;
-     float*                       coefficients;
+    float*                        coefficients;
 } XrLightEstimationDataSphericalHarmonicsBD;
 
 // XrSpatialEntityComponentDataLightEstimationBD extends XrSpatialEntityComponentDataBaseHeaderBD
@@ -10063,7 +10322,7 @@ typedef struct XrSoundObjectConfigBD {
 } XrSoundObjectConfigBD;
 
 typedef struct XrSoundFieldConfigBD {
-     XrStructureType            type;
+    XrStructureType             type;
     const void* XR_MAY_ALIAS    next;
     XrBool32                    enabled;
     XrQuaternionf               orientation;
@@ -11968,12 +12227,25 @@ typedef struct XrShareSpacesRecipientGroupsMETA {
     XrUuid*                     groups;
 } XrShareSpacesRecipientGroupsMETA;
 
-// XrSpaceGroupUuidFilterInfoMETA extends XrSpaceQueryInfoBaseHeaderFB
+// XrSpaceGroupUuidFilterInfoMETA extends XrSpaceUuidFilterInfoFB
 typedef struct XrSpaceGroupUuidFilterInfoMETA {
     XrStructureType             type;
     const void* XR_MAY_ALIAS    next;
     XrUuid                      groupUuid;
 } XrSpaceGroupUuidFilterInfoMETA;
+
+
+
+// XR_META_dynamic_object_keyboard is a preprocessor guard. Do not pass it to API calls.
+#define XR_META_dynamic_object_keyboard 1
+#define XR_META_dynamic_object_keyboard_SPEC_VERSION 1
+#define XR_META_DYNAMIC_OBJECT_KEYBOARD_EXTENSION_NAME "XR_META_dynamic_object_keyboard"
+// XrSystemDynamicObjectKeyboardPropertiesMETA extends XrSystemProperties
+typedef struct XrSystemDynamicObjectKeyboardPropertiesMETA {
+    XrStructureType       type;
+    void* XR_MAY_ALIAS    next;
+    XrBool32              supportsDynamicObjectKeyboard;
+} XrSystemDynamicObjectKeyboardPropertiesMETA;
 
 
 
@@ -12246,6 +12518,46 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetLightEstimateANDROID(
 #define XR_ANDROID_mouse_interaction 1
 #define XR_ANDROID_mouse_interaction_SPEC_VERSION 1
 #define XR_ANDROID_MOUSE_INTERACTION_EXTENSION_NAME "XR_ANDROID_mouse_interaction"
+
+
+// XR_ANDROID_face_tracking_data_source is a preprocessor guard. Do not pass it to API calls.
+#define XR_ANDROID_face_tracking_data_source 1
+#define XR_ANDROID_face_tracking_data_source_SPEC_VERSION 1
+#define XR_ANDROID_FACE_TRACKING_DATA_SOURCE_EXTENSION_NAME "XR_ANDROID_face_tracking_data_source"
+
+typedef enum XrFaceTrackingDataSourceANDROID {
+    XR_FACE_TRACKING_DATA_SOURCE_IMAGE_ANDROID = 1,
+    XR_FACE_TRACKING_DATA_SOURCE_AUDIO_ANDROID = 2,
+    XR_FACE_TRACKING_DATA_SOURCE_MULTIMODAL_ANDROID = 3,
+    XR_FACE_TRACKING_DATA_SOURCE_MAX_ENUM_ANDROID = 0x7FFFFFFF
+} XrFaceTrackingDataSourceANDROID;
+// XrFaceTrackingDataSourceInfoANDROID extends XrFaceTrackerCreateInfoANDROID
+typedef struct XrFaceTrackingDataSourceInfoANDROID {
+    XrStructureType                           type;
+    const void* XR_MAY_ALIAS                  next;
+    uint32_t                                  requestedDataSourceCount;
+    const XrFaceTrackingDataSourceANDROID*    requestedDataSources;
+} XrFaceTrackingDataSourceInfoANDROID;
+
+// XrFaceTrackingDataSourceStateANDROID extends XrFaceStateANDROID
+typedef struct XrFaceTrackingDataSourceStateANDROID {
+    XrStructureType                    type;
+    void* XR_MAY_ALIAS                 next;
+    XrFaceTrackingDataSourceANDROID    dataSource;
+} XrFaceTrackingDataSourceStateANDROID;
+
+typedef XrResult (XRAPI_PTR *PFN_xrEnumerateFaceTrackingDataSourcesANDROID)(XrInstance instance, XrSystemId systemId, uint32_t supportedDataSourceCapacityInput, uint32_t* supportedDataSourceCountOutput, XrFaceTrackingDataSourceANDROID* supportedDataSources);
+
+#ifndef XR_NO_PROTOTYPES
+#ifdef XR_EXTENSION_PROTOTYPES
+XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateFaceTrackingDataSourcesANDROID(
+    XrInstance                                  instance,
+    XrSystemId                                  systemId,
+    uint32_t                                    supportedDataSourceCapacityInput,
+    uint32_t*                                   supportedDataSourceCountOutput,
+    XrFaceTrackingDataSourceANDROID*            supportedDataSources);
+#endif /* XR_EXTENSION_PROTOTYPES */
+#endif /* !XR_NO_PROTOTYPES */
 
 
 // XR_ANDROID_trackables_marker is a preprocessor guard. Do not pass it to API calls.
@@ -12623,6 +12935,71 @@ XRAPI_ATTR XrResult XRAPI_CALL xrGetSubmeshDataANDROID(
     XrSceneMeshSnapshotANDROID                  snapshot,
     uint32_t                                    submeshDataCount,
     XrSceneSubmeshDataANDROID*                  inoutSubmeshData);
+#endif /* XR_EXTENSION_PROTOTYPES */
+#endif /* !XR_NO_PROTOTYPES */
+
+
+// XR_ANDROID_light_estimation_cubemap is a preprocessor guard. Do not pass it to API calls.
+#define XR_ANDROID_light_estimation_cubemap 1
+#define XR_ANDROID_light_estimation_cubemap_SPEC_VERSION 1
+#define XR_ANDROID_LIGHT_ESTIMATION_CUBEMAP_EXTENSION_NAME "XR_ANDROID_light_estimation_cubemap"
+
+typedef enum XrCubemapLightingColorFormatANDROID {
+    XR_CUBEMAP_LIGHTING_COLOR_FORMAT_R32G32B32_SFLOAT_ANDROID = 1,
+    XR_CUBEMAP_LIGHTING_COLOR_FORMAT_R32G32B32A32_SFLOAT_ANDROID = 2,
+    XR_CUBEMAP_LIGHTING_COLOR_FORMAT_R16G16B16A16_SFLOAT_ANDROID = 3,
+    XR_CUBEMAP_LIGHTING_COLOR_FORMAT_MAX_ENUM_ANDROID = 0x7FFFFFFF
+} XrCubemapLightingColorFormatANDROID;
+// XrSystemCubemapLightEstimationPropertiesANDROID extends XrSystemProperties
+typedef struct XrSystemCubemapLightEstimationPropertiesANDROID {
+    XrStructureType       type;
+    void* XR_MAY_ALIAS    next;
+    XrBool32              supportsCubemapLightEstimation;
+} XrSystemCubemapLightEstimationPropertiesANDROID;
+
+// XrCubemapLightEstimatorCreateInfoANDROID extends XrLightEstimatorCreateInfoANDROID
+typedef struct XrCubemapLightEstimatorCreateInfoANDROID {
+    XrStructureType                        type;
+    const void* XR_MAY_ALIAS               next;
+    uint32_t                               cubemapResolution;
+    XrCubemapLightingColorFormatANDROID    colorFormat;
+    XrBool32                               reproject;
+} XrCubemapLightEstimatorCreateInfoANDROID;
+
+// XrCubemapLightingDataANDROID extends XrLightEstimateANDROID
+typedef struct XrCubemapLightingDataANDROID {
+    XrStructureType                type;
+    void* XR_MAY_ALIAS             next;
+    XrLightEstimateStateANDROID    state;
+    uint32_t                       imageBufferSize;
+    uint8_t*                       imageBufferRight;
+    uint8_t*                       imageBufferLeft;
+    uint8_t*                       imageBufferTop;
+    uint8_t*                       imageBufferBottom;
+    uint8_t*                       imageBufferFront;
+    uint8_t*                       imageBufferBack;
+    XrQuaternionf                  rotation;
+    XrTime                         centerExposureTime;
+} XrCubemapLightingDataANDROID;
+
+typedef XrResult (XRAPI_PTR *PFN_xrEnumerateCubemapLightingResolutionsANDROID)(XrInstance instance, XrSystemId systemId, uint32_t resolutionCapacityInput, uint32_t* resolutionCountOutput, uint32_t* resolutions);
+typedef XrResult (XRAPI_PTR *PFN_xrEnumerateCubemapLightingColorFormatsANDROID)(XrInstance instance, XrSystemId systemId, uint32_t colorFormatCapacityInput, uint32_t* colorFormatCountOutput, XrCubemapLightingColorFormatANDROID* colorFormats);
+
+#ifndef XR_NO_PROTOTYPES
+#ifdef XR_EXTENSION_PROTOTYPES
+XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateCubemapLightingResolutionsANDROID(
+    XrInstance                                  instance,
+    XrSystemId                                  systemId,
+    uint32_t                                    resolutionCapacityInput,
+    uint32_t*                                   resolutionCountOutput,
+    uint32_t*                                   resolutions);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateCubemapLightingColorFormatsANDROID(
+    XrInstance                                  instance,
+    XrSystemId                                  systemId,
+    uint32_t                                    colorFormatCapacityInput,
+    uint32_t*                                   colorFormatCountOutput,
+    XrCubemapLightingColorFormatANDROID*        colorFormats);
 #endif /* XR_EXTENSION_PROTOTYPES */
 #endif /* !XR_NO_PROTOTYPES */
 
@@ -13359,6 +13736,86 @@ typedef struct XrSystemDynamicObjectMousePropertiesBD {
 #define XR_BD_motion_tracker 1
 #define XR_BD_motion_tracker_SPEC_VERSION 1
 #define XR_BD_MOTION_TRACKER_EXTENSION_NAME "XR_BD_motion_tracker"
+
+
+// XR_BD_platform_identity_auth is a preprocessor guard. Do not pass it to API calls.
+#define XR_BD_platform_identity_auth 1
+XR_DEFINE_HANDLE(XrPlatformIdentityBD)
+#define XR_BD_platform_identity_auth_SPEC_VERSION 1
+#define XR_BD_PLATFORM_IDENTITY_AUTH_EXTENSION_NAME "XR_BD_platform_identity_auth"
+
+typedef enum XrPlatformAuthorizationStateBD {
+    XR_PLATFORM_AUTHORIZATION_STATE_NOT_AUTHORIZED_BD = 0,
+    XR_PLATFORM_AUTHORIZATION_STATE_AUTHORIZED_BD = 1,
+    XR_PLATFORM_AUTHORIZATION_STATE_MAX_ENUM_BD = 0x7FFFFFFF
+} XrPlatformAuthorizationStateBD;
+
+typedef enum XrPlatformIdentityInvalidationReasonBD {
+    XR_PLATFORM_IDENTITY_INVALIDATION_REASON_UNKNOWN_BD = 0,
+    XR_PLATFORM_IDENTITY_INVALIDATION_REASON_SIGNED_OUT_BD = 1,
+    XR_PLATFORM_IDENTITY_INVALIDATION_REASON_ACCOUNT_CHANGED_BD = 2,
+    XR_PLATFORM_IDENTITY_INVALIDATION_REASON_REAUTH_REQUIRED_BD = 3,
+    XR_PLATFORM_IDENTITY_INVALIDATION_REASON_PLATFORM_POLICY_BD = 4,
+    XR_PLATFORM_IDENTITY_INVALIDATION_REASON_MAX_ENUM_BD = 0x7FFFFFFF
+} XrPlatformIdentityInvalidationReasonBD;
+typedef struct XrPlatformIdentityRequestInfoBD {
+    XrStructureType             type;
+    const void* XR_MAY_ALIAS    next;
+} XrPlatformIdentityRequestInfoBD;
+
+typedef struct XrPlatformAuthorizationRequestInfoBD {
+    XrStructureType             type;
+    const void* XR_MAY_ALIAS    next;
+} XrPlatformAuthorizationRequestInfoBD;
+
+typedef struct XrPlatformAuthorizationRequestCompletionBD {
+    XrStructureType                   type;
+    void* XR_MAY_ALIAS                next;
+    XrResult                          futureResult;
+    XrPlatformAuthorizationStateBD    state;
+} XrPlatformAuthorizationRequestCompletionBD;
+
+typedef struct XrEventDataPlatformAuthorizationStateBD {
+    XrStructureType                   type;
+    const void* XR_MAY_ALIAS          next;
+    XrPlatformIdentityBD              identity;
+    XrPlatformAuthorizationStateBD    state;
+} XrEventDataPlatformAuthorizationStateBD;
+
+typedef struct XrEventDataPlatformIdentityInvalidatedBD {
+    XrStructureType                           type;
+    const void* XR_MAY_ALIAS                  next;
+    XrPlatformIdentityBD                      identity;
+    XrPlatformIdentityInvalidationReasonBD    reason;
+} XrEventDataPlatformIdentityInvalidatedBD;
+
+typedef XrResult (XRAPI_PTR *PFN_xrCreatePlatformIdentityBD)(XrSession session, const XrPlatformIdentityRequestInfoBD* requestInfo, XrPlatformIdentityBD* identity);
+typedef XrResult (XRAPI_PTR *PFN_xrRequestPlatformAuthorizationAsyncBD)(XrSession session, XrPlatformIdentityBD identity, const XrPlatformAuthorizationRequestInfoBD* requestInfo, XrFutureEXT* future);
+typedef XrResult (XRAPI_PTR *PFN_xrRequestPlatformAuthorizationCompleteBD)(XrSession session, XrFutureEXT future, XrPlatformAuthorizationRequestCompletionBD* completion);
+typedef XrResult (XRAPI_PTR *PFN_xrDestroyPlatformIdentityBD)(XrPlatformIdentityBD identity);
+
+#ifndef XR_NO_PROTOTYPES
+#ifdef XR_EXTENSION_PROTOTYPES
+XRAPI_ATTR XrResult XRAPI_CALL xrCreatePlatformIdentityBD(
+    XrSession                                   session,
+    const XrPlatformIdentityRequestInfoBD*      requestInfo,
+    XrPlatformIdentityBD*                       identity);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrRequestPlatformAuthorizationAsyncBD(
+    XrSession                                   session,
+    XrPlatformIdentityBD                        identity,
+    const XrPlatformAuthorizationRequestInfoBD* requestInfo,
+    XrFutureEXT*                                future);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrRequestPlatformAuthorizationCompleteBD(
+    XrSession                                   session,
+    XrFutureEXT                                 future,
+    XrPlatformAuthorizationRequestCompletionBD* completion);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrDestroyPlatformIdentityBD(
+    XrPlatformIdentityBD                        identity);
+#endif /* XR_EXTENSION_PROTOTYPES */
+#endif /* !XR_NO_PROTOTYPES */
 
 
 // XR_BD_camera_image is a preprocessor guard. Do not pass it to API calls.
@@ -14481,7 +14938,7 @@ typedef enum XrGeospatialTrackerStateANDROID {
 typedef enum XrVPSAvailabilityANDROID {
     XR_VPS_AVAILABILITY_UNAVAILABLE_ANDROID = 1,
     XR_VPS_AVAILABILITY_AVAILABLE_ANDROID = 2,
-    XR_VPSAVAILABILITY_MAX_ENUM_ANDROID = 0x7FFFFFFF
+    XR_VPS_AVAILABILITY_MAX_ENUM_ANDROID = 0x7FFFFFFF
 } XrVPSAvailabilityANDROID;
 typedef XrFlags64 XrGeospatialPoseFlagsANDROID;
 
@@ -14667,6 +15124,49 @@ XRAPI_ATTR XrResult XRAPI_CALL xrCreateSpatialAnchorSpaceFromIdANDROID(
 #endif /* !XR_NO_PROTOTYPES */
 
 
+// XR_ANDROID_global_passthrough_dimming is a preprocessor guard. Do not pass it to API calls.
+#define XR_ANDROID_global_passthrough_dimming 1
+#define XR_ANDROID_global_passthrough_dimming_SPEC_VERSION 1
+#define XR_ANDROID_GLOBAL_PASSTHROUGH_DIMMING_EXTENSION_NAME "XR_ANDROID_global_passthrough_dimming"
+// XrSystemGlobalDimmingPropertiesANDROID extends XrSystemProperties
+typedef struct XrSystemGlobalDimmingPropertiesANDROID {
+    XrStructureType       type;
+    void* XR_MAY_ALIAS    next;
+    XrBool32              supportsGlobalDimming;
+} XrSystemGlobalDimmingPropertiesANDROID;
+
+typedef struct XrEventDataGlobalDimmingLevelChangedANDROID {
+    XrStructureType             type;
+    const void* XR_MAY_ALIAS    next;
+    XrSession                   session;
+} XrEventDataGlobalDimmingLevelChangedANDROID;
+
+// XrGlobalDimmingFrameEndInfoANDROID extends XrFrameEndInfo
+typedef struct XrGlobalDimmingFrameEndInfoANDROID {
+    XrStructureType             type;
+    const void* XR_MAY_ALIAS    next;
+    float                       globalDimmingLevel;
+} XrGlobalDimmingFrameEndInfoANDROID;
+
+typedef XrResult (XRAPI_PTR *PFN_xrGetGlobalDimmingLevelANDROID)(XrSession session, float* dimmingLevel);
+typedef XrResult (XRAPI_PTR *PFN_xrEnumerateSupportedGlobalDimmingLevelsANDROID)(XrInstance instance, XrSystemId systemId, uint32_t supportedGlobalDimmingLevelCapacityInput, uint32_t* supportedGlobalDimmingLevelCountOutput, float* supportedGlobalDimmingLevels);
+
+#ifndef XR_NO_PROTOTYPES
+#ifdef XR_EXTENSION_PROTOTYPES
+XRAPI_ATTR XrResult XRAPI_CALL xrGetGlobalDimmingLevelANDROID(
+    XrSession                                   session,
+    float*                                      dimmingLevel);
+
+XRAPI_ATTR XrResult XRAPI_CALL xrEnumerateSupportedGlobalDimmingLevelsANDROID(
+    XrInstance                                  instance,
+    XrSystemId                                  systemId,
+    uint32_t                                    supportedGlobalDimmingLevelCapacityInput,
+    uint32_t*                                   supportedGlobalDimmingLevelCountOutput,
+    float*                                      supportedGlobalDimmingLevels);
+#endif /* XR_EXTENSION_PROTOTYPES */
+#endif /* !XR_NO_PROTOTYPES */
+
+
 // XR_ANDROID_geospatial_anchor is a preprocessor guard. Do not pass it to API calls.
 #define XR_ANDROID_geospatial_anchor 1
 #define XR_ANDROID_geospatial_anchor_SPEC_VERSION 1
@@ -14740,10 +15240,26 @@ XRAPI_ATTR XrResult XRAPI_CALL xrCreateSurfaceAnchorCompleteANDROID(
 #endif /* !XR_NO_PROTOTYPES */
 
 
+// XR_ANDROID_viewport_feathering is a preprocessor guard. Do not pass it to API calls.
+#define XR_ANDROID_viewport_feathering 1
+#define XR_ANDROID_viewport_feathering_SPEC_VERSION 1
+#define XR_ANDROID_VIEWPORT_FEATHERING_EXTENSION_NAME "XR_ANDROID_viewport_feathering"
+// XrViewportFeatheringConfigViewANDROID extends XrViewConfigurationView
+typedef struct XrViewportFeatheringConfigViewANDROID {
+    XrStructureType       type;
+    void* XR_MAY_ALIAS    next;
+    uint32_t              insetLeft;
+    uint32_t              insetRight;
+    uint32_t              insetTop;
+    uint32_t              insetBottom;
+} XrViewportFeatheringConfigViewANDROID;
+
+
+
 // XR_EXT_spatial_container is a preprocessor guard. Do not pass it to API calls.
 #define XR_EXT_spatial_container 1
 XR_DEFINE_HANDLE(XrSpatialContainerEXT)
-#define XR_EXT_spatial_container_SPEC_VERSION 1
+#define XR_EXT_spatial_container_SPEC_VERSION 2
 #define XR_EXT_SPATIAL_CONTAINER_EXTENSION_NAME "XR_EXT_spatial_container"
 
 typedef enum XrSpatialContainerGraphicsPresentationEXT {
@@ -15127,7 +15643,7 @@ typedef enum XrSpatialPlaneSemanticLabel2EXT {
     XR_SPATIAL_PLANE_SEMANTIC_LABEL2_TABLE_EXT = 5,
     XR_SPATIAL_PLANE_SEMANTIC_LABEL2_DOOR_EXT = 6,
     XR_SPATIAL_PLANE_SEMANTIC_LABEL2_WINDOW_EXT = 7,
-    XR_SPATIAL_PLANE_SEMANTIC_LABEL_2EXT_MAX_ENUM_EXT = 0x7FFFFFFF
+    XR_SPATIAL_PLANE_SEMANTIC_LABEL2_MAX_ENUM_EXT = 0x7FFFFFFF
 } XrSpatialPlaneSemanticLabel2EXT;
 // XrSpatialComponentPlaneSemanticLabel2ListEXT extends XrSpatialComponentDataQueryResultEXT
 typedef struct XrSpatialComponentPlaneSemanticLabel2ListEXT {

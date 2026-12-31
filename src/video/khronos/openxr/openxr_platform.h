@@ -294,7 +294,7 @@ typedef struct XrGraphicsBindingD3D11KHR {
 } XrGraphicsBindingD3D11KHR;
 
 typedef struct XrSwapchainImageD3D11KHR {
-     XrStructureType      type;
+    XrStructureType       type;
     void* XR_MAY_ALIAS    next;
     ID3D11Texture2D*      texture;
 } XrSwapchainImageD3D11KHR;
@@ -333,7 +333,7 @@ typedef struct XrGraphicsBindingD3D12KHR {
 } XrGraphicsBindingD3D12KHR;
 
 typedef struct XrSwapchainImageD3D12KHR {
-     XrStructureType      type;
+    XrStructureType       type;
     void* XR_MAY_ALIAS    next;
     ID3D12Resource*       texture;
 } XrSwapchainImageD3D12KHR;
