@@ -239,16 +239,21 @@ void X11_DestroyWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window)
     display = data->videodata->display;
 
     if (data->ximage) {
-        XDestroyImage(data->ximage);
-
 #ifndef NO_SHARED_MEMORY
         if (data->use_mitshm) {
+            XDestroyImage(data->ximage);
             X11_XShmDetach(display, &data->shminfo);
             X11_XSync(display, False);
             shmdt(data->shminfo.shmaddr);
             data->use_mitshm = false;
-        }
+        } else
 #endif // !NO_SHARED_MEMORY
+        {
+            // The image pixels came from SDL_malloc()
+            SDL_free(data->ximage->data);
+            data->ximage->data = NULL;
+            XDestroyImage(data->ximage);
+        }
 
         data->ximage = NULL;
     }
