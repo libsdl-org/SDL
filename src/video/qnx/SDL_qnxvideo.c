@@ -303,30 +303,45 @@ static bool QNX_CreateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window * win
 {
     int              buffer_count;
     SDL_WindowData   *impl = (SDL_WindowData *)window->internal;
-    screen_buffer_t  *buffer;
+    screen_buffer_t  *buffer = NULL;
     SDL_VideoDisplay *display = SDL_GetVideoDisplayForWindow(window);
 
     if (screen_get_window_property_iv(impl->window, SCREEN_PROPERTY_BUFFER_COUNT, &buffer_count) < 0) {
-        return false;
+        SDL_SetError("Failed to get buffer count");
+        goto fail;
     }
+
+    // TODO: Can this be cached?
     buffer = SDL_calloc(buffer_count, sizeof(screen_buffer_t));
+    if (!buffer) {
+        goto fail;
+    }
 
     // Get a pointer to the buffer's memory.
     if (screen_get_window_property_pv(impl->window, SCREEN_PROPERTY_BUFFERS, (void **)buffer) < 0) {
-        return false;
+        SDL_SetError("Failed to get buffer information");
+        goto fail;
     }
 
     if (screen_get_buffer_property_pv(*buffer, SCREEN_PROPERTY_POINTER, pixels) < 0) {
-        return false;
+        SDL_SetError("Failed to get buffer pointer");
+        goto fail;
     }
 
     // Set format and pitch.
     if (screen_get_buffer_property_iv(*buffer, SCREEN_PROPERTY_STRIDE, pitch) < 0) {
-        return false;
+        SDL_SetError("Failed to get buffer pitch");
+        goto fail;
     }
 
     *format = display->desktop_mode.format;
+
+    SDL_free(buffer);
     return true;
+
+fail:
+    SDL_free(buffer);
+    return false;
 }
 
 /**
@@ -335,21 +350,30 @@ static bool QNX_CreateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window * win
 static bool QNX_UpdateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *window, const SDL_Rect *rects,
                         int numrects)
 {
-    int buffer_count, *rects_int;
+    int buffer_count, *rects_int = NULL;
     SDL_WindowData   *impl = (SDL_WindowData *)window->internal;
-    screen_buffer_t *buffer;
+    screen_buffer_t *buffer = NULL;
 
     if (screen_get_window_property_iv(impl->window, SCREEN_PROPERTY_BUFFER_COUNT, &buffer_count) < 0) {
-        return false;
+        SDL_SetError("Failed to get buffer count");
+        goto fail;
     }
+
     buffer = SDL_calloc(buffer_count, sizeof(screen_buffer_t));
+    if (!buffer) {
+        goto fail;
+    }
 
     if (screen_get_window_property_pv(impl->window, SCREEN_PROPERTY_BUFFERS, (void **)buffer) < 0) {
-        return false;
+        SDL_SetError("Failed to get buffer information");
+        goto fail;
     }
 
     if(numrects>0){
         rects_int = SDL_calloc(4*numrects, sizeof(int));
+        if (!rects_int) {
+            goto fail;
+        }
 
         for(int i = 0; i < numrects; i++){
             rects_int[4*i]   = rects[i].x;
@@ -359,13 +383,23 @@ static bool QNX_UpdateWindowFramebuffer(SDL_VideoDevice *_this, SDL_Window *wind
         }
 
         if(screen_post_window(impl->window, buffer[0], numrects, rects_int, 0)) {
-            return false;
+            SDL_SetError("Failed to update screen");
+            goto fail;
         }
         if(screen_flush_context(context, 0)) {
-            return false;
+            SDL_SetError("Failed to flush screen context");
+            goto fail;
         }
     }
+
+    SDL_free(rects_int);
+    SDL_free(buffer);
     return true;
+
+fail:
+    SDL_free(rects_int);
+    SDL_free(buffer);
+    return false;
 }
 
 static SDL_FullscreenResult QNX_SetWindowFullscreen(SDL_VideoDevice *_this, SDL_Window *window, SDL_VideoDisplay *display, SDL_FullscreenOp fullscreen)
