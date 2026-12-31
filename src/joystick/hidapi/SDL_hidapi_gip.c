@@ -1880,6 +1880,7 @@ static bool GIP_HandleCommandHidReport(
             attachment->altcode_digit = 0;
             attachment->altcode = 0;
         } else {
+            SDL_SendKeyboardKey(timestamp, attachment->keyboard, 0, SDL_SCANCODE_NUMLOCKCLEAR, true);
             if (attachment->altcode_digit == 4) {
                 char utf8[4] = {0};
                 // Some Alt codes don't match their Unicode codepoint for some reason
@@ -1906,7 +1907,6 @@ static bool GIP_HandleCommandHidReport(
                 SDL_SendKeyboardText(utf8);
             }
             attachment->altcode_digit = -1;
-            SDL_SendKeyboardKey(timestamp, attachment->keyboard, 0, SDL_SCANCODE_NUMLOCKCLEAR, true);
             SDL_SendKeyboardKey(timestamp, attachment->keyboard, 0, SDL_SCANCODE_NUMLOCKCLEAR, false);
         }
     }
@@ -1916,18 +1916,18 @@ static bool GIP_HandleCommandHidReport(
             attachment->capslock = !attachment->capslock;
         }
         SDL_SendKeyboardKey(timestamp, attachment->keyboard, 0, attachment->last_key, false);
-        if (!(attachment->last_modifiers & 0xfd)) {
+        attachment->last_key = 0;
+    } else if (bytes[2]) {
+        SDL_SendKeyboardKey(timestamp, attachment->keyboard, 0, bytes[2], true);
+        if (bytes[2] != attachment->last_key && !(modifiers & 0xfd)) {
             SDL_Keycode keycode = SDL_GetKeymapKeycode(NULL,
-                attachment->last_key,
-                ((attachment->last_modifiers & 0x02) || attachment->capslock) ? SDL_KMOD_SHIFT : 0);
+                bytes[2],
+                ((modifiers & 0x02) || attachment->capslock) ? SDL_KMOD_SHIFT : 0);
             if (keycode && keycode < 0x80) {
                 char text[2] = { (char)keycode };
                 SDL_SendKeyboardText(text);
             }
         }
-        attachment->last_key = 0;
-    } else {
-        SDL_SendKeyboardKey(timestamp, attachment->keyboard, 0, bytes[2], true);
         attachment->last_key = bytes[2];
 
         if ((modifiers & 0x04) && attachment->altcode_digit >= 0) {
