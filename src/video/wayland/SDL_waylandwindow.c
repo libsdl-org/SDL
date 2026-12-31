@@ -1443,6 +1443,11 @@ static void decoration_frame_configure(struct libdecor_frame *frame,
         }
     }
 
+    // If the active state changed, libdecor needs a frame committed to update its decorations.
+    if (active != wind->active) {
+        SDL_SendWindowEvent(window, SDL_EVENT_WINDOW_EXPOSED, 0, 0);
+    }
+
     // Store the new state.
     const bool started_resize = !wind->resizing && resizing;
     wind->last_configure.width = width;
