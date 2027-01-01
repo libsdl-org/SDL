@@ -326,10 +326,10 @@ SDL_AppResult SDL_AppIterate(void *appstate)
         if (save_image_num >= 0) {
             const bool is_mjpg = (frame_next->format == SDL_PIXELFORMAT_MJPG);
             char fname[64];
-            SDL_snprintf(fname, sizeof (fname), "camera-frame-%lld.%s", (long long) save_image_num, is_mjpg ? "jpg" : "bmp");
+            SDL_snprintf(fname, sizeof (fname), "camera-frame-%" SDL_PRIs64 ".%s", save_image_num, is_mjpg ? "jpg" : "bmp");
             if ( (is_mjpg && !SDL_SaveFile(fname, frame_next->pixels, frame_next->pitch)) ||
                  (!is_mjpg && !SDL_SaveBMP(frame_next, fname)) ) {
-                SDL_Log("Failed to save frame #%lld: %s", (long long) save_image_num, SDL_GetError());
+                SDL_Log("Failed to save frame #%" SDL_PRIs64 ": %s", save_image_num, SDL_GetError());
             }
             save_image_num++;
         }
