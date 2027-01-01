@@ -940,7 +940,8 @@ static HICON create_hicon(SDL_Surface *icon)
     // Write the mask
     SDL_memset(icon_bmp + icon_len - mask_len, 0xFF, mask_len);
 
-    hicon = CreateIconFromResource(icon_bmp, icon_len, TRUE, 0x00030000);
+    // Use the actual image size, CreateIconFromResource() would scale the icon to SM_CXICON x SM_CYICON
+    hicon = CreateIconFromResourceEx(icon_bmp, icon_len, TRUE, 0x00030000, icon->w, icon->h, 0);
 
     SDL_small_free(icon_bmp, isstack);
 
