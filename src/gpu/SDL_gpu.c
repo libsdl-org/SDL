@@ -2042,6 +2042,14 @@ SDL_GPURenderPass *SDL_BeginGPURenderPass2(
                 SDL_assert_release(!"Color target mip level must be less than the texture's level count!");
                 return NULL;
             }
+
+            if (textureHeader->info.type == SDL_GPU_TEXTURETYPE_3D) {
+                const Uint32 mip_depth = SDL_max(1u, (textureHeader->info.layer_count_or_depth >> render_pass_info->color_target_infos[i].mip_level));
+                if (render_pass_info->color_target_infos[i].layer_or_depth_plane >= mip_depth) {
+                    SDL_assert_release(!"Color target depth plane must be less than the depth of the target mip level!");
+                    return NULL;
+                }
+            }
         }
 
         if (render_pass_info->depth_stencil_target_info != NULL) {
