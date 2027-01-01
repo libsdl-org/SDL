@@ -683,7 +683,7 @@ static HRESULT GetDefaultStride(IMFMediaType *pType, LONG *plStride)
     if (FAILED(ret)) {
         // Attribute not set. Try to calculate the default stride.
 
-        GUID subtype = GUID_NULL;
+        GUID subtype;
         UINT32 width = 0;
         // UINT32 height = 0;
         UINT64 val = 0;

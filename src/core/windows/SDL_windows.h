@@ -208,6 +208,9 @@ extern BOOL WIN_IsWindows11OrGreater(void);
 // You need to SDL_free() the result of this call.
 extern char *WIN_LookupAudioDeviceName(const WCHAR *name, const GUID *guid);
 
+// An SDL definition of IID_IUnknown
+extern const IID SDL_IID_IUnknown;
+
 // Checks to see if two GUID are the same.
 extern BOOL WIN_IsEqualGUID(const GUID *a, const GUID *b);
 extern BOOL WIN_IsEqualIID(REFIID a, REFIID b);

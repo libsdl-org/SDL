@@ -237,7 +237,7 @@ typedef struct SDLMMNotificationClient
 
 static HRESULT STDMETHODCALLTYPE SDLMMNotificationClient_QueryInterface(IMMNotificationClient *client, REFIID iid, void **ppv)
 {
-    if ((WIN_IsEqualIID(iid, &IID_IUnknown)) || (WIN_IsEqualIID(iid, &SDL_IID_IMMNotificationClient))) {
+    if ((WIN_IsEqualIID(iid, &SDL_IID_IUnknown)) || (WIN_IsEqualIID(iid, &SDL_IID_IMMNotificationClient))) {
         *ppv = client;
         client->lpVtbl->AddRef(client);
         return S_OK;

@@ -189,7 +189,7 @@ static HRESULT STDMETHODCALLTYPE Impl_OnActivated_QueryInterface(__FITypedEventH
         return E_POINTER;
     }
     if (WIN_IsEqualGUID(riid, &IID_IToastActivatedEventHandler) ||
-        WIN_IsEqualGUID(riid, &IID_IUnknown)) {
+        WIN_IsEqualGUID(riid, &SDL_IID_IUnknown)) {
         *ppvObject = _this;
         _this->lpVtbl->AddRef(_this);
         return S_OK;
@@ -254,7 +254,7 @@ static HRESULT STDMETHODCALLTYPE Impl_OnDismissed_QueryInterface(__FITypedEventH
         return E_POINTER;
     }
     if (WIN_IsEqualGUID(riid, &IID_IToastDismissedEventHandler) ||
-        WIN_IsEqualGUID(riid, &IID_IUnknown)) {
+        WIN_IsEqualGUID(riid, &SDL_IID_IUnknown)) {
         *ppvObject = _this;
         _this->lpVtbl->AddRef(_this);
         return S_OK;
@@ -265,7 +265,7 @@ static HRESULT STDMETHODCALLTYPE Impl_OnDismissed_QueryInterface(__FITypedEventH
 static HRESULT STDMETHODCALLTYPE Impl_OnDismissed_Invoke(__FITypedEventHandler_2_Windows__CUI__CNotifications__CToastNotification_Windows__CUI__CNotifications__CToastDismissedEventArgs *_this, __x_ABI_CWindows_CUI_CNotifications_CIToastNotification *Sender, __x_ABI_CWindows_CUI_CNotifications_CIToastDismissedEventArgs *Args)
 {
     Impl_IGeneric *pUnknown;
-    __x_ABI_CWindows_CUI_CNotifications_CIToastDismissedEventArgs_QueryInterface(_this, &IID_IUnknown, (LPVOID *)&pUnknown);
+    __x_ABI_CWindows_CUI_CNotifications_CIToastDismissedEventArgs_QueryInterface(_this, &SDL_IID_IUnknown, (LPVOID *)&pUnknown);
     const bool transient = (pUnknown->flags & TRANSIENT_FLAG) != 0;
 
     __x_ABI_CWindows_CUI_CNotifications_CToastDismissalReason Reason;

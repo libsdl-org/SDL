@@ -156,12 +156,15 @@ static DWORD GetWindowStyleEx(SDL_Window *window)
 }
 
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
+static const CLSID SDL_CLSID_TaskbarList = { 0x56fdf344, 0xfd6d, 0x11d0, { 0x95, 0x8a, 0x00, 0x60, 0x97, 0xc9, 0xa0, 0x90 } };
+static const IID SDL_IID_ITaskbarList3 = { 0xea1afb91, 0x9e28, 0x4b86, { 0x90, 0xe9, 0x9e, 0x9f, 0x8a, 0x5e, 0xef, 0xaf } };
+
 static ITaskbarList3 *GetTaskbarList(SDL_Window *window)
 {
     const SDL_WindowData *data = window->internal;
     SDL_assert(data->taskbar_button_created);
     if (!data->videodata->taskbar_list) {
-        HRESULT ret = CoCreateInstance(&CLSID_TaskbarList, NULL, CLSCTX_ALL, &IID_ITaskbarList3, (LPVOID *)&data->videodata->taskbar_list);
+        HRESULT ret = CoCreateInstance(&SDL_CLSID_TaskbarList, NULL, CLSCTX_ALL, &SDL_IID_ITaskbarList3, (LPVOID *)&data->videodata->taskbar_list);
         if (FAILED(ret)) {
             WIN_SetErrorFromHRESULT("Unable to create taskbar list", ret);
             return NULL;
@@ -1868,6 +1871,8 @@ bool WIN_SetWindowMousePassthrough(SDL_VideoDevice *_this, SDL_Window *window, b
 
 #if !defined(SDL_PLATFORM_XBOXONE) && !defined(SDL_PLATFORM_XBOXSERIES)
 
+static const IID SDL_IID_IDropTarget = { 0x00000122, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
 static const char *SDLGetClipboardFormatName(UINT cf, char *text, int len)
 {
     switch (cf) {
@@ -1946,8 +1951,8 @@ static STDMETHODIMP SDLDropTarget_QueryInterface(SDLDropTarget *target, REFIID r
     }
 
     *ppv = NULL;
-    if (WIN_IsEqualIID(riid, &IID_IUnknown) ||
-        WIN_IsEqualIID(riid, &IID_IDropTarget)) {
+    if (WIN_IsEqualIID(riid, &SDL_IID_IUnknown) ||
+        WIN_IsEqualIID(riid, &SDL_IID_IDropTarget)) {
         *ppv = (void *)target;
     }
     if (*ppv) {

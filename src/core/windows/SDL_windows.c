@@ -476,6 +476,8 @@ char *WIN_LookupAudioDeviceName(const WCHAR *name, const GUID *guid)
 #endif
 }
 
+const IID SDL_IID_IUnknown = { 0x00000000, 0x0000, 0x0000, { 0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46 } };
+
 BOOL WIN_IsEqualGUID(const GUID *a, const GUID *b)
 {
     return (SDL_memcmp(a, b, sizeof(*a)) == 0);

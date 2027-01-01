@@ -67,7 +67,7 @@ static HRESULT STDMETHODCALLTYPE ISensorManagerEventsVtbl_QueryInterface(ISensor
     }
 
     *ppvObject = NULL;
-    if (WIN_IsEqualIID(riid, &IID_IUnknown) || WIN_IsEqualIID(riid, &SDL_IID_SensorManagerEvents)) {
+    if (WIN_IsEqualIID(riid, &SDL_IID_IUnknown) || WIN_IsEqualIID(riid, &SDL_IID_SensorManagerEvents)) {
         *ppvObject = This;
         return S_OK;
     }
@@ -107,7 +107,7 @@ static HRESULT STDMETHODCALLTYPE ISensorEventsVtbl_QueryInterface(ISensorEvents 
     }
 
     *ppvObject = NULL;
-    if (WIN_IsEqualIID(riid, &IID_IUnknown) || WIN_IsEqualIID(riid, &SDL_IID_SensorEvents)) {
+    if (WIN_IsEqualIID(riid, &SDL_IID_IUnknown) || WIN_IsEqualIID(riid, &SDL_IID_SensorEvents)) {
         *ppvObject = This;
         return S_OK;
     }

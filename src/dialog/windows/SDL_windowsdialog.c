@@ -147,8 +147,6 @@ enum _SICHINTF {
 };
 typedef DWORD SICHINTF;
 
-extern const IID IID_IShellItem;
-
 typedef struct IShellItemVtbl
 {
     HRESULT (__stdcall *QueryInterface)(IShellItem *This, REFIID riid, void **ppvObject);
@@ -378,6 +376,7 @@ static const CLSID SDL_CLSID_FileSaveDialog = { 0xc0b4e2f3, 0xba21, 0x4773, { 0x
 static const IID SDL_IID_IFileDialog = { 0x42f85136, 0xdb7e, 0x439c, { 0x85, 0xf1, 0xe4, 0x07, 0x5d, 0x13, 0x5f, 0xc8 } };
 static const IID SDL_IID_IFileDialog2 = { 0x61744fc7, 0x85b5, 0x4791, { 0xa9, 0xb0, 0x27, 0x22, 0x76, 0x30, 0x9b, 0x13 } };
 static const IID SDL_IID_IFileOpenDialog = { 0xd57c7288, 0xd4ad, 0x4768, { 0xbe, 0x02, 0x9d, 0x96, 0x95, 0x32, 0xd9, 0x60 } };
+static const IID SDL_IID_IShellItem = { 0x43826d1e, 0xe718, 0x42ee, { 0xbc, 0x55, 0xa1, 0xe2, 0x61, 0xc3, 0x7b, 0xfe } };
 /* *INDENT-ON* */ // clang-format on
 
 // If this number is too small, selecting too many files will give an error
@@ -605,7 +604,7 @@ bool windows_ShowModernFileFolderDialog(SDL_FileDialogType dialog_type, const ch
     }
 
     if (default_folder_w) {
-        if (SUCCEEDED(pSHCreateItemFromParsingName(default_folder_w, NULL, &IID_IShellItem, (void**)&pFolderItem))) {
+        if (SUCCEEDED(pSHCreateItemFromParsingName(default_folder_w, NULL, &SDL_IID_IShellItem, (void**)&pFolderItem))) {
             pFileDialog->lpVtbl->SetFolder(pFileDialog, pFolderItem);
         }
     }
