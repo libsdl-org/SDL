@@ -86,6 +86,10 @@ static const Uint8 mix8[] = {
 // !!! FIXME: Use larger scales for 16-bit/32-bit integers
 
 #ifdef SDL_SSE_INTRINSICS
+// older versions of gcc can ICE on this function without this attribute: https://github.com/libsdl-org/SDL/issues/17079
+#ifdef __GNUC__
+__attribute__((used))
+#endif
 static void SDL_TARGETING("sse") SDL_MixAudio_F32_SSE(float *dst, const float *src, Uint32 num_samples, float fvolume)
 {
     const __m128 volume = _mm_set1_ps(fvolume);
