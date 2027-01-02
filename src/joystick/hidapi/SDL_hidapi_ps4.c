@@ -983,12 +983,7 @@ static bool HIDAPI_DriverPS4_InternalSendJoystickEffect(SDL_DriverPS4_Context *c
         if (ctx->override_effect_mask) {
             data[3] = ctx->override_effect_mask;
         } else {
-            // Some third-party PS4 gamepads expect to receive both rumble and LED together,
-            // so we will only send them separately to official Sony gamepads. Unfortunately,
-            // this means that we'll fight with other apps that might be controlling one or
-            // the other separately for third-party PS4 gamepads. We can add a whitelist for
-            // compatible third-party gamepads later if we want.
-            data[3] = (Uint8)(ctx->official_controller ? mask : (k_EPS4EffectRumble | k_EPS4EffectLED));
+            data[3] = (Uint8)mask;
         }
 
         report_size = 78;
@@ -999,7 +994,11 @@ static bool HIDAPI_DriverPS4_InternalSendJoystickEffect(SDL_DriverPS4_Context *c
         if (ctx->override_effect_mask) {
             data[1] = ctx->override_effect_mask;
         } else {
-            // FIXME: Should we send a consistent default effect mask between BT and USB?
+            // Some third-party PS4 gamepads expect to receive both rumble and LED together,
+            // so we will only send them separately to official Sony gamepads. Unfortunately,
+            // this means that we'll fight with other apps that might be controlling one or
+            // the other separately for third-party PS4 gamepads. We can add a whitelist for
+            // compatible third-party gamepads later if we want.
             data[1] = (Uint8)(ctx->official_controller ? mask : (k_EPS4EffectRumble | k_EPS4EffectLED | k_EPS4EffectLEDBlink));
         }
 
