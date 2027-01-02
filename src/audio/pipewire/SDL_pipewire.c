@@ -996,12 +996,12 @@ static void output_callback(void *data)
     // this callback can fire in a background thread during OpenDevice, while we're still blocking
     // _with the device lock_ until the stream is ready, causing a deadlock. Write silence in this case.
     if (device->hidden->stream_init_status != PW_READY_FLAG_ALL_BITS) {
-        int bufsize = 0;
+        int bufsize = device->buffer_size;
         Uint8 *buf = PIPEWIRE_GetDeviceBuf(device, &bufsize);
-        if (buf && bufsize) {
+        if (buf) {
             SDL_memset(buf, device->silence_value, bufsize);
+            PIPEWIRE_PlayDevice(device, buf, bufsize);
         }
-        PIPEWIRE_PlayDevice(device, buf, bufsize);
         return;
     }
 
