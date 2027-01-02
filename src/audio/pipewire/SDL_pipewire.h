@@ -29,7 +29,10 @@
 
 struct SDL_PrivateAudioData
 {
-    struct pw_thread_loop *loop;
+    // we do a pw_loop per-device. Strictly speaking, you only need one that
+    // drives all devices plus hotplug, but that would be difficult with SDL's
+    // audio subsystem design.
+    struct pw_loop *loop;
     struct pw_stream *stream;
     struct pw_context *context;
 
