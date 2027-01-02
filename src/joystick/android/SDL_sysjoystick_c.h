@@ -28,6 +28,8 @@
 
 #include "../SDL_sysjoystick.h"
 
+extern int Android_keycode_to_SDL(int keycode);
+extern int Android_scancode_to_SDL(int scancode);
 extern bool Android_OnJoyButton(int device_id, int keycode, int scancode, bool down);
 extern void Android_OnJoyAxis(int device_id, int axisnum, float value);
 extern void Android_OnJoyHat(int device_id, int hat_id, int x, int y);
