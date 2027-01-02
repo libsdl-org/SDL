@@ -1305,12 +1305,13 @@ static GamepadMapping_t *SDL_CreateMappingForHIDAPIGamepad(SDL_GUID guid)
             }
         } else if (vendor == USB_VENDOR_8BITDO &&
                    (product == USB_PRODUCT_8BITDO_ULTIMATE2_WIRELESS ||
+                    product == USB_PRODUCT_8BITDO_ULTIMATE3 ||
                     product == USB_PRODUCT_8BITDO_ULTIMATE3C_PLUS)) {
             SDL_strlcat(mapping_string, "paddle1:b12,paddle2:b11,paddle3:b14,paddle4:b13,", sizeof(mapping_string));
-        } else if (vendor == USB_VENDOR_8BITDO &&
-                   product == USB_PRODUCT_8BITDO_ULTIMATE3) {
-            // The Ultimate 3 has four paddles and a Share button
-            SDL_strlcat(mapping_string, "paddle1:b12,paddle2:b11,paddle3:b14,paddle4:b13,misc1:b15,", sizeof(mapping_string));
+            if (product == USB_PRODUCT_8BITDO_ULTIMATE3) {
+                // The Ultimate 3 also has a Share button
+                SDL_strlcat(mapping_string, "misc1:b15,", sizeof(mapping_string));
+            }
         } else if (vendor == USB_VENDOR_8BITDO &&
                    (product == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRED ||
                     product == USB_PRODUCT_8BITDO_ULTIMATE2C_WIRELESS ||
