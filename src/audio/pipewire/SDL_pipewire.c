@@ -61,11 +61,15 @@ static bool pipewire_initialized = false;
 static const char *(*PIPEWIRE_pw_get_library_version)(void);
 static void (*PIPEWIRE_pw_init)(int *, char ***);
 static void (*PIPEWIRE_pw_deinit)(void);
-static struct pw_main_loop *(*PIPEWIRE_pw_main_loop_new)(const struct spa_dict *loop);
-static struct pw_loop *(*PIPEWIRE_pw_main_loop_get_loop)(struct pw_main_loop *loop);
-static int (*PIPEWIRE_pw_main_loop_run)(struct pw_main_loop *loop);
-static int (*PIPEWIRE_pw_main_loop_quit)(struct pw_main_loop *loop);
-static void(*PIPEWIRE_pw_main_loop_destroy)(struct pw_main_loop *loop);
+static void (*PIPEWIRE_pw_loop_destroy)(struct pw_loop *loop);
+static void (*PIPEWIRE_pw_loop_enter)(struct pw_loop *object);
+static int (*PIPEWIRE_pw_loop_invoke)(struct pw_loop *object, spa_invoke_func_t func, uint32_t seq, const void *data, size_t size, bool block, void *user_data);
+static int (*PIPEWIRE_pw_loop_iterate)(struct pw_loop *object, int timeout);
+static void (*PIPEWIRE_pw_loop_leave)(struct pw_loop *object);
+static int (*PIPEWIRE_pw_loop_lock)(struct pw_loop *object);
+static struct pw_loop * (*PIPEWIRE_pw_loop_new)(const struct spa_dict *props);
+static int (*PIPEWIRE_pw_loop_set_name)(struct pw_loop *loop, const char *name);
+static int (*PIPEWIRE_pw_loop_unlock)(struct pw_loop *object);
 static struct pw_thread_loop *(*PIPEWIRE_pw_thread_loop_new)(const char *, const struct spa_dict *);
 static void (*PIPEWIRE_pw_thread_loop_destroy)(struct pw_thread_loop *);
 static void (*PIPEWIRE_pw_thread_loop_stop)(struct pw_thread_loop *);
@@ -158,11 +162,15 @@ static bool load_pipewire_syms(void)
     SDL_PIPEWIRE_SYM(pw_get_library_version);
     SDL_PIPEWIRE_SYM(pw_init);
     SDL_PIPEWIRE_SYM(pw_deinit);
-    SDL_PIPEWIRE_SYM(pw_main_loop_new);
-    SDL_PIPEWIRE_SYM(pw_main_loop_get_loop);
-    SDL_PIPEWIRE_SYM(pw_main_loop_run);
-    SDL_PIPEWIRE_SYM(pw_main_loop_quit);
-    SDL_PIPEWIRE_SYM(pw_main_loop_destroy);
+    SDL_PIPEWIRE_SYM(pw_loop_destroy);
+    SDL_PIPEWIRE_SYM(pw_loop_enter);
+    SDL_PIPEWIRE_SYM(pw_loop_invoke);
+    SDL_PIPEWIRE_SYM(pw_loop_iterate);
+    SDL_PIPEWIRE_SYM(pw_loop_leave);
+    SDL_PIPEWIRE_SYM(pw_loop_lock);
+    SDL_PIPEWIRE_SYM(pw_loop_new);
+    SDL_PIPEWIRE_SYM(pw_loop_set_name);
+    SDL_PIPEWIRE_SYM(pw_loop_unlock);
     SDL_PIPEWIRE_SYM(pw_thread_loop_new);
     SDL_PIPEWIRE_SYM(pw_thread_loop_destroy);
     SDL_PIPEWIRE_SYM(pw_thread_loop_stop);
@@ -1008,11 +1016,43 @@ static void initialize_spa_info(const SDL_AudioSpec *spec, struct spa_audio_info
     }
 }
 
+static int unblock_device_callback(struct spa_loop *loop, bool async, uint32_t seq, const void *data, size_t size, void *user_data)
+{
+    // doesn't do anything itself, just something for pw_loop_invoke to call, so we trigger our pw_loop to unblock in WaitDevice's pw_loop_iterate.
+    return 0;
+}
+
+static void PIPEWIRE_UnblockWaitDevice(SDL_AudioDevice *device)
+{
+    struct pw_loop *loop = device->hidden->loop;
+    PIPEWIRE_pw_loop_lock(loop);  // I'm not sure if we _need_ to lock for this, but pw_thread_loop_stop does it.
+    PIPEWIRE_pw_loop_invoke(loop, unblock_device_callback, 1, NULL, 0, false, NULL);
+    PIPEWIRE_pw_loop_unlock(loop);
+}
+
+static bool PIPEWIRE_WaitDevice(SDL_AudioDevice *device)
+{
+    struct pw_loop *loop = device->hidden->loop;
+    struct pw_stream *stream = device->hidden->stream;
+
+    PIPEWIRE_pw_loop_enter(loop);
+
+    while (!SDL_GetAtomicInt(&device->shutdown)) {
+        if ((device->hidden->pw_buf = PIPEWIRE_pw_stream_dequeue_buffer(stream)) != NULL) {
+            break;  // we have a buffer to requeue!
+        }
+        PIPEWIRE_pw_loop_iterate(loop, -1);
+    }
+
+    PIPEWIRE_pw_loop_leave(loop);
+
+    return true;
+}
+
 static Uint8 *PIPEWIRE_GetDeviceBuf(SDL_AudioDevice *device, int *buffer_size)
 {
     // See if a buffer is available. If this sets *buffer_size=0, then SDL_PlaybackAudioThreadIterate will skip this iteration but try again next time.
-    struct pw_stream *stream = device->hidden->stream;
-    struct pw_buffer *pw_buf = PIPEWIRE_pw_stream_dequeue_buffer(stream);
+    struct pw_buffer *pw_buf = device->hidden->pw_buf;
     if (pw_buf == NULL) {
         *buffer_size = 0;
         return NULL;
@@ -1020,12 +1060,12 @@ static Uint8 *PIPEWIRE_GetDeviceBuf(SDL_AudioDevice *device, int *buffer_size)
 
     struct spa_buffer *spa_buf = pw_buf->buffer;
     if (spa_buf->datas[0].data == NULL) {
-        PIPEWIRE_pw_stream_queue_buffer(stream, pw_buf);
+        PIPEWIRE_pw_stream_queue_buffer(device->hidden->stream, pw_buf);
         *buffer_size = 0;
+        device->hidden->pw_buf = NULL;
         return NULL;
     }
 
-    device->hidden->pw_buf = pw_buf;
     return (Uint8 *) spa_buf->datas[0].data;
 }
 
@@ -1044,30 +1084,12 @@ static bool PIPEWIRE_PlayDevice(SDL_AudioDevice *device, const Uint8 *buffer, in
     return true;
 }
 
-static void output_callback(void *data)
-{
-    SDL_AudioDevice *device = (SDL_AudioDevice *) data;
-
-    // this callback can fire in a background thread during OpenDevice, while we're still blocking
-    // _with the device lock_ until the stream is ready, causing a deadlock. Write silence in this case.
-    if (device->hidden->stream_init_status != PW_READY_FLAG_ALL_BITS) {
-        int bufsize = 0;
-        Uint8 *buf = PIPEWIRE_GetDeviceBuf(device, &bufsize);
-        if (buf && bufsize) {
-            SDL_memset(buf, device->silence_value, bufsize);
-        }
-        PIPEWIRE_PlayDevice(device, buf, bufsize);
-        return;
-    }
-
-    SDL_PlaybackAudioThreadIterate(device);
-}
-
 static void PIPEWIRE_FlushRecording(SDL_AudioDevice *device)
 {
     struct pw_stream *stream = device->hidden->stream;
-    struct pw_buffer *pw_buf = PIPEWIRE_pw_stream_dequeue_buffer(stream);
+    struct pw_buffer *pw_buf = device->hidden->pw_buf ? device->hidden->pw_buf : PIPEWIRE_pw_stream_dequeue_buffer(stream);
     if (pw_buf) {  // just requeue it without any further thought.
+        device->hidden->pw_buf = NULL;
         PIPEWIRE_pw_stream_queue_buffer(stream, pw_buf);
     }
 }
@@ -1075,7 +1097,7 @@ static void PIPEWIRE_FlushRecording(SDL_AudioDevice *device)
 static int PIPEWIRE_RecordDevice(SDL_AudioDevice *device, void *buffer, int buflen)
 {
     struct pw_stream *stream = device->hidden->stream;
-    struct pw_buffer *pw_buf = PIPEWIRE_pw_stream_dequeue_buffer(stream);
+    struct pw_buffer *pw_buf = device->hidden->pw_buf;
     if (!pw_buf) {
         return 0;
     }
@@ -1096,21 +1118,9 @@ static int PIPEWIRE_RecordDevice(SDL_AudioDevice *device, void *buffer, int bufl
     SDL_memcpy(buffer, src + offset, cpy);
     PIPEWIRE_pw_stream_queue_buffer(stream, pw_buf);
 
+    device->hidden->pw_buf = NULL;
+
     return cpy;
-}
-
-static void input_callback(void *data)
-{
-    SDL_AudioDevice *device = (SDL_AudioDevice *) data;
-
-    // this callback can fire in a background thread during OpenDevice, while we're still blocking
-    // _with the device lock_ until the stream is ready, causing a deadlock. Drop data in this case.
-    if (device->hidden->stream_init_status != PW_READY_FLAG_ALL_BITS) {
-        PIPEWIRE_FlushRecording(device);
-        return;
-    }
-
-    SDL_RecordingAudioThreadIterate(device);
 }
 
 static void stream_add_buffer_callback(void *data, struct pw_buffer *buffer)
@@ -1129,7 +1139,6 @@ static void stream_add_buffer_callback(void *data, struct pw_buffer *buffer)
     }
 
     device->hidden->stream_init_status |= PW_READY_FLAG_BUFFER_ADDED;
-    PIPEWIRE_pw_thread_loop_signal(device->hidden->loop, false);
 }
 
 static void stream_state_changed_callback(void *data, enum pw_stream_state old, enum pw_stream_state state, const char *error)
@@ -1139,20 +1148,12 @@ static void stream_state_changed_callback(void *data, enum pw_stream_state old, 
     if (state == PW_STREAM_STATE_STREAMING) {
         device->hidden->stream_init_status |= PW_READY_FLAG_STREAM_READY;
     }
-
-    if (state == PW_STREAM_STATE_STREAMING || state == PW_STREAM_STATE_ERROR) {
-        PIPEWIRE_pw_thread_loop_signal(device->hidden->loop, false);
-    }
 }
 
-static const struct pw_stream_events stream_output_events = { PW_VERSION_STREAM_EVENTS,
-                                                              .state_changed = stream_state_changed_callback,
-                                                              .add_buffer = stream_add_buffer_callback,
-                                                              .process = output_callback };
-static const struct pw_stream_events stream_input_events = { PW_VERSION_STREAM_EVENTS,
-                                                             .state_changed = stream_state_changed_callback,
-                                                             .add_buffer = stream_add_buffer_callback,
-                                                             .process = input_callback };
+static void stream_io_callback(void *data)
+{
+    // doesn't currently do anything, since we're grabbing buffers in WaitDevice now.
+}
 
 static void SDLCALL PIPEWIRE_StreamNameChanged(void *userdata, const char *name, const char *oldValue, const char *newValue)
 {
@@ -1168,9 +1169,9 @@ static void SDLCALL PIPEWIRE_StreamNameChanged(void *userdata, const char *name,
     struct spa_dict_item items[] = { { PW_KEY_MEDIA_NAME, newValue } };
     struct spa_dict dict = SPA_DICT_INIT(items, 1);
 
-    PIPEWIRE_pw_thread_loop_lock(priv->loop);
+    PIPEWIRE_pw_loop_lock(priv->loop);
     PIPEWIRE_pw_stream_update_properties(priv->stream, &dict);
-    PIPEWIRE_pw_thread_loop_unlock(priv->loop);
+    PIPEWIRE_pw_loop_unlock(priv->loop);
 }
 
 static bool PIPEWIRE_OpenDevice(SDL_AudioDevice *device)
@@ -1182,15 +1183,14 @@ static bool PIPEWIRE_OpenDevice(SDL_AudioDevice *device)
      * must occur in the mixer callback.  As this cannot be guaranteed when the
      * callback is in the calling application, this flag is omitted.
      */
-    static const enum pw_stream_flags STREAM_FLAGS = PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS;
+    static const enum pw_stream_flags STREAM_FLAGS = PW_STREAM_FLAG_AUTOCONNECT | PW_STREAM_FLAG_MAP_BUFFERS | PW_STREAM_FLAG_ASYNC;
 
-    char thread_name[PW_THREAD_NAME_BUFFER_LENGTH];
     Uint8 pod_buffer[PW_POD_BUFFER_LENGTH];
     struct spa_pod_builder b = SPA_POD_BUILDER_INIT(pod_buffer, sizeof(pod_buffer));
     struct spa_audio_info_raw spa_info = { 0 };
     const struct spa_pod *params = NULL;
     struct SDL_PrivateAudioData *priv;
-    struct pw_properties *props;
+    struct pw_properties *props = NULL;
     const char *app_name, *icon_name, *app_id, *stream_name, *stream_role;
     Uint32 node_id = !device->handle ? PW_ID_ANY : PW_HANDLE_TO_ID(device->handle);
     const bool recording = device->recording;
@@ -1252,19 +1252,24 @@ static bool PIPEWIRE_OpenDevice(SDL_AudioDevice *device)
 
     SDL_UpdatedAudioDeviceFormat(device);
 
-    SDL_GetAudioThreadName(device, thread_name, sizeof(thread_name));
-    priv->loop = PIPEWIRE_pw_thread_loop_new(thread_name, NULL);
+    priv->loop = PIPEWIRE_pw_loop_new(NULL);
     if (!priv->loop) {
         return SDL_SetError("Pipewire: Failed to create stream loop (%i)", errno);
     }
 
+    char thread_name[PW_THREAD_NAME_BUFFER_LENGTH];
+    SDL_GetAudioThreadName(device, thread_name, sizeof(thread_name));
+    PIPEWIRE_pw_loop_set_name(priv->loop, thread_name);
+
     // Load the realtime module so Pipewire can set the loop thread to the appropriate priority.
+    // (note that SDL controls the thread now, not Pipewire, but there might be other props in
+    // here that priv->context wants).
     props = PIPEWIRE_pw_properties_new(PW_KEY_CONFIG_NAME, "client-rt.conf", NULL);
     if (!props) {
         return SDL_SetError("Pipewire: Failed to create stream context properties (%i)", errno);
     }
 
-    priv->context = PIPEWIRE_pw_context_new(PIPEWIRE_pw_thread_loop_get_loop(priv->loop), props, 0);
+    priv->context = PIPEWIRE_pw_context_new(priv->loop, props, 0);
     if (!priv->context) {
         return SDL_SetError("Pipewire: Failed to create stream context (%i)", errno);
     }
@@ -1318,44 +1323,34 @@ static bool PIPEWIRE_OpenDevice(SDL_AudioDevice *device)
     SDL_AddHintCallback(SDL_HINT_AUDIO_DEVICE_STREAM_NAME, PIPEWIRE_StreamNameChanged, device);
 
     // Create the new stream
-    priv->stream = PIPEWIRE_pw_stream_new_simple(PIPEWIRE_pw_thread_loop_get_loop(priv->loop), stream_name, props,
-                                                 recording ? &stream_input_events : &stream_output_events, device);
+    static const struct pw_stream_events stream_io_events = {
+        PW_VERSION_STREAM_EVENTS,
+        .state_changed = stream_state_changed_callback,
+        .add_buffer = stream_add_buffer_callback,
+        .process = stream_io_callback
+    };
+    priv->stream = PIPEWIRE_pw_stream_new_simple(priv->loop, stream_name, props, &stream_io_events, device);
     if (!priv->stream) {
         return SDL_SetError("Pipewire: Failed to create stream (%i)", errno);
     }
 
     // The target node is passed via PW_KEY_TARGET_OBJECT; target_id is a legacy parameter and must be PW_ID_ANY.
-    res = PIPEWIRE_pw_stream_connect(priv->stream, recording ? PW_DIRECTION_INPUT : PW_DIRECTION_OUTPUT, PW_ID_ANY, STREAM_FLAGS,
-                                     &params, 1);
+    res = PIPEWIRE_pw_stream_connect(priv->stream, recording ? PW_DIRECTION_INPUT : PW_DIRECTION_OUTPUT, PW_ID_ANY, STREAM_FLAGS, &params, 1);
     if (res != 0) {
         return SDL_SetError("Pipewire: Failed to connect stream");
     }
 
-    // the rest happens in PIPEWIRE_PostOpenDevice(), so priv->loop can operate without us holding the device lock.
-
-    return true;
-}
-
-// runs after OpenDevice _without the device lock held_.
-static bool PIPEWIRE_PostOpenDevice(SDL_AudioDevice *device)
-{
-    struct SDL_PrivateAudioData *priv = device->hidden;
-
-    if (PIPEWIRE_pw_thread_loop_start(priv->loop) != 0) {
-        return SDL_SetError("Pipewire: Failed to start stream loop");
-    }
-
-    // Wait until timeout (no device), or all pre-open init flags are set, or the stream has failed
+    // Wait until timeout (no device), or all pre-open init flags are set, or the stream has failed.
+    PIPEWIRE_pw_loop_enter(priv->loop);  // this grabs an internal lock, don't return before you call PIPEWIRE_pw_loop_leave!
     bool wait_for_ready_timedout = false;
-    PIPEWIRE_pw_thread_loop_lock(priv->loop);
     while ( (priv->stream_init_status != PW_READY_FLAG_ALL_PREOPEN_BITS) && (PIPEWIRE_pw_stream_get_state(priv->stream, NULL) != PW_STREAM_STATE_ERROR) ) {
-        if (PIPEWIRE_pw_thread_loop_timed_wait(priv->loop, 2) == ETIMEDOUT) {
-            wait_for_ready_timedout = true;
+        if (PIPEWIRE_pw_loop_iterate(priv->loop, 2000) == -ETIMEDOUT) {
+            wait_for_ready_timedout = true;  // device didn't get moving within ~2 seconds, it's probably not going to. Give up.
             break;
         }
     }
     priv->stream_init_status |= PW_READY_FLAG_OPEN_COMPLETE;
-    PIPEWIRE_pw_thread_loop_unlock(priv->loop);
+    PIPEWIRE_pw_loop_leave(priv->loop);
 
     const char *error = NULL;
     if (wait_for_ready_timedout) {
@@ -1375,10 +1370,6 @@ static void PIPEWIRE_CloseDevice(SDL_AudioDevice *device)
 
     SDL_RemoveHintCallback(SDL_HINT_AUDIO_DEVICE_STREAM_NAME, PIPEWIRE_StreamNameChanged, device);
 
-    if (device->hidden->loop) {
-        PIPEWIRE_pw_thread_loop_stop(device->hidden->loop);
-    }
-
     if (device->hidden->stream) {
         PIPEWIRE_pw_stream_destroy(device->hidden->stream);
     }
@@ -1388,14 +1379,12 @@ static void PIPEWIRE_CloseDevice(SDL_AudioDevice *device)
     }
 
     if (device->hidden->loop) {
-        PIPEWIRE_pw_thread_loop_destroy(device->hidden->loop);
+        PIPEWIRE_pw_loop_destroy(device->hidden->loop);
     }
 
     SDL_free(device->hidden->node_name);
     SDL_free(device->hidden);
     device->hidden = NULL;
-
-    SDL_AudioThreadFinalize(device);
 }
 
 static void PIPEWIRE_DeinitializeStart(void)
@@ -1433,17 +1422,18 @@ static bool PipewireInitialize(SDL_AudioDriverImpl *impl)
 
     impl->DetectDevices = PIPEWIRE_DetectDevices;
     impl->OpenDevice = PIPEWIRE_OpenDevice;
-    impl->PostOpenDevice = PIPEWIRE_PostOpenDevice;
     impl->DeinitializeStart = PIPEWIRE_DeinitializeStart;
     impl->Deinitialize = PIPEWIRE_Deinitialize;
+    impl->UnblockWaitDevice = PIPEWIRE_UnblockWaitDevice;
+    impl->WaitDevice = PIPEWIRE_WaitDevice;
     impl->PlayDevice = PIPEWIRE_PlayDevice;
     impl->GetDeviceBuf = PIPEWIRE_GetDeviceBuf;
+    impl->WaitRecordingDevice = PIPEWIRE_WaitDevice;
     impl->RecordDevice = PIPEWIRE_RecordDevice;
     impl->FlushRecording = PIPEWIRE_FlushRecording;
     impl->CloseDevice = PIPEWIRE_CloseDevice;
 
     impl->HasRecordingSupport = true;
-    impl->ProvidesOwnCallbackThread = true;
 
     return true;
 }
