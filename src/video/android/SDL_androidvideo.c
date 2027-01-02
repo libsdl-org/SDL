@@ -39,6 +39,7 @@
 #include "SDL_androidtouch.h"
 #include "SDL_androidwindow.h"
 #include "SDL_androidvulkan.h"
+#include "SDL_androidwgpu.h"
 #include "SDL_androidmessagebox.h"
 
 #define ANDROID_VID_DRIVER_NAME "android"
@@ -158,6 +159,11 @@ static SDL_VideoDevice *Android_CreateDevice(void)
     device->Vulkan_GetInstanceExtensions = Android_Vulkan_GetInstanceExtensions;
     device->Vulkan_CreateSurface = Android_Vulkan_CreateSurface;
     device->Vulkan_DestroySurface = Android_Vulkan_DestroySurface;
+#endif
+
+#ifdef SDL_VIDEO_WEBGPU
+    device->WGPU_CreateSurface = ANDROID_WGPU_CreateSurface;
+    device->WGPU_DestroySurface = ANDROID_WGPU_DestroySurface;
 #endif
 
     // Screensaver

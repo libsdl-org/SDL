@@ -117,6 +117,11 @@ typedef struct WGPUEmscriptenSurfaceSourceCanvasHTMLSelector
     WGPUStringView selector;
 } WGPUEmscriptenSurfaceSourceCanvasHTMLSelector;
 
+typedef struct WGPUSurfaceSourceAndroidNativeWindow {
+    WGPUChainedStruct chain;
+    void *window;
+} WGPUSurfaceSourceAndroidNativeWindow;
+
 typedef WGPUSurface (*WGPUProcInstanceCreateSurface)(WGPUInstance instance, WGPUSurfaceDescriptor const *descriptor) WGPU_FUNCTION_ATTRIBUTE;
 
 WGPU_EXTERN WGPUSurface wgpuInstanceCreateSurface(WGPUInstance instance, WGPUSurfaceDescriptor const *descriptor) WGPU_FUNCTION_ATTRIBUTE;

@@ -1661,6 +1661,10 @@ if(ANDROID)
         endif()
       endif()
     endif()
+
+    if(SDL_WEBGPU)
+      CheckWebGPU()
+    endif()
   else()
     # SDL_events.c pumps Android events even with video disabled; this TU supplies the stub implementations.
     sdl_sources("${SDL3_SOURCE_DIR}/src/video/android/SDL_androidevents.c")
