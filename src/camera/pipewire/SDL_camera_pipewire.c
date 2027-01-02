@@ -43,6 +43,7 @@
 #define PW_POD_BUFFER_LENGTH         1024
 #define PW_THREAD_NAME_BUFFER_LENGTH 128
 #define PW_MAX_IDENTIFIER_LENGTH     256
+#define PW_HOTPLUG_INIT_TIMEOUT_MS   3000
 
 #define PW_REQUIRED_MAJOR       1
 #define PW_REQUIRED_MINOR       0
@@ -257,6 +258,7 @@ static struct
 
     bool have_1_0_5;
     bool init_complete;
+    bool init_failed;
     bool events_enabled;
 } hotplug;
 
@@ -1124,11 +1126,23 @@ static void hotplug_core_done_callback(void *object, uint32_t id, int seq)
         PIPEWIRE_pw_thread_loop_signal(hotplug.loop, false);
     }
 }
+
+// Core errors, called with thread_loop lock
+static void hotplug_core_error_callback(void *data, uint32_t id, int seq, int res, const char *message)
+{
+    if (id == PW_ID_CORE && res == -EPIPE) {
+        // The connection to the PipeWire daemon is gone
+        hotplug.init_failed = true;
+        PIPEWIRE_pw_thread_loop_signal(hotplug.loop, false);
+    }
+}
+
 static const struct pw_core_events hotplug_core_events =
 {
     .version = PW_VERSION_CORE_EVENTS,
     .info = hotplug_core_info_callback,
-    .done = hotplug_core_done_callback
+    .done = hotplug_core_done_callback,
+    .error = hotplug_core_error_callback
 };
 
 /* When in a container, the library version can differ from the underlying core version,
@@ -1201,10 +1215,23 @@ static bool hotplug_loop_init(void)
     }
 
     PIPEWIRE_pw_thread_loop_lock(hotplug.loop);
-    while (!hotplug.init_complete) {
-        PIPEWIRE_pw_thread_loop_wait(hotplug.loop);
+    const Uint64 start = SDL_GetTicks();
+    while (!hotplug.init_complete && !hotplug.init_failed) {
+        if (SDL_GetTicks() >= (start + PW_HOTPLUG_INIT_TIMEOUT_MS)) {
+            break;
+        }
+        PIPEWIRE_pw_thread_loop_timed_wait(hotplug.loop, 1);
     }
+    const bool initialized = hotplug.init_complete;
+    const bool failed = hotplug.init_failed;
     PIPEWIRE_pw_thread_loop_unlock(hotplug.loop);
+
+    if (!initialized) {
+        if (failed) {
+            return SDL_SetError("Pipewire: lost connection while waiting for the camera device list");
+        }
+        return SDL_SetError("Pipewire: timeout waiting for the camera device list");
+    }
 
     if (!pipewire_server_version_at_least(PW_REQUIRED_MAJOR, PW_REQUIRED_MINOR, PW_REQUIRED_PATCH)) {
         return SDL_SetError("Pipewire: server version is too old %d.%d.%d < %d.%d.%d",

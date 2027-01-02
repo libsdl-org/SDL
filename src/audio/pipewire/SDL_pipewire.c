@@ -42,6 +42,7 @@
 #define PW_POD_BUFFER_LENGTH         1024
 #define PW_THREAD_NAME_BUFFER_LENGTH 128
 #define PW_MAX_IDENTIFIER_LENGTH     256
+#define PW_HOTPLUG_INIT_TIMEOUT_MS   3000
 
 enum PW_READY_FLAGS
 {
@@ -263,6 +264,7 @@ static struct spa_list hotplug_io_list;
 static SDL_Mutex *hotplug_io_list_lock;
 static int hotplug_init_seq_val;
 static bool hotplug_init_complete;
+static bool hotplug_init_failed;
 static bool hotplug_events_enabled;
 
 static bool pipewire_have_session_services;
@@ -456,6 +458,15 @@ static void core_events_hotplug_info_callback(void *data, const struct pw_core_i
     }
 }
 
+static void core_events_hotplug_error_callback(void *data, uint32_t id, int seq, int res, const char *message)
+{
+    if (id == PW_ID_CORE && res == -EPIPE) {
+        // The connection to the PipeWire daemon is gone
+        hotplug_init_failed = true;
+        PIPEWIRE_pw_thread_loop_signal(hotplug_loop, false);
+    }
+}
+
 static void core_events_interface_callback(void *object, uint32_t id, int seq)
 {
     struct node_object *node = object;
@@ -483,7 +494,7 @@ static void core_events_generic_callback(void *object, uint32_t id, int seq)
     }
 }
 
-static const struct pw_core_events hotplug_init_core_events = { PW_VERSION_CORE_EVENTS, .info = core_events_hotplug_info_callback, .done = core_events_hotplug_init_callback };
+static const struct pw_core_events hotplug_init_core_events = { PW_VERSION_CORE_EVENTS, .info = core_events_hotplug_info_callback, .done = core_events_hotplug_init_callback, .error = core_events_hotplug_error_callback };
 static const struct pw_core_events interface_core_events = { PW_VERSION_CORE_EVENTS, .done = core_events_interface_callback };
 static const struct pw_core_events generic_core_events = { PW_VERSION_CORE_EVENTS, .done = core_events_generic_callback };
 
@@ -866,6 +877,21 @@ static bool hotplug_loop_init(void)
     return true;
 }
 
+static bool hotplug_wait_for_init(void)
+{
+    const Uint64 start = SDL_GetTicks();
+    while (!hotplug_init_complete && !hotplug_init_failed) {
+        if (SDL_GetTicks() >= (start + PW_HOTPLUG_INIT_TIMEOUT_MS)) {
+            return SDL_SetError("Pipewire: timeout waiting for the audio device list");
+        }
+        PIPEWIRE_pw_thread_loop_timed_wait(hotplug_loop, 1);
+    }
+    if (!hotplug_init_complete) {
+        return SDL_SetError("Pipewire: lost connection while waiting for the audio device list");
+    }
+    return true;
+}
+
 static void hotplug_loop_destroy(void)
 {
     if (hotplug_loop) {
@@ -881,6 +907,7 @@ static void hotplug_loop_destroy(void)
     }
 
     hotplug_init_complete = false;
+    hotplug_init_failed = false;
     hotplug_events_enabled = false;
 
     if (pipewire_default_sink_id) {
@@ -919,9 +946,8 @@ static void PIPEWIRE_DetectDevices(SDL_AudioDevice **default_playback, SDL_Audio
 
     PIPEWIRE_pw_thread_loop_lock(hotplug_loop);
 
-    // Wait until the initial registry enumeration is complete
-    if (!hotplug_init_complete) {
-        PIPEWIRE_pw_thread_loop_wait(hotplug_loop);
+    if (!hotplug_wait_for_init()) {
+        SDL_LogDebug(SDL_LOG_CATEGORY_AUDIO, "AUDIO: %s", SDL_GetError());
     }
 
     spa_list_for_each (io, &hotplug_io_list, link) {
@@ -1475,17 +1501,12 @@ static bool PIPEWIRE_PREFERRED_Init(SDL_AudioDriverImpl *impl)
 
     // run device detection but don't add any devices to SDL; we're just waiting to see if PipeWire sees any devices. If not, fall back to the next backend.
     PIPEWIRE_pw_thread_loop_lock(hotplug_loop);
-
-    // Wait until the initial registry enumeration is complete
-    if (!hotplug_init_complete) {
-        PIPEWIRE_pw_thread_loop_wait(hotplug_loop);
-    }
-
+    const bool initialized = hotplug_wait_for_init();
     const bool no_devices = spa_list_is_empty(&hotplug_io_list);
-
     PIPEWIRE_pw_thread_loop_unlock(hotplug_loop);
 
-    if ((pipewire_have_session_services && !pipewire_have_audio_service) ||
+    if (!initialized ||
+        (pipewire_have_session_services && !pipewire_have_audio_service) ||
         (!pipewire_have_session_services && (no_devices || !pipewire_core_version_at_least(1, 0, 0)))) {
         PIPEWIRE_Deinitialize();
         return false;
