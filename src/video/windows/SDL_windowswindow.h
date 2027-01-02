@@ -99,6 +99,7 @@ struct SDL_WindowData
     bool destroy_parent_with_window;
     WCHAR *ICMFileName;
     SDL_WindowEraseBackgroundMode hint_erase_background_mode;
+    int corner_preference;
     bool taskbar_button_created;
     struct SDL_VideoData *videodata;
 #ifdef SDL_VIDEO_OPENGL_EGL
