@@ -1010,7 +1010,6 @@ bool SDL_InitAudio(const char *driver_name)
     SDL_CompareAndSwapAtomicInt(&last_device_instance_id, 0, 2);
 
     SDL_ChooseAudioConverters();
-    SDL_SetupAudioResampler();
 
     SDL_RWLock *subsystem_rwlock = SDL_CreateRWLock();  // create this early, so if it fails we don't have to tear down the whole audio subsystem.
     if (!subsystem_rwlock) {
